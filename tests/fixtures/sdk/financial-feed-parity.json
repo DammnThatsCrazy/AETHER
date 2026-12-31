@@ -1,0 +1,422 @@
+{
+  "description": "Rows that the Python and Node mappers must read the same way. expected null means that both refuse the row.",
+  "base": {
+    "feed": {
+      "provider": "openai_agents_sdk",
+      "integration_id": "openai_agents_sdk-team1",
+      "server_name": "local-reader",
+      "tool_name": "read_expenses",
+      "category": "other",
+      "activity": "tool_run",
+      "rows": "/rows",
+      "id_paths": [
+        "/run",
+        "/at"
+      ],
+      "timestamp": "/at",
+      "metrics": {
+        "inference_cost": "/cost",
+        "tokens": "/tokens"
+      },
+      "metric_units": {
+        "inference_cost": "USD",
+        "tokens": "count"
+      },
+      "correlation_namespace": "shared-run-v1",
+      "correlation_paths": [
+        "/run"
+      ],
+      "stage_path": "/status",
+      "stages": {
+        "paid": "settled"
+      },
+      "subject_path": "/bot",
+      "role_paths": {
+        "requester": "/by"
+      },
+      "max_age_seconds": 86400
+    },
+    "subjects": {
+      "a": {
+        "kind": "agent",
+        "id": "agent-17"
+      },
+      "p": {
+        "kind": "human",
+        "id": "user-42"
+      }
+    },
+    "row": {
+      "run": "run-01",
+      "at": "2026-06-01T12:00:00Z",
+      "cost": "0.00123",
+      "tokens": "120",
+      "status": "paid",
+      "bot": "a",
+      "by": "p"
+    }
+  },
+  "cases": [
+    {
+      "name": "complete row",
+      "feed": {},
+      "row": {},
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "inference_cost": "0.00123",
+          "tokens": "120"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "inference_cost": "USD",
+          "tokens": "count"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "microseconds and an offset",
+      "feed": {},
+      "row": {
+        "at": "2026-06-01T13:00:00.001234+01:00"
+      },
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "d43c645791defb4b0d827b5e2e21a4298bf14593bfb4d5b0d22a7e74e4bba7e1",
+        "observed_at": "2026-06-01T12:00:00.001234+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "inference_cost": "0.00123",
+          "tokens": "120"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "inference_cost": "USD",
+          "tokens": "count"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "optional metric is null",
+      "feed": {
+        "optional_metrics": [
+          "inference_cost",
+          "tokens"
+        ]
+      },
+      "row": {
+        "cost": null
+      },
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "tokens": "120"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "tokens": "count"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "optional metric is blank",
+      "feed": {
+        "optional_metrics": [
+          "inference_cost",
+          "tokens"
+        ]
+      },
+      "row": {
+        "tokens": ""
+      },
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "inference_cost": "0.00123"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "inference_cost": "USD"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "zero is a value",
+      "feed": {
+        "optional_metrics": [
+          "inference_cost",
+          "tokens"
+        ]
+      },
+      "row": {
+        "cost": "0"
+      },
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "inference_cost": "0",
+          "tokens": "120"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "inference_cost": "USD",
+          "tokens": "count"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "stage event without its optional metrics",
+      "feed": {
+        "optional_metrics": [
+          "inference_cost",
+          "tokens"
+        ]
+      },
+      "row": {
+        "cost": null,
+        "tokens": null
+      },
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {},
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "settled",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "no metric and no participants",
+      "feed": {
+        "optional_metrics": [
+          "inference_cost",
+          "tokens"
+        ],
+        "role_paths": {}
+      },
+      "row": {
+        "cost": null,
+        "tokens": null
+      },
+      "expected": null
+    },
+    {
+      "name": "required metric is null",
+      "feed": {},
+      "row": {
+        "cost": null
+      },
+      "expected": null
+    },
+    {
+      "name": "inexact amount",
+      "feed": {},
+      "row": {
+        "cost": 0.1
+      },
+      "expected": null
+    },
+    {
+      "name": "payment phase",
+      "feed": {
+        "stages": {
+          "paid": "captured"
+        }
+      },
+      "row": {},
+      "expected": {
+        "tenant_id": "test",
+        "provider": "openai_agents_sdk",
+        "integration_id": "openai_agents_sdk-team1",
+        "server_name": "local-reader",
+        "tool_name": "read_expenses",
+        "category": "other",
+        "activity": "tool_run",
+        "record_id": "86cce201c86c1885214a66ed6bd2bccd5ba96810b5c1936e4d0b3b6ee6c7d42f",
+        "observed_at": "2026-06-01T12:00:00+00:00",
+        "dimensions": {},
+        "public_sample": false,
+        "metrics": {
+          "inference_cost": "0.00123",
+          "tokens": "120"
+        },
+        "correlation_id": "10bbdd382496de9118121abb0c588b7bc50c45d7c7bac2044912101140736ee7",
+        "metric_units": {
+          "inference_cost": "USD",
+          "tokens": "count"
+        },
+        "channel": "sdk",
+        "max_age_seconds": 86400,
+        "stage": "captured",
+        "subject": {
+          "kind": "agent",
+          "id": "agent-17"
+        },
+        "participants": {
+          "requester": {
+            "kind": "human",
+            "id": "user-42"
+          }
+        }
+      }
+    },
+    {
+      "name": "unmapped stage",
+      "feed": {},
+      "row": {
+        "status": "other"
+      },
+      "expected": null
+    },
+    {
+      "name": "unmapped actor",
+      "feed": {},
+      "row": {
+        "bot": "stranger"
+      },
+      "expected": null
+    },
+    {
+      "name": "optional name without a metric",
+      "feed": {
+        "optional_metrics": [
+          "other"
+        ]
+      },
+      "row": {},
+      "expected": null
+    }
+  ]
+}
