@@ -80,6 +80,10 @@ def _extend(db: sqlite3.Connection) -> None:
         source TEXT PRIMARY KEY, baseline TEXT NOT NULL, new_fields INTEGER NOT NULL, breaking TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS revisions (
         source TEXT, event TEXT, number INTEGER, submitted TEXT, previous TEXT, PRIMARY KEY(source,event))""")
+    # Written before a window is sent. Aether may hold these even when the window failed.
+    db.execute("""CREATE TABLE IF NOT EXISTS attempts (
+        source TEXT, event TEXT, number INTEGER, submitted TEXT, previous TEXT, at TEXT, fingerprint TEXT,
+        PRIMARY KEY(source,event))""")
 
 
 def connector_status(path: Path, cases: dict, *, pause=None, resume=None, accept_schema=None):
@@ -139,12 +143,46 @@ def _health(db, source, state, target, count=0, late=0):
          failures, count, late, int(state == "empty")))
 
 
+def _next_number(db, source, event) -> int:
+    """Count revisions that were accepted and any that may have been."""
+    return 1 + max(db.execute(f"SELECT coalesce(max(number), 0) FROM {table} WHERE source=? AND event=?",
+                              (source, event)).fetchone()[0] for table in ("revisions", "attempts"))
+
+
 def _revise(db, source, event, row, fingerprint) -> dict:
-    """Submit a changed record under a new identity that names the one it replaces."""
-    number, submitted = db.execute(
-        "SELECT number, submitted FROM revisions WHERE source=? AND event=?", (source, event),
-    ).fetchone() or (0, event)
-    return {**row, "record_id": _digest([event, number + 1, fingerprint]), "supersedes_record_id": submitted}
+    """Submit a changed record under a new identity that names the one it replaces.
+
+    After a half-sent window two revisions can name the same record. Readers use the last one received.
+    """
+    sent = _attempt(db, source, event)
+    if sent and sent[0] == fingerprint and sent[2]:
+        return {**row, "record_id": sent[1], "supersedes_record_id": sent[2]}
+    submitted, = db.execute("SELECT submitted FROM revisions WHERE source=? AND event=?",
+                            (source, event)).fetchone() or (event,)
+    return {**row, "record_id": _digest([event, _next_number(db, source, event), fingerprint]),
+            "supersedes_record_id": submitted}
+
+
+def _attempt(db, source, event):
+    return db.execute("SELECT fingerprint, submitted, previous FROM attempts WHERE source=? AND event=?",
+                      (source, event)).fetchone()
+
+
+def _announce(db, source, batch, events) -> bool:
+    """Note every new statement before it is sent, so a retry knows what Aether may already hold."""
+    changed = False
+    for row, (event, seen) in zip(batch, events.items()):
+        fingerprint = seen[1] if seen else "removed"
+        recorded = db.execute("SELECT fingerprint FROM observations WHERE source=? AND event=?", (source, event)).fetchone()
+        sent = _attempt(db, source, event)
+        if sent and sent[:2] == (fingerprint, row["record_id"]) or not sent and recorded == (fingerprint,):
+            continue
+        previous = row.get("supersedes_record_id")
+        db.execute("INSERT OR REPLACE INTO attempts VALUES (?,?,?,?,?,?,?)", (
+            source, event, _next_number(db, source, event) if previous else 0, row["record_id"], previous,
+            instant(row["observed_at"]).isoformat(), fingerprint))
+        changed = True
+    return changed
 
 
 def _tombstone(case: dict, tenant: str, event: str, at: str) -> dict:
@@ -215,6 +253,9 @@ async def _audit(db, source, case, tenant, base, window, through, corrections=Fa
         return failed("unexpected_empty")
     existing = dict(db.execute("SELECT event, at FROM observations WHERE source=? AND at>=? AND at<?",
                                (source, left.isoformat(), right.isoformat())).fetchall())
+    if corrections:
+        existing = dict(db.execute("SELECT event, at FROM attempts WHERE source=? AND at>=? AND at<?",
+                                   (source, left.isoformat(), right.isoformat())).fetchall()) | existing
     missing = [event for event in existing if event not in events]
     if missing and not corrections:
         return failed("missing_record")
@@ -225,7 +266,10 @@ async def _audit(db, source, case, tenant, base, window, through, corrections=Fa
         old = db.execute("SELECT fingerprint FROM observations WHERE source=? AND event=?", (source, event)).fetchone()
         revised = db.execute("SELECT number, submitted FROM revisions WHERE source=? AND event=?",
                              (source, event)).fetchone()
-        if old and old[0] != fingerprint or not old and revised:
+        sent = _attempt(db, source, event)
+        # A new record that was never recorded keeps its identity unless corrections are allowed.
+        unsettled = sent and (sent[2] or corrections and sent[0] != fingerprint)
+        if old and old[0] != fingerprint or not old and revised or unsettled:
             if not corrections:
                 return failed("changed_record")
             submit.append(_revise(db, source, event, row, fingerprint))
@@ -254,11 +298,11 @@ def _record(db, source, batch, events) -> None:
     """Remember what was accepted, after the whole window was accepted."""
     for row, (event, seen) in zip(batch, events.items()):
         if row["record_id"] != event and row.get("supersedes_record_id"):
-            old = db.execute("SELECT number, submitted FROM revisions WHERE source=? AND event=?",
-                             (source, event)).fetchone() or (0, event)
-            if old[1] != row["record_id"]:
-                db.execute("INSERT OR REPLACE INTO revisions VALUES (?,?,?,?,?)",
-                           (source, event, old[0] + 1, row["record_id"], old[1]))
+            sent = db.execute("SELECT number, submitted, previous FROM attempts WHERE source=? AND event=?",
+                              (source, event)).fetchone()
+            if sent:
+                db.execute("INSERT OR REPLACE INTO revisions VALUES (?,?,?,?,?)", (source, event, *sent))
+        db.execute("DELETE FROM attempts WHERE source=? AND event=?", (source, event))
         if seen is None:
             db.execute("DELETE FROM observations WHERE source=? AND event=?", (source, event))
         else:
@@ -338,6 +382,12 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
                         db.commit()
                         state = check
                         break
+                    if _announce(db, source, batch, events):
+                        # This must survive a crash while sending. Take the lock again and check that nobody moved on.
+                        db.commit()
+                        db.execute("BEGIN IMMEDIATE")
+                        if db.execute("SELECT through_time FROM progress WHERE source=?", (source,)).fetchone() != row:
+                            raise RuntimeError("another run advanced this checkpoint")
                 args = (name, case, (left, right))
                 if await collect(*args, *([batch] if audit else [])) is not True:
                     _health(db, source, "retry", stop)

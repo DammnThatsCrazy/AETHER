@@ -1342,6 +1342,7 @@ def test_financial_history_continues_across_empty_scans_ties_and_late_imports(sp
         data = response.json()
         assert data["as_of"] == first["as_of"]
         assert "continued_history" in data["gaps"]
+        assert "newer_corrections_not_checked" in data["gaps"]
         seen.extend(r["id"] for r in data["reports"])
         cursor = data.get("next_cursor")
         assert len(seen) <= 4

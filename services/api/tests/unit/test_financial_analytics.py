@@ -182,6 +182,68 @@ def test_partial_refunds_reduce_a_transfer_and_unclear_ones_remove_it():
     assert reasons(analysis)[unclear] == reasons(analysis)[void] == ["reversed_or_removed"]
 
 
+def test_confirmed_then_settled_is_one_movement():
+    book, ref = Book(), "a" * 64
+    book.pay("100", 0, ref, stage="confirmed")
+    settled = book.pay("100", 1, ref)
+    book.pay("40", 0, "b" * 64, stage="confirmed")
+    book.pay("40", 1, "b" * 64, provider="bank")
+    rows = {r["receipts"][0]: r for r in book.run("lifecycle")[0]["payments"]}
+    assert [(r["settled"], r["net"], r["issues"]) for r in rows.values()] == [("100", "100", []), ("40", "40", [])]
+    sections, analysis, _ = book.run("capital")
+    movement, = sections["movements"]
+    assert (movement["amount"], movement["receipts"]) == ("100", [settled])
+    assert reasons(analysis)[f"{1:032x}"] == ["counted_when_settled"]
+    # A second source's claim to the same payment stays unresolved.
+    assert reasons(analysis)[f"{3:032x}"] == reasons(analysis)[f"{4:032x}"] == ["repeated_claim"]
+
+
+def test_partial_refunds_reduce_revenue_and_cost():
+    book = Book()
+
+    def booked(ref, metrics, *refunds, unit="USD", activity="sale"):
+        first = book.add(metrics=metrics, metric_units=dict.fromkeys(metrics, "USD"), stage="settled",
+                         correlation_id=ref * 64, activity=activity)
+        for i, amount in enumerate(refunds, 1):
+            book.add(i, metrics={"amount": amount}, metric_units={"amount": unit}, stage="refunded",
+                     correlation_id=ref * 64, activity=activity)
+        return first
+
+    booked("a", {"revenue": "100", "inference_cost": "2", "fee": "3"}, "1", "4")
+    booked("b", {"tool_cost": "10"}, "4")
+    whole = booked("c", {"revenue": "50"}, "50")
+    unclear = [booked("d", {"revenue": "50"}, "5", unit="EUR"),
+               booked("e", {"tool_cost": "5", "inference_cost": "5"}, "1")]
+    sections, analysis, _ = book.run("profitability")
+    total, = sections["totals"]
+    assert (total["revenue"], total["costs"]) == ("95", "11")
+    assert {d["cost"]: d["amount"] for d in sections["cost_drivers"]} == {
+        "inference_cost": "2", "tool_cost": "6", "fee": "3"}  # a refund does not say that a fee came back
+    assert all(reasons(analysis)[r] == ["reversed_or_removed"] for r in (whole, *unclear))
+
+
+def test_two_accounts_at_one_venue_stay_apart():
+    book = Book()
+    for minute, wallet in enumerate(("a", "b")):
+        roles = {"subject": {"kind": "wallet", "id": wallet}, "participants": {"principal": OWNER}}
+        book.add(minute, activity="position", category="perpetuals", dimensions={"instrument": "ETH-PERP"},
+                 metrics={"quantity": "1", "notional": "100"}, metric_units={"quantity": "ETH", "notional": "USD"}, **roles)
+        book.add(minute, activity="position", category="perpetuals", dimensions={"instrument": "ACCOUNT"},
+                 metrics={"open_positions": "1"}, **roles)
+    sections, analysis, _ = book.run("portfolio", subject=OWNER)
+    assert len(sections["holdings"]) == len(sections["accounts"]) == 2 and not analysis["excluded"]
+    assert sections["totals"][0]["amount"] == "200"
+
+
+def test_the_last_of_two_corrections_stands():
+    book = Book()
+    first = book.pay("5", ref="a" * 64)
+    half_sent = book.pay("6", 1, "a" * 64, supersedes_record_id=f"{1:064x}")
+    stranger = book.pay("9", 3, "b" * 64, payer=VENDOR, payee={"kind": "wallet", "id": "w"}, supersedes_record_id=f"{1:064x}")
+    last = book.pay("7", 2, "a" * 64, supersedes_record_id=f"{1:064x}")
+    assert superseded(book.reports) == {first, half_sent} and stranger != last
+
+
 def test_a_correction_replaces_only_its_own_connectors_record():
     book = Book()
     first = book.pay("5", ref="a" * 64)
@@ -232,6 +294,27 @@ def test_control_separates_recorded_links_from_shared_reports():
     assert "human:owner" not in str(book.run("control", hidden={"owner"})[0]["recorded"])
     sections, _, _ = book.run("control", cutoff=T0 - timedelta(days=10))
     assert {r["from"] for r in sections["recorded"]} == {"organization:vendor", "agent:bot"}
+
+
+def test_relationship_limits_are_disclosed(monkeypatch):
+    from actions.agentic_observability import financial_analytics
+
+    _run(_seed(_link(EdgeType.OWNS_AGENT, "owner", "bot"), _link(EdgeType.OWNS_WALLET, "bot", "purse")))
+
+    async def allowed(_):
+        return True
+
+    def read():
+        return _run(financial_analytics._relationships(
+            "tenant-a", [FeedSubject(**BOT)], T0 + timedelta(days=30), allowed))
+
+    links, cut = read()
+    assert len(links) == 2 and not cut
+    monkeypatch.setattr(financial_analytics, "LINK_LIMIT", 2)
+    assert read()[1]
+    monkeypatch.undo()
+    monkeypatch.setattr(financial_analytics, "LOOKUP_LIMIT", 1)
+    assert read()[1]
 
 
 def test_replay_separates_what_happened_from_what_was_known():
@@ -289,6 +372,8 @@ def test_propagation_follows_booked_dependence_up_to_three_steps():
     assert direct["wallet:purse"]["past_reported_liquidation"] is True
     # A short gains from the fall, so nothing spreads from it.
     assert Decimal(direct["organization:vendor"]["value_change"]) == 40
+    baseline, = book.run("propagation", subject=SHOP, instrument="ETH", shock=Decimal(0))[0]["scenario"]
+    assert baseline["price_change_percent"] == "0"
     _, _, gaps = book.run("propagation", subject=SHOP, instrument="DOGE")
     assert "no_reported_exposure" in gaps
 

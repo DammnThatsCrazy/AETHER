@@ -309,6 +309,9 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     gaps, candidates = set(), []
     if query.cursor:
         gaps.add("continued_history")
+        if position.before[1]:
+            # A newer scan can hold the correction of a record on this page.
+            gaps.add("newer_corrections_not_checked")
     if len(records) > RECENT_LIMIT:
         gaps.add("recent_scan_limit")
     for row in records[:RECENT_LIMIT]:

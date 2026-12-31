@@ -158,7 +158,7 @@ export function mapFinancialPage(feed: FinancialFeed, data: unknown, scope: Fina
     if (feed.instrument_path) dimensions.instrument = lookup(feed.instruments,at(feed.instrument_path));
     const absent = new Set((feed.optional_metrics ?? []).filter(name => absentAt(row,feed.metrics[name])));
     const present = Object.entries(feed.metrics).filter(([name]) => !absent.has(name));
-    check(present.length || !Object.keys(feed.metrics).length,'no mapped metric is present');
+    check(present.length || (feed.stage_path && Object.keys(feed.role_paths ?? {}).length),'no mapped metric is present');
     const units = Object.fromEntries(Object.entries(feed.metric_units ?? {}).filter(([name]) => !absent.has(name)));
     for (const [name,path] of Object.entries(feed.metric_unit_paths ?? {})) {
       if (absent.has(name)) continue;

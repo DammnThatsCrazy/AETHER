@@ -51,6 +51,17 @@ it('preflights every tenant and checks duplicate receipts',async()=>{
   await expect(submitFinancialReports([row],'test',async()=>({}))).rejects.toThrow();
 });
 
+it('keeps a stage event with participants when its only metric is absent',()=>{
+  const names=Object.keys(feed.metrics);
+  const event={...feed,optional_metrics:names,stage_path:'/state',stages:{ok:'approved'},role_paths:feed.role_paths};
+  const row={...data.rows[0],state:'ok'};
+  for(const name of names) delete row[feed.metrics[name].slice(1)];
+  const [mapped]=mapFinancialPage(event,{rows:[row]},scope);
+  expect(mapped).toMatchObject({stage:'approved',metrics:{}});
+  expect(mapped.participants).toBeDefined();
+  expect(()=>mapFinancialPage({...event,role_paths:undefined},{rows:[row]},scope)).toThrow('no mapped metric');
+});
+
 it('keeps an absent optional metric absent and maps payment phases',()=>{
   const optional={...feed,optional_metrics:['tokens'],stages:{paid:'charged_back'}};
   for(const row of [{...data.rows[0],tokens:null},{...data.rows[0],tokens:''},(({tokens:_,...rest})=>rest)(data.rows[0])]) {
@@ -62,6 +73,6 @@ it('keeps an absent optional metric absent and maps payment phases',()=>{
   expect(mapFinancialPage(optional,{rows:[{...data.rows[0],tokens:'0'}]},scope)[0].metrics.tokens).toBe('0');
   expect(()=>mapFinancialPage(feed,{rows:[{...data.rows[0],tokens:null}]},scope)).toThrow();
   expect(()=>mapFinancialPage({...feed,optional_metrics:['other']},data,scope)).toThrow();
-  expect(()=>mapFinancialPage({...feed,optional_metrics:['tokens','inference_cost']},
+  expect(()=>mapFinancialPage({...feed,role_paths:undefined,optional_metrics:['tokens','inference_cost']},
     {rows:[{...data.rows[0],tokens:null,cost:null}]},scope)).toThrow('no mapped metric');
 });

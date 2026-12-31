@@ -146,7 +146,7 @@ def venue_request(provider, symbol, start, end, cursor):
             **({"KC-API-KEY-VERSION": "2"} if kucoin else {})})
     if provider == "gateio":
         path = "/api/v4/spot/my_trades"
-        query = urlencode({"currency_pair": symbol, "from": left // 1000, "to": right // 1000, "limit": 100,
+        query = urlencode({"currency_pair": symbol, "from": left // 1000, "to": -(-right // 1000), "limit": 100,
                            "page": cursor or "1"})
         seconds = str(int(stamp) // 1000)
         message = "\n".join(("GET", path, query, hashlib.sha512(b"").hexdigest(), seconds))

@@ -95,7 +95,12 @@ def _address(name: str, pattern: str) -> str:
     return value
 
 
-def _request(provider: str, kind: str, cursor: str | None):
+# Bybit answers one settlement group at a time. A snapshot needs all of them.
+_PARTS = {("bybit", "positions"): (
+    {"category": "linear", "settleCoin": "USDT"}, {"category": "linear", "settleCoin": "USDC"}, {"category": "inverse"})}
+
+
+def _request(provider: str, kind: str, cursor: str | None, part: dict):
     import httpx
 
     if provider == "hyperliquid":
@@ -103,11 +108,11 @@ def _request(provider: str, kind: str, cursor: str | None):
             "type": "clearinghouseState", "user": _address("HYPERLIQUID_USER", r"0x[0-9a-fA-F]{40}")})
     if provider == "dydx":
         address = _address("DYDX_ADDRESS", r"dydx1[02-9ac-hj-np-z]{38}")
-        return httpx.Request("GET", f"https://indexer.dydx.trade/v4/addresses/{address}/subaccountNumber/0")
+        return httpx.Request("GET", f"https://indexer.dydx.trade/v4/addresses/{address}")
     if provider == "deribit":
         pair = f"{_env(provider, 'CLIENT_ID')}:{_env(provider, 'CLIENT_SECRET')}"
         return httpx.Request("GET", "https://www.deribit.com/api/v2/private/get_positions",
-                             params={"currency": "USDC", "kind": "future"},
+                             params={"currency": "any"},
                              headers={"Authorization": "Basic " + base64.b64encode(pair.encode()).decode()})
     if provider == "alpaca":
         path = "/v2/positions" if kind == "positions" else "/v2/account"
@@ -129,8 +134,7 @@ def _request(provider: str, kind: str, cursor: str | None):
     path, params = {
         ("binance", "positions"): ("/fapi/v3/positionRisk", {}),
         ("binance", "balances"): ("/api/v3/account", {"omitZeroBalances": "true"}),
-        ("bybit", "positions"): ("/v5/position/list", {"category": "linear", "settleCoin": "USDT", "limit": 200,
-                                                       **({"cursor": cursor} if cursor else {})}),
+        ("bybit", "positions"): ("/v5/position/list", {**part, "limit": 200, **({"cursor": cursor} if cursor else {})}),
         ("bybit", "balances"): ("/v5/account/wallet-balance", {"accountType": "UNIFIED"}),
         ("okx", "positions"): ("/api/v5/account/positions", {"instType": "SWAP"}),
         ("okx", "balances"): ("/api/v5/account/balance", {}),
@@ -169,12 +173,13 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
                    "margin_used": data["marginSummary"]["totalMarginUsed"],
                    "maintenance_margin": data["crossMaintenanceMarginUsed"]}
     elif provider == "dydx":
-        state = data["subaccount"]
-        for p in state["openPerpetualPositions"].values():
-            if p["status"] != "OPEN":
-                raise ValueError("unexpected closed position")
-            add(p["market"], p["size"], entry_price=p["entryPrice"], unrealized_pnl=p["unrealizedPnl"])
-        account = {"account_value": state["equity"], "unit": "USDC"}
+        for state in data["subaccounts"]:
+            for p in state["openPerpetualPositions"].values():
+                if p["status"] != "OPEN":
+                    raise ValueError("unexpected closed position")
+                add(p["market"], p["size"], entry_price=p["entryPrice"], unrealized_pnl=p["unrealizedPnl"])
+        equity = sum((Decimal(str(state["equity"])) for state in data["subaccounts"]), Decimal(0))
+        account = {"account_value": f"{equity:f}", "unit": "USDC"}
     elif provider == "binance":
         for p in data:
             add(p["symbol"], p["positionAmt"], entry_price=p["entryPrice"], mark_price=p["markPrice"],
@@ -182,7 +187,7 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
                 margin_used=p["initialMargin"], maintenance_margin=p["maintMargin"],
                 unrealized_pnl=p["unRealizedProfit"])
     elif provider == "bybit":
-        if data["retCode"] != 0 or data["result"]["category"] != "linear":
+        if data["retCode"] != 0 or data["result"]["category"] not in {"linear", "inverse"}:
             raise ValueError("position read failed")
         cursor = data["result"].get("nextPageCursor") or None
         for p in data["result"]["list"]:
@@ -205,6 +210,9 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
                 rows[-1]["quantity_unit"] = "contracts"
     elif provider == "deribit":
         for p in data["result"]:
+            if p["instrument_name"] not in market:
+                add(p["instrument_name"], p["size"])  # counted as unlisted
+                continue
             add(p["instrument_name"], p["size"], entry_price=p["average_price"], mark_price=p["mark_price"],
                 liquidation_price=_positive(p.get("estimated_liquidation_price")),
                 unrealized_pnl=p["floating_profit_loss"], margin_used=p["initial_margin"],
@@ -257,22 +265,25 @@ async def position_snapshot(case, scope) -> list[dict]:
     expected = position_plan(provider, kind)[f"{provider}_{kind}"]["feed"]
     if {k: v for k, v in case["feed"].items() if k not in ("subject_alias", "role_paths")} != expected:
         raise ValueError("use the reviewed snapshot mapping")
-    pages, cursor, seen = [], None, set()
+    pages = []
     async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
-        for _ in range(10):
-            data = await read_json(client, lambda: _request(provider, kind, cursor))
-            if kind == "positions":
-                rows, account, cursor = _positions(provider, data, {} if provider == "alpaca" else markets(provider, "perp"))
+        for part in _PARTS.get((provider, kind), ({},)):
+            cursor, seen = None, set()
+            for _ in range(10):
+                data = await read_json(client, lambda: _request(provider, kind, cursor, part))
+                if kind == "positions":
+                    rows, account, cursor = _positions(
+                        provider, data, {} if provider == "alpaca" else markets(provider, "perp"))
+                else:
+                    (rows, cursor), account = _balances(provider, data), {}
+                pages += rows
+                if not cursor:
+                    break
+                if cursor in seen:
+                    raise ValueError("repeated snapshot cursor")
+                seen.add(cursor)
             else:
-                (rows, cursor), account = _balances(provider, data), {}
-            pages += rows
-            if not cursor:
-                break
-            if cursor in seen:
-                raise ValueError("repeated snapshot cursor")
-            seen.add(cursor)
-        else:
-            raise ValueError("incomplete account snapshot")
+                raise ValueError("incomplete account snapshot")
     # Most venues omit a snapshot time. Report when the complete answer arrived.
     at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     result, unlisted = [], 0

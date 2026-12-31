@@ -103,6 +103,49 @@ def test_corrections_link_revisions_and_replay_identically(tmp_path):
     assert source.health()["corrected_records"] == 1
 
 
+def test_a_half_sent_window_keeps_one_history(tmp_path):
+    source = Source(tmp_path, row("a"), row("b"))
+    _, (first, _) = source.sync()
+    ids = {first["record_id"]}
+    # Aether may hold any of these. Each retry with new content is a new statement about the same original.
+    for amount in ("2", "3", "2"):
+        source.write(row("a", amount=amount), row("b"))
+        state, (sent, _) = source.sync(accept=False, recheck=True, corrections=True)
+        assert state == "retry" and sent["supersedes_record_id"] == first["record_id"]
+        assert sent["record_id"] not in ids
+        ids.add(sent["record_id"])
+    # The source returns to the recorded value. The unsettled correction must not stand.
+    source.write(row("a"), row("b"))
+    assert source.sync(recheck=True) == ("changed_record", [])
+    _, (back, _) = source.sync(recheck=True, corrections=True)
+    assert back["record_id"] not in ids and back["supersedes_record_id"] == first["record_id"]
+    assert source.sync(recheck=True) == ("current", [back, source.sync(recheck=True)[1][1]])
+    source.write(row("a", amount="9"), row("b"))
+    assert source.sync(recheck=True, corrections=True)[1][0]["supersedes_record_id"] == back["record_id"]
+
+
+def test_a_half_sent_new_record_can_change_or_disappear(tmp_path):
+    source = Source(tmp_path, row("a"), row("b"))
+    _, (first, other) = source.sync(accept=False)
+    assert source.sync(accept=False) == ("retry", [first, other])
+    source.write(row("a", amount="2"), row("b"))
+    # Without corrections the identity stays, because Aether may never have received the first version.
+    assert source.sync(accept=False)[1][0]["record_id"] == first["record_id"]
+    source.write(row("a", amount="3"))
+    state, (changed, gone) = source.sync(corrections=True)
+    assert state == "current" and changed["supersedes_record_id"] == first["record_id"] != changed["record_id"]
+    assert gone["stage"] == "removed" and gone["supersedes_record_id"] == other["record_id"]
+    assert source.sync(recheck=True) == ("current", [changed])
+
+
+def test_a_blank_optional_metric_is_not_schema_drift(tmp_path):
+    source = Source(tmp_path, row("a", fee=1))
+    source.sync()
+    source.write(row("a", fee=1), row("b", fee=""))
+    state, sent = source.sync(recheck=True)
+    assert state == "current" and "fee" not in sent[1]["metrics"]
+
+
 def test_removed_records_become_tombstones_and_can_return(tmp_path):
     source = Source(tmp_path, row("a"), row("b"))
     _, (_, gone) = source.sync()

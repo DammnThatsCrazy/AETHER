@@ -19,7 +19,7 @@ from aether_agentic.graphql_reads import require_query
 from aether_agentic.http_reads import RateLimited
 from aether_agentic.payment_reads import major_units, payment_plan, stripe_event
 from aether_agentic.position_reads import BALANCES, POSITIONS, position_plan
-from aether_agentic.sql_reads import compile_query, origin, register_warehouse
+from aether_agentic.sql_reads import compile_query, origin, register_warehouse, window_value
 from aether_agentic.stream_reads import STREAMS, StreamGap, capture_stream, follow_stream, stream_plan
 from aether_agentic.venue_reads import VENUES
 
@@ -513,6 +513,36 @@ def test_duckdb_is_read_only_without_external_files(tmp_path, monkeypatch):
         collect({**case, "query": "SELECT * FROM read_text('/etc/hostname')"})
 
 
+def test_duckdb_queries_stop_at_the_limit(tmp_path, monkeypatch):
+    duckdb = pytest.importorskip("duckdb")
+    path = tmp_path / "w.duckdb"
+    duckdb.connect(str(path)).close()
+    monkeypatch.setenv("D_DSN", f"duckdb://{path}")
+    monkeypatch.setattr("aether_agentic.sql_reads.TIMEOUT_SECONDS", 0.3)
+    with pytest.raises(duckdb.InterruptException):
+        collect({"reader": "sql", "env": "D", "feed": SQL_FEED,
+                 "query": "SELECT count(*) AS id FROM range(10000000) a, range(10000000) b WHERE a.range * b.range = 7"})
+
+
+def test_window_ends_round_up_so_no_record_falls_between(monkeypatch):
+    stop = NOW + timedelta(microseconds=700_100)
+    whole = int(NOW.timestamp())
+    assert (window_value(stop, "unix"), window_value(stop, "unix", end=True)) == (whole, whole + 1)
+    assert (window_value(stop, "unix_ms"), window_value(stop, "unix_ms", end=True)) == (MS + 700, MS + 701)
+    assert window_value(NOW, "unix", end=True) == whole and window_value(NOW, "unix_ms", end=True) == MS
+    _accounts(monkeypatch)
+    calls = serve(monkeypatch, lambda *_: [])
+    collect(account_plan({}, "gateio", "BTC_USDT")["gateio"], window=(NOW - timedelta(minutes=1), stop))
+    assert calls[0].url.params["to"] == str(whole + 1)
+    monkeypatch.setenv("A_URL", "https://api.example.test/v1")
+    feed = {**SQL_FEED, "timestamp": "/at"}
+    row = {"id": "x", "at": (NOW + timedelta(microseconds=400_000)).isoformat(), "amount": "1", "status": "paid"}
+    calls = serve(monkeypatch, lambda *_: [row, {**row, "id": "late", "at": (NOW + timedelta(seconds=0.9)).isoformat()}])
+    case = {"reader": "rest", "env": "A", "feed": feed, "window_args": ["from", "to"], "window_format": "unix"}
+    assert len(collect(case, window=(NOW - timedelta(minutes=1), stop))) == 1
+    assert calls[0].url.params["to"] == str(whole + 1)
+
+
 # --- Assets, snapshots, venues and payments ----------------------------------------------------
 
 def test_asset_resolution_never_merges_forms():
@@ -560,8 +590,8 @@ POSITION_PAGES = {
         {"instrument_name": "ETH_USDC-PERPETUAL", "size": -2, "average_price": 100, "mark_price": 110.5,
          "estimated_liquidation_price": None, "floating_profit_loss": -20, "initial_margin": 22,
          "maintenance_margin": 11, "leverage": 10}]}, "ETH-USDC-PERP", "ETH"),
-    "dydx": ({"subaccount": {"equity": "50", "openPerpetualPositions": {"ETH-USD": {
-        "market": "ETH-USD", "status": "OPEN", "size": "-2", "entryPrice": "100", "unrealizedPnl": "-20"}}}},
+    "dydx": ({"subaccounts": [{"equity": "50", "openPerpetualPositions": {"ETH-USD": {
+        "market": "ETH-USD", "status": "OPEN", "size": "-2", "entryPrice": "100", "unrealizedPnl": "-20"}}}]},
         "ETH-PERP", "ETH"),
     "alpaca": ([{"symbol": "AAPL", "side": "short", "qty": "2", "avg_entry_price": "100", "current_price": "110",
                  "market_value": "-220", "unrealized_pl": "-20"}], "AAPL", "shares"),
@@ -572,7 +602,8 @@ POSITION_PAGES = {
 def test_position_snapshots(monkeypatch, provider):
     _accounts(monkeypatch)
     data, instrument, unit = POSITION_PAGES[provider]
-    calls = serve(monkeypatch, lambda *_: data)
+    empty = {"retCode": 0, "result": {"category": "linear", "nextPageCursor": "", "list": []}}
+    calls = serve(monkeypatch, lambda _, count: empty if provider == "bybit" and count > 1 else data)
     case = position_plan(provider, "positions")[f"{provider}_positions"]
     rows = asyncio.run(graph_preview("p", case, base=None))
     position, summary = rows
@@ -582,9 +613,36 @@ def test_position_snapshots(monkeypatch, provider):
     if provider in {"hyperliquid", "okx", "deribit", "dydx", "alpaca"}:
         # No venue value means unknown. It must not become a liquidation price of zero.
         assert "liquidation_price" not in position["metrics"]
-    assert "local-test" not in str(rows) and "1" * 40 not in str(rows) and len(calls) == 1
+    assert "local-test" not in str(rows) and "1" * 40 not in str(rows)
+    assert len(calls) == (3 if provider == "bybit" else 1)
     with pytest.raises(ValueError, match="backfilled"):
         collect(case, window=(NOW, NOW + timedelta(hours=1)))
+
+
+def test_snapshots_cover_every_settlement_and_subaccount(monkeypatch):
+    _accounts(monkeypatch)
+    held = POSITION_PAGES["bybit"][0]["result"]["list"][0]
+    symbols = {("linear", "USDT"): "ETHUSDT", ("linear", "USDC"): "ETHPERP", ("inverse", None): "ETHUSD"}
+
+    def bybit(request, _):
+        q = request.url.params
+        symbol = symbols[q["category"], q.get("settleCoin")]
+        page = {"category": q["category"], "nextPageCursor": "", "list": [{**held, "symbol": symbol}]}
+        return {"retCode": 0, "result": page}
+
+    def summary(provider):
+        return collect(position_plan(provider, "positions")[f"{provider}_positions"])[-1]["metrics"]
+
+    serve(monkeypatch, bybit)
+    assert summary("bybit") == {"open_positions": "3", "unlisted_positions": "2"}
+    deribit = POSITION_PAGES["deribit"][0]["result"]
+    calls = serve(monkeypatch, lambda *_: {"result": [*deribit, {"instrument_name": "BTC-PERPETUAL", "size": 10}]})
+    assert summary("deribit") == {"open_positions": "2", "unlisted_positions": "1"}
+    assert dict(calls[0].url.params) == {"currency": "any"}
+    main, = POSITION_PAGES["dydx"][0]["subaccounts"]
+    btc = {"market": "BTC-USD", "status": "OPEN", "size": "1", "entryPrice": "9", "unrealizedPnl": "0"}
+    serve(monkeypatch, lambda *_: {"subaccounts": [main, {"equity": "0.5", "openPerpetualPositions": {"BTC-USD": btc}}]})
+    assert summary("dydx") == {"open_positions": "2", "unlisted_positions": "0", "account_value": "50.5"}
 
 
 def test_unlisted_and_closed_positions_are_counted(monkeypatch):

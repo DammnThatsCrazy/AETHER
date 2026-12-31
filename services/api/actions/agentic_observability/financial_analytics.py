@@ -29,6 +29,8 @@ ANALYTICS = ("portfolio", "liquidation", "lifecycle", "profitability", "capital"
              "anomalies", "propagation", "completeness")
 SECTION_LIMIT = 50
 RELATIONSHIP_LIMIT = 2000
+LINK_LIMIT = 200
+LOOKUP_LIMIT = 500
 FRAMES = 24
 MAX_HOPS = 3
 
@@ -105,6 +107,17 @@ def superseded(reports: Iterable[Evidence]) -> set[str]:
             same_party = (feed.public_sample and old.public_sample) or feed.subjects().keys() & old.subjects().keys()
             if old_id != event_id and same_party and _instant(old_received) <= _instant(received):
                 replaced.add(old_id)
+    # A retry can correct one record twice. The connector's last statement stands.
+    siblings = defaultdict(list)
+    for item in reports:
+        if item[1].supersedes_record_id:
+            siblings[(*scope(item[1]), item[1].supersedes_record_id)].append(item)
+    for items in siblings.values():
+        for i, (_, feed, received) in enumerate(items):
+            for old_id, old, old_received in items[:i] + items[i + 1:]:
+                same_party = (feed.public_sample and old.public_sample) or feed.subjects().keys() & old.subjects().keys()
+                if same_party and _instant(old_received) < _instant(received):
+                    replaced.add(old_id)
     return replaced
 
 
@@ -129,23 +142,62 @@ def _beneficiary(report: MCPFeedObservation, metric: str) -> FeedSubject | None:
     return report.participants.get(role, report.subject)
 
 
+def _confirmed_then_settled(claims: Iterable[tuple[MCPFeedObservation, Any]]) -> set[tuple]:
+    """Confirmations that the same source later reported as settled: one movement seen at two phases."""
+    phases: dict = defaultdict(Counter)
+    for feed, claim in claims:
+        if feed.correlation_id and feed.stage in {"confirmed", "settled"}:
+            phases[_phase_key(feed, claim)][feed.stage] += 1
+    return {key for key, counts in phases.items() if counts["confirmed"] == counts["settled"] == 1}
+
+
+def _phase_key(feed: MCPFeedObservation, claim: Any) -> tuple:
+    return (feed.correlation_id, feed.provider, feed.integration_id, feed.activity,
+            tuple(sorted(feed.dimensions.items())), claim)
+
+
+# Paid for something that can be refunded. A stated refund amount says nothing about fees or gas.
+_REFUNDABLE = frozenset({"inference_cost", "tool_cost", "x402_cost", "infrastructure_cost", "subscription_cost"})
+
+
+def _refund(metric: str, unit: str | None, reports: list[MCPFeedObservation], booked: set[str]) -> Decimal | None:
+    """Amount returned of one booked metric. None means the whole amount, or an unclear one."""
+    returned: dict = defaultdict(Decimal)
+    for report in reports:
+        amount, refund_unit = _number(report, metric, "amount")
+        if report.stage not in {"refunded", "charged_back"} or amount is None or metric in {"savings", "realized_pnl"}:
+            return None
+        if metric not in report.metrics and metric != "revenue":
+            if metric not in _REFUNDABLE or "revenue" in booked:
+                continue  # a fee, or what it cost to make the sale that was refunded
+            if len(booked & _REFUNDABLE) > 1:
+                return None
+        if amount < 0 or refund_unit is None or refund_unit != unit:
+            return None
+        returned[report.provider, report.integration_id] += amount
+    # Two sources can witness one refund. Net it only when they agree.
+    amounts = set(returned.values()) or {Decimal(0)}
+    return amounts.pop() if len(amounts) == 1 else None
+
+
 def booked_claims(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservation]],
                   accessible: list[MCPFeedObservation], fields=cost_fields) -> tuple[list, list]:
     """Return unambiguous booked amounts and every exclusion, checked against the whole accessible window."""
     def reference(report):
         return report.correlation_id, report.activity, tuple(sorted(report.dimensions.items()))
 
-    claims, reversed_events = Counter(), set()
+    claims, reversed_events, booked = Counter(), defaultdict(list), defaultdict(set)
     for report in accessible:
         if not report.correlation_id or report.basis != "source_reported" or subject not in report.roles().values():
             continue
         ref = reference(report)
         if report.stage in REVERSED:
-            reversed_events.add(ref)
+            reversed_events[ref].append(report)
         elif report.stage in BOOKED:
             for metric in fields(report).values():
                 if _beneficiary(report, metric) == subject:
                     claims[ref, metric] += 1
+                    booked[ref].add(metric)
     accepted, exclusions = [], []
     for event_id, report in reports:
         ref = reference(report)
@@ -153,6 +205,8 @@ def booked_claims(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservat
         counts = Counter(named.values())
         for key, metric in named.items():
             unit = report.metric_units.get(key)
+            amount = Decimal(report.metrics[key])
+            returned = _refund(metric, unit, reversed_events.get(ref, []), booked[ref])
             reasons = []
             if not unit:
                 reasons.append("missing_unit")
@@ -166,12 +220,12 @@ def booked_claims(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservat
                 reasons.append("ambiguous_alias")
             elif claims[ref, metric] > 1:
                 reasons.append("repeated_claim")
-            if ref in reversed_events:
+            if returned is None or returned >= amount > 0 or returned and amount <= 0:
                 reasons.append("reversed_or_removed")
             if reasons:
                 exclusions.append({"receipt": event_id, "metric": key, "reasons": reasons})
             else:
-                accepted.append((event_id, report, metric, unit, Decimal(report.metrics[key])))
+                accepted.append((event_id, report, metric, unit, amount - returned))
     return accepted, exclusions
 
 
@@ -195,7 +249,9 @@ def _latest(reports: list[Evidence], holder: Callable[[MCPFeedObservation], Any]
         if owner is None:
             excluded.append({"receipt": item[0], "reasons": ["different_or_unknown_actor"]})
             continue
-        account = (feed.provider, feed.integration_id, feed.activity, owner)
+        # One holder can have several accounts at one venue.
+        reported = [_actor(a) if a else None for a in (feed.subject, feed.participants.get("wallet"))]
+        account = (feed.provider, feed.integration_id, feed.activity, *reported, owner)
         if feed.dimensions.get("instrument") == _ACCOUNT:
             summaries[account] = item
         else:
@@ -408,8 +464,11 @@ def _lifecycle(reports: list[Evidence], cutoff: datetime) -> tuple[dict, list, s
                 issues.add("missing_unit")
                 continue
             units.add(unit)
-            stage = "settled" if feed.stage == "confirmed" else feed.stage
-            amounts[unit, stage][feed.provider, feed.integration_id] += amount
+            amounts[unit, feed.stage][feed.provider, feed.integration_id] += amount
+        for unit in units:
+            # Confirmed and settled are one movement. Keep a source's later phase.
+            for source, amount in amounts.pop((unit, "confirmed"), {}).items():
+                amounts[unit, "settled"].setdefault(source, amount)
         if len(units) > 1:
             issues.add("mixed_units")
         for unit in sorted(units) or [None]:
@@ -517,8 +576,18 @@ def _returned(reports: list[Evidence]) -> dict[str, dict[str, Decimal] | None]:
 
 def _transfers(reports: list[Evidence]) -> tuple[list, list]:
     """Booked, single-claim movements between two named parties, net of partial refunds."""
+    def claim(feed):
+        parties = (feed.participants.get(role) for role in ("payer", "payee"))
+        return *(party and _actor(party) for party in parties), *_number(feed, "amount")
+
+    settled_later = _confirmed_then_settled(
+        (f, claim(f)) for _, f, _ in reports if f.basis == "source_reported" and "amount" in f.metrics)
+
+    def restated(feed):
+        return feed.stage == "confirmed" and _phase_key(feed, claim(feed)) in settled_later
+
     references = Counter(f.correlation_id for _, f, _ in reports
-                         if f.correlation_id and f.stage in BOOKED and "amount" in f.metrics)
+                         if f.correlation_id and f.stage in BOOKED and "amount" in f.metrics and not restated(f))
     returned = _returned(reports)
     transfers, excluded = [], []
     for receipt, feed, _ in reports:
@@ -533,7 +602,8 @@ def _transfers(reports: list[Evidence]) -> tuple[list, list]:
             (unit is None, "missing_unit"), (feed.stage not in BOOKED, "unconfirmed_stage"),
             (feed.basis != "source_reported", "unverified_basis"),
             (not feed.correlation_id, "missing_event_reference"),
-            (references[feed.correlation_id] > 1, "repeated_claim"),
+            (restated(feed), "counted_when_settled"),
+            (not restated(feed) and references[feed.correlation_id] > 1, "repeated_claim"),
             (undone, "reversed_or_removed"), (amount < 0, "negative_amount")) if bad]
         if reasons:
             excluded.append({"receipt": receipt, "reasons": reasons})
@@ -620,8 +690,10 @@ async def _relationships(tenant: str, seeds: list[FeedSubject], cutoff: datetime
     frontier, links, seen, consent = list(known), [], set(), {}
     for hop in range(1, MAX_HOPS + 1):
         found = [e for actor in frontier for e in near[actor]]
-        unknown = [v for e in found for v in (e.from_vertex_id, e.to_vertex_id) if v not in known]
-        for vertex in await graph.get_vertices_by_ids(tenant, unknown[:500]) if unknown else []:
+        unknown = list(dict.fromkeys(
+            v for e in found for v in (e.from_vertex_id, e.to_vertex_id) if v not in known))
+        cut = cut or len(unknown) > LOOKUP_LIMIT
+        for vertex in await graph.get_vertices_by_ids(tenant, unknown[:LOOKUP_LIMIT]) if unknown else []:
             if vertex.vertex_type in _KINDS:
                 actor = FeedSubject(kind=_KINDS[vertex.vertex_type], id=vertex.vertex_id)
                 if await allowed(actor):
@@ -643,7 +715,10 @@ async def _relationships(tenant: str, seeds: list[FeedSubject], cutoff: datetime
             links.append((hop, edge, source, target))
             following += [source.id, target.id]
         frontier = [a for a in dict.fromkeys(following)]
-        if not found or len(links) >= SECTION_LIMIT * 4:
+        if len(links) >= LINK_LIMIT and hop < MAX_HOPS:
+            cut = True
+            break
+        if not found:
             break
     return links, cut
 
@@ -936,7 +1011,7 @@ async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, repo
             if recipe == "control":
                 sections = _control(subject, current, links)
             else:
-                sections, more, found = _propagation(subject, current, links, instrument, shock or Decimal(-10))
+                sections, more, found = _propagation(subject, current, links, instrument, Decimal(-10) if shock is None else shock)
     excluded += more
     gaps |= found
     if excluded:

@@ -5,6 +5,7 @@ import asyncio
 import os
 import re
 import sqlite3
+import threading
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -28,6 +29,7 @@ def register_warehouse(prefix: str, connect, *, paramstyle: str = "named") -> No
     """Bind an operator-created DB-API connection factory, for example Snowflake or BigQuery.
 
     Use a role limited to reading. The text check below cannot replace database permissions.
+    Set a statement timeout in the driver or on the role. This module cannot stop its queries.
     """
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", prefix) or paramstyle not in {"named", "pyformat", "dollar"}:
         raise ValueError("expected an environment prefix and supported parameter style")
@@ -143,15 +145,21 @@ async def read_sql(case, feed, args, scope, window=None):
         as_text = case.get("window_format", "iso") == "iso"
         params.update(zip(("start", "end"), (at.astimezone(timezone.utc) for at in window)))
         if style == "named" or not as_text:
-            params.update({k: window_value(params[k], case.get("window_format", "iso")) for k in ("start", "end")})
+            style_of = case.get("window_format", "iso")
+            params.update(start=window_value(params["start"], style_of), end=window_value(params["end"], style_of, end=True))
     if any(not re.fullmatch(r"[a-z_][a-z0-9_]*", key) for key in params):
         raise ValueError("invalid parameter name")
     query = compile_query(case["query"], style, set(params))
 
     def fetch():
         db = connect()
+        timer = None
         try:
             cursor = db.cursor()
+            if style == "dollar" and hasattr(cursor, "interrupt"):
+                # DuckDB has no statement timeout. Interrupt the cursor, because it is a connection of its own.
+                timer = threading.Timer(TIMEOUT_SECONDS, cursor.interrupt)
+                timer.start()
             if params:
                 cursor.execute(query, params)
             else:
@@ -164,6 +172,8 @@ async def read_sql(case, feed, args, scope, window=None):
                 raise ValueError("narrow the query")
             return [dict(zip(columns, map(_value, row))) for row in rows]
         finally:
+            if timer:
+                timer.cancel()
             db.close()
 
     rows = await asyncio.to_thread(fetch)
@@ -173,13 +183,16 @@ async def read_sql(case, feed, args, scope, window=None):
         yield item
 
 
-def window_value(at: datetime, style: str):
-    """Window arguments in the form a source documents."""
+def window_value(at: datetime, style: str, *, end: bool = False):
+    """Window arguments in the form a source documents.
+
+    Whole units round outwards. The reader drops rows outside the exact window afterwards.
+    """
     if style == "iso":
         return at.astimezone(timezone.utc).isoformat()
     if style in {"unix", "unix_ms"}:
         whole = int(at.replace(microsecond=0).timestamp())
         if style == "unix":
-            return whole
-        return whole * 1000 + at.microsecond // 1000
+            return whole + int(end and at.microsecond > 0)
+        return whole * 1000 + (-(-at.microsecond // 1000) if end else at.microsecond // 1000)
     raise ValueError("choose iso, unix or unix_ms window arguments")

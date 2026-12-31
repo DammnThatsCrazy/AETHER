@@ -274,7 +274,8 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
                     or any(not isinstance(k, str) or not k.strip() or k in args or k == feed.cursor_arg for k in names)):
                 raise ValueError("expected two distinct unbound time arguments")
             from aether_agentic.sql_reads import window_value
-            args.update(zip(names, (window_value(at, case.get("window_format", "iso")) for at in window)))
+            style = case.get("window_format", "iso")
+            args.update(zip(names, (window_value(window[0], style), window_value(window[1], style, end=True))))
         if reader != "mcp":
             if reader == "rest":
                 from aether_agentic.rest_reads import read_rest as read_remote

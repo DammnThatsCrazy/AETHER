@@ -53,7 +53,9 @@ class SchemaProbe:
         for row in rows:
             for path, optional in self.paths.items():
                 try:
-                    kind = _type(_read(row, path))
+                    value = _read(row, path)
+                    # The mapper treats a blank optional field as absent.
+                    kind = "missing" if optional and value == "" else _type(value)
                 except ValueError:
                     kind = "missing"
                 if kind in {"missing", "null"} and optional:

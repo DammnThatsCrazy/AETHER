@@ -372,7 +372,8 @@ a window and run `--check-plan`. A file database uses an absolute path such as
 and return at most 10,000 rows. Use a database login limited to reading as
 well, because a text check cannot replace permissions. Store money as decimal
 or text. Floating-point amounts are refused. For Snowflake, BigQuery or
-another driver, call `register_warehouse("LEDGER", connect)` in Python.
+another driver, call `register_warehouse("LEDGER", connect)` in Python and set
+a statement timeout in that driver. Aether cannot stop its queries.
 
 ### Follow a live stream
 
@@ -411,6 +412,11 @@ with simulated accounts. A venue gives only the current state, so a snapshot
 cannot be backfilled. Repeat it to build history. An `ACCOUNT` row states how
 many positions or assets the venue returned. A later report can then show
 that a position closed. Unlisted instruments are counted and left out.
+
+A positions snapshot covers one part of some venues: Binance USD-M futures,
+OKX swaps, Bybit linear and inverse contracts, and Hyperliquid's main
+perpetuals. Other products there are neither read nor counted. Deribit covers
+every currency and dYdX every subaccount of the address.
 
 ### Follow a payment from authorization to refund
 
@@ -689,7 +695,10 @@ A source can restate a record. Without further options the window stops with
 `--corrections` to a checkpointed run. Each changed record is submitted as a
 new report that names the one it replaces. A missing record becomes a
 `removed` report. Both receipts stay readable. Analyses use the latest and
-list the earlier one as corrected.
+list the earlier one as corrected. If sending stops half way, run the same
+command again. When a record changed in between, the last correction Aether
+received stands. A new record that keeps failing with HTTP 409 changed after
+Aether accepted it. Add `--corrections` for it too.
 
 ```bash
 python examples/mcp/workflow.py --plan ledger.plan.json --checkpoint ledger.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --recheck --corrections
@@ -824,7 +833,9 @@ receipt links and do not accept history cursors.
 **Do not add page totals.** Comparisons and amounts describe the
 returned page. Repeated charges and reversals are checked against the
 accessible portion of the same scan. Related records in another scan
-can change the interpretation. An older import can describe a newer
+can change the interpretation. A continued scan does not check newer scans
+for corrections, so it can show and add a value that was later replaced. Its
+gaps then include `newer_corrections_not_checked`. An older import can describe a newer
 event. Review gaps, receipt IDs and source references. Unknown, partial
 and withheld results cannot establish inactivity.
 
