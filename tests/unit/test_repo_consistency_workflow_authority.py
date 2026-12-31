@@ -110,4 +110,10 @@ def test_production_equivalent_ci_filters_real_stack_with_impact_authority() -> 
 
     real_stack = jobs["real-stack-ingestion-smoke"]
     assert real_stack["needs"] == "classify-impact"
-    assert str(real_stack["if"]) == "needs.classify-impact.outputs.run_real_stack == 'true'"
+    # Only a pull request is filtered; every other event runs the full lane without
+    # waiting for the classifier, which it skips.
+    assert classifier["if"] == "github.event_name == 'pull_request'"
+    assert " ".join(str(real_stack["if"]).split()) == (
+        "${{ !cancelled() && (github.event_name != 'pull_request' || "
+        "needs.classify-impact.outputs.run_real_stack == 'true') }}"
+    )
