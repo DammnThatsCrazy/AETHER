@@ -77,6 +77,7 @@ Component → store map (see ``docs/reference/privacy/dsr-erasure-coverage.md``)
                            x402 interactions with every lifecycle record (hard delete)
   financial_holdings_records cd_accounts owned by the subject and their positions,
                            orders, executions, balances and cash movements;
+                           financial_connections with their stored keys;
                            cd_business_events, cd_identity_links, rwa_holders
                            (hard delete); cd_compliance_actions are legal retention
   agent_correlation_records correlation observations naming the subject and their key
@@ -2091,9 +2092,12 @@ async def erase_agentic_observability_plane(subject: ErasureSubject) -> dict[str
 
 async def erase_financial_holdings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """The subject's cross-domain accounts and their records, business events,
-    identity links and RWA holdings."""
-    from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS
+    identity links, RWA holdings, and connected accounts with their stored keys."""
+    from actions.agentic_observability.financial_accounts import erase_subject
+    from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS, held_by, tables_of
 
+    if await held_by(subject.tenant_id, tables_of(FINANCIAL_HOLDINGS_SPECS), subject.refs) is None:
+        await erase_subject(subject.tenant_id, subject.refs)
     return await _erase_domain_component(
         subject, FINANCIAL_HOLDINGS_COMPONENT, FINANCIAL_HOLDINGS_SPECS, recompute=True)
 

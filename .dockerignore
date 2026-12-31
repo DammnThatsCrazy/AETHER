@@ -23,8 +23,13 @@ packages/*
 !packages/contracts/
 !packages/contracts/delivery/
 !packages/contracts/delivery/**
+!packages/sdk/
+packages/sdk/*
+!packages/sdk/python/
+packages/sdk/python/*
+!packages/sdk/python/aether_agentic/
+packages/sdk/python/aether_agentic/test_*.py
 apps/
-packages/sdk/playground/
 RootPackageSDK.json
 package-lock.json
 

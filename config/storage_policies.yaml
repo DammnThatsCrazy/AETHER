@@ -3163,6 +3163,43 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # The on-chain actions a workspace approved for campaigns (/v1/campaigns/web3-policy). Configuration, kept until deleted.
+  - resource_type: web3_campaign_policies
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
+  # Financial accounts Aether reads for a workspace (/v1/observability/financial-accounts). Never the key itself. Kept until
+  # disconnected. The financial_holdings_records DSR component removes a person's connections and their stored keys.
+  - resource_type: financial_connections
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   # Sealed case files (/v1/choice360/case-files) and their releases to a named outside person. Kept until an admin deletes them.
   # The agent_case_files DSR component removes the person from both.
   - resource_type: agent_case_files

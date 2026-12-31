@@ -1602,6 +1602,9 @@ class AgenticObservabilityConfig:
     external_accounts_enabled: bool = _env_bool("AGENTIC_EXTERNAL_ACCOUNTS_ENABLED", True)
     communication_enabled: bool = _env_bool("AGENTIC_COMMUNICATION_OBSERVABILITY_ENABLED", True)
     protocol_enabled: bool = _env_bool("AGENTIC_PROTOCOL_OBSERVABILITY_ENABLED", True)
+    # Read connected financial accounts every hour (actions.agentic_observability.financial_accounts).
+    # Read-only provider calls; default OFF. A person can still check one account by hand.
+    financial_account_sync_enabled: bool = _env_bool("AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED", False)
 
 
 @dataclass(frozen=True)

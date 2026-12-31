@@ -193,6 +193,8 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             "x402_recheck",
             # Rechecks tenants' approved campaign actions against the chain.
             "web3_campaign_refresh",
+            # Reads tenants' connected financial accounts.
+            "financial_account_sync",
             # Agent behavior snapshots + Risk360 evidence: one periodic loop.
             "agent_behavior_jobs",
             # Finishes cross-source links that an outage left half written.
