@@ -24,10 +24,10 @@ const workflow = 'python examples/mcp/workflow.py';
 const connectors = [
   { id: 'openapi', label: 'REST API with an OpenAPI document',
     note: 'Lists read operations, then drafts a mapping. Confirm every item the draft leaves open, above all units.',
-    steps: [`${workflow} --openapi api.json`, `${workflow} --openapi api.json --operation listTransfers --provider acme --env ACME`] },
+    steps: [`${workflow} --openapi api.json`, `${workflow} --openapi api.json --operation listTransfers --provider acme --env ACME > acme.plan.json`], plan: 'acme' },
   { id: 'graphql', label: 'GraphQL API or indexer',
     note: 'Set INDEXER_URL first. The draft requests only the fields it maps and never sends a mutation.',
-    steps: [`${workflow} --graphql-schema INDEXER > schema.json`, `${workflow} --graphql schema.json --operation transfers --provider the_graph --env INDEXER`] },
+    steps: [`${workflow} --graphql-schema INDEXER > schema.json`, `${workflow} --graphql schema.json --operation transfers --provider the_graph --env INDEXER > indexer.plan.json`], plan: 'indexer' },
   { id: 'stream', label: 'Live trade stream',
     note: 'Public trades over WebSocket. A sequence gap or disconnect fails the sample instead of hiding missing trades.',
     steps: [`${workflow} --stream-plan coinbase BTC-USD > stream.plan.json`], plan: 'stream' },

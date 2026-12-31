@@ -29,7 +29,7 @@ table{display:block;overflow:auto;border-collapse:collapse;font-size:14px}td,th{
       'account_reads','venue_reads','rest_reads','chain_reads','origin','protocol_identity','public_feeds','feed_workflows','feed_sync','request_evidence',
       'http_reads','assets','connector_engine','graphql_reads','sql_reads','stream_reads','schema_drift','position_reads','payment_reads'].map(n => 'aether_agentic/' + n + '.py'),
     ...['run.py','workflow.py','check_bridge.py','check_sync.py','node-feed.mjs','rest.plan.json','aether-feed.service','library.json','measurements.json','subscription.plan.json','fixture.plan.json','markets.plan.json','research.plan.json','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
-      'check_connectors.py','openapi.sample.json','streams.plan.json','story.plan.json',
+      'check_connectors.py','openapi.sample.json','streams.plan.json','story.plan.json','story.json',
       'REPORT.md'].map(n => 'examples/mcp/' + n),
   ]) files[name] = readFileSync(resolve(sdk, name));
   files['examples/mcp/financial-feed.ts'] = readFileSync(resolve(sdk, '../server/src/financial-feed.ts'));

@@ -6082,13 +6082,25 @@ existing tenant subject can receive a contextual edge. Human links require
 Mapped participants may include a requester, operator, principal, approver,
 wallet, payer or payee. Reports may reference one earlier accepted feed
 observation with a shared subject. Changed content under an existing key
-returns 409. A tenant read checks the participants again and returns 404
+returns 409. A reader submits a source correction as a new record with
+`supersedes_record_id` set to the earlier record ID. Only the same integration
+can replace its own report. Both receipts stay readable, and reads flag the
+earlier one as `corrected`. A tenant read checks the participants again and returns 404
 when evidence is unavailable. Only dated, consented graph relationships
 can yield a delegation match. Action scope remains unchecked.
 
 The intelligence POST is a read with current participant checks. Choose
 `footprint`, `relationships`, `wallet`, `trace`, `compare`, `delegation`,
-`market`, `gaps`, `outcome`, `cost`, `exposure` or `reconcile`. A private
+`market`, `gaps`, `outcome`, `cost`, `exposure`, `reconcile`, `portfolio`,
+`liquidation`, `lifecycle`, `profitability`, `capital`, `control`, `replay`,
+`anomalies`, `propagation` or `completeness`. The last ten add an `analysis`
+object with `kind`, `method`, `reports_considered`, named `sections` of rows
+that cite their `receipts`, and `excluded` receipts with reasons. Each section
+holds up to 50 rows. Replay adds up to 24 graph `frames`. `shock` is a percent
+price change from -100 to 1000 for `liquidation` and `propagation`.
+`propagation` requires `instrument`. `completeness` without a subject covers
+public samples. Scenarios are not forecasts and co-reported actors are not
+treated as owners. A private
 search requires a subject. Trace and outcome start from a receipt. The
 scan considers up to 500 tenant feed records and returns 40 reports by
 default, at most 100. For searches other than trace and outcome, pass

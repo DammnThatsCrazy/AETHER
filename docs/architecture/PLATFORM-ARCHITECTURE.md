@@ -185,8 +185,9 @@ intake path. Mapped financial reports use the separate tenant write endpoint
 A server-authenticated intelligence read at
 `POST /v1/observability/mcp/intelligence` filters existing feed receipts
 by subject, current consent, observation time and receipt time. The
-graph and Access Kit consume the same read model. Ten financial reads
-support scoped history cursors. Trace and outcome use receipt links.
+graph and Access Kit consume the same read model. Twenty financial reads
+support scoped history cursors. Ten of them compute an analysis from the scanned
+receipts at read time and store nothing. Trace and outcome use receipt links.
 Optional local SDK checkpoints track completed windows independently
 for each source. No background service is provisioned by a graph import.
 The optional Explore bridge reads tools locally. The ingestion service

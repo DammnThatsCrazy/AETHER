@@ -18,10 +18,12 @@ belongs to the market. A fill may relate to a trading agent. A card
 authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
-The example pack includes 28 public reads, 233 starter mappings across 203 source names,
-eight experimental account history readers, seven blockchain readers,
+The example pack includes 28 public reads, 265 starter mappings across 222 source names,
+14 experimental account history readers, seven blockchain readers, three live
+trade streams, account snapshots for nine venues, one payment history reader,
 23 detailed fixture mappings
-and a two-report relationship example. The MCP tool names and fixture
+and a two-report relationship example. OpenAPI, GraphQL and SQL sources use
+a plan you draft or write yourself. The MCP tool names and fixture
 shapes are illustrative. Check the actual server's tool
 schema, credentials and data license before using a live source.
 
@@ -124,6 +126,12 @@ to the local process through your secret manager. Run one account per process.
 | Binance Spot | ETHUSDT, BTCUSDT | `BINANCE_API_KEY` and `BINANCE_API_SECRET` for signed trade history. Keep each window within 24 hours. |
 | OKX Spot | ETH-USDT, BTC-USDT | `OKX_API_KEY`, `OKX_API_SECRET` and `OKX_PASSPHRASE` for fills history. A fee charge becomes a positive cost, a rebate a negative cost. |
 | Bybit linear | ETHUSDT, BTCUSDT | `BYBIT_API_KEY` and `BYBIT_API_SECRET` for trade executions. The mapping leaves the fee currency unknown. |
+| Gemini | ETHUSD, BTCUSD | `GEMINI_API_KEY` and `GEMINI_API_SECRET` with an auditor role for past trades. |
+| Bitget Spot | ETHUSDT, BTCUSDT | `BITGET_API_KEY`, `BITGET_API_SECRET` and `BITGET_PASSPHRASE` for spot fills. |
+| KuCoin Spot | ETH-USDT, BTC-USDT | `KUCOIN_API_KEY`, `KUCOIN_API_SECRET` and `KUCOIN_PASSPHRASE` for fills. |
+| Gate Spot | ETH_USDT, BTC_USDT | `GATEIO_API_KEY` and `GATEIO_API_SECRET` for personal trades. |
+| Deribit | ETH_USDC-PERPETUAL, BTC_USDC-PERPETUAL | `DERIBIT_CLIENT_ID` and `DERIBIT_CLIENT_SECRET` with trade read scope. |
+| dYdX | ETH-USD, BTC-USD | `DYDX_ADDRESS` is the public account address. The indexer blocks some regions. |
 | Hyperliquid | ETH, BTC, SOL | `HYPERLIQUID_USER` is the public account address for user fills by time. Includes fees and closed P&L on these USDC-settled perpetuals. No signing key. |
 
 Review the plan before use. Change `integration_id` and, for fills,
@@ -289,6 +297,136 @@ within one plan reader. A successful read cannot prove complete history,
 correct attribution, consent, or API acceptance. The bridge reads again
 when you preview. Use the SDK for larger batches and per-row identities.
 
+### Draft a connector from an API schema
+
+Save the provider's OpenAPI document on your machine. JSON works as is. For
+YAML install `python -m pip install ".[openapi]"`. The first command lists GET
+operations. The second drafts a plan. The included sample needs no account.
+
+```bash
+python examples/mcp/workflow.py --openapi examples/mcp/openapi.sample.json
+python examples/mcp/workflow.py --openapi examples/mcp/openapi.sample.json --operation listTransfers --provider demo_payments --env PAYMENTS --category payment > payments.plan.json
+```
+
+The plan goes to the file. The questions you must answer stay in the terminal.
+A schema gives the shape of a field and says nothing about its meaning. The
+draft never guesses a unit, an actor or a shared reference. Add them to `feed`
+after checking the provider's documentation. When several fields could match,
+name one with `--rows`, `--id`, `--time` or `--metric NAME=POINTER`. Only fields
+declared in the document are accepted. The address in the document is shown
+for review and never contacted. Set it yourself as `PAYMENTS_URL`.
+
+For GraphQL, fetch the schema from your own endpoint or save it as a file.
+
+```bash
+export INDEXER_URL=https://hub.snapshot.org/graphql
+python examples/mcp/workflow.py --graphql-schema INDEXER > schema.json
+python examples/mcp/workflow.py --graphql schema.json
+python examples/mcp/workflow.py --graphql schema.json --operation votes --provider snapshot --env INDEXER --activity vote --metric voting_power=/vp > votes.plan.json
+```
+
+This query has no filter, so it pages through every vote and stops at the
+100-record preview limit. In `votes.plan.json` remove `page`, set
+`"arguments": {"first": 5, "skip": 0}` and run
+`python examples/mcp/workflow.py --check-plan votes.plan.json`. For real use,
+edit the query to filter by the proposal or account you follow.
+
+The draft requests only mapped fields. The reader accepts exactly one query.
+It rejects mutations, subscriptions and answers that contain errors.
+
+Credentials for these readers come from the environment prefix. `_TOKEN` is a
+bearer token, `_BASIC` is `user:password` and `_API_KEY` uses `X-API-Key` or the
+header named in `api_key_header`. For a source with page numbers or offsets
+instead of cursors, set `page` beside `reader`, for example
+`{"arg": "page", "start": 1, "step": 1, "size": 100}`.
+
+### Read a database or warehouse
+
+One `SELECT` over SQLite, PostgreSQL or DuckDB can feed the graph. Install
+`".[warehouse]"` for the last two. Save this as `ledger.plan.json` and adjust it.
+
+```json
+{
+  "ledger": {
+    "reader": "sql",
+    "env": "LEDGER",
+    "query": "SELECT id, at, amount, status FROM ledger WHERE at >= :start AND at < :end",
+    "feed": {
+      "provider": "my_ledger", "integration_id": "my-ledger-v1", "server_name": "sql",
+      "tool_name": "ledger", "category": "payment", "activity": "transfer", "rows": "",
+      "id_paths": ["/id"], "timestamp": "/at", "metrics": {"amount": "/amount"},
+      "metric_units": {"amount": "USD"}, "stage_path": "/status", "stages": {"paid": "settled"}
+    }
+  }
+}
+```
+
+```bash
+export LEDGER_DSN=postgresql://reader@localhost/finance
+python examples/mcp/workflow.py --plan ledger.plan.json --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z
+```
+
+Bind the window with `:start` and `:end`. Leave both out for a query without
+a window and run `--check-plan`. A file database uses an absolute path such as
+`sqlite:///data/ledger.db`. Connections open read-only, stop after 30 seconds
+and return at most 10,000 rows. Use a database login limited to reading as
+well, because a text check cannot replace permissions. Store money as decimal
+or text. Floating-point amounts are refused. For Snowflake, BigQuery or
+another driver, call `register_warehouse("LEDGER", connect)` in Python.
+
+### Follow a live stream
+
+```bash
+python examples/mcp/workflow.py --stream-plan coinbase BTC-USD > stream.plan.json
+python examples/mcp/workflow.py --check-plan stream.plan.json
+python examples/mcp/workflow.py --plan stream.plan.json --subscribe
+```
+
+Coinbase, Kraken and Hyperliquid publish trades without a login. A preview
+collects up to 50 trades in 20 seconds and fails if the source skips a
+sequence number. `--subscribe` keeps running, reconnects with a growing delay
+and reports a skipped sequence or disconnect. It never fills in the missing
+trades. Use a history reader for that. Hyperliquid sends no sequence number,
+so a gap there cannot be detected.
+
+For your own stream set `env`, a reviewed `subscribe` message and `match`, the
+fields that identify a record message. Put a login message in the environment
+as `_LOGIN`. Set `AETHER_STREAM_TRUST_ENV=1` only for a trusted proxy.
+
+### Take a snapshot of positions, margin and balances
+
+```bash
+python examples/mcp/workflow.py --position-plan hyperliquid positions > positions.plan.json
+python examples/mcp/workflow.py --position-plan kraken balances > balances.plan.json
+python examples/mcp/workflow.py --plan positions.plan.json --watch 300
+```
+
+| Snapshot | Venues |
+|---|---|
+| `positions` | Hyperliquid, Binance, Bybit, OKX, Deribit, dYdX and Alpaca |
+| `balances` | Coinbase, Kraken, Binance, Bybit, OKX and Alpaca |
+
+These readers use the same credentials as account history and were tested
+with simulated accounts. A venue gives only the current state, so a snapshot
+cannot be backfilled. Repeat it to build history. An `ACCOUNT` row states how
+many positions or assets the venue returned. A later report can then show
+that a position closed. Unlisted instruments are counted and left out.
+
+### Follow a payment from authorization to refund
+
+```bash
+python examples/mcp/workflow.py --payment-plan stripe > payments.plan.json
+```
+
+Set `STRIPE_READ_KEY` to a restricted key (`rk_`) that can read events. A full
+secret key is refused. Stripe keeps events for 30 days. Each authorization,
+capture, refund, dispute and chargeback becomes its own report joined by the
+charge. A capture stays a capture. Only a bank or payout record can show
+settlement. This reader was tested with simulated events.
+
+Run `python examples/mcp/check_connectors.py` to exercise a drafted plan, a
+local database with a correction and a local stream without any account.
+
 ### Suggest fields or connect an HTTPS reader
 
 In **Map another MCP tool or JSON export**, select the MCP reader and
@@ -365,6 +503,39 @@ liquidity, prediction or context readers. Refresh public previews every
 minute while the panel is open. Pause and check the fixed preview before
 confirming. Watching a preview never imports automatically.
 
+### Analyse holdings, payments and capital
+
+Ten analyses work on the same receipts. Choose one under **Investigation**.
+Each table row links to the receipts behind it, and **Analysis result** labels
+the matching graph objects. Try them with invented data first. The plan below
+reads `story.json`, an invented day for one agent, its owner's customer and a
+vendor. In `story.plan.json` replace the actor IDs under `subjects` with
+existing ones from a **test** tenant. Preview it, then set the Aether variables
+described below and add `--send`.
+
+```bash
+python examples/mcp/workflow.py --plan examples/mcp/story.plan.json
+```
+
+| Investigation | What it shows | What it cannot show |
+|---|---|---|
+| Portfolio | Latest reported holdings, account totals and concentration by unit | A value the source did not report. Units are never converted |
+| Liquidation distance | Percent move to the liquidation price each venue reported, with scenarios from -30 to 30 percent | The effect of cross margin, funding or a changing liquidation price |
+| Payment lifecycle | Authorized, captured, settled, refunded and disputed amounts per payment | Settlement of money that was only captured |
+| Profitability | Booked revenue minus booked costs by source and cost | Savings and trading profit inside the net. Both are listed separately |
+| Capital movement | Who paid whom, net of refunds, and where later spending came from | Movements without a named payer and payee |
+| Ownership and control | Relationships recorded in the graph, apart from actors that only appear together | Ownership from a shared report |
+| Historical replay | The graph at up to 24 moments, and what Aether had received by each | Events no source reported |
+| Unusual activity | Values, gaps, bursts and new counterparties that differ from earlier reports | Fraud or intent |
+| Risk propagation | A price change you choose, followed through booked payments and recorded ownership for up to three steps | A forecast |
+| Source completeness | Reports, gaps, missing units, corrections and freshness per source | Records a source never returned |
+
+**Price change percent** applies to liquidation and propagation. Propagation
+also needs an instrument. In a replay, drag **Replay the graph** to move
+between moments. Expand the exclusions to see which receipts were left out
+and why. Each result covers one scan of up to 500 receipts. Check for further
+pages before treating a total as complete.
+
 ## Build a source plan
 
 In the extracted starter, after installing the MCP extra, try these offline.
@@ -377,7 +548,7 @@ python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --backfill
 python examples/mcp/workflow.py --replay history.jsonl
 ```
 
-Use **Browse 203 source templates** to search by provider, activity or
+Use **Browse 222 source templates** to search by provider, activity or
 metric. Each command generates a normalized example. Choose the actual
 network for your data. The 32 network names are suggestions. A custom
 network such as `eip155:8453` and a new lowercase provider slug also work.
@@ -395,6 +566,11 @@ or query a unique integration ID and set the reader in its plan entry.
 | Reader | How to connect |
 |---|---|
 | `rest` | Supply the approved HTTPS GET resource locally. For history, use two distinct ISO time argument names in `window_args`. |
+| `graphql` | Draft a plan from a schema, or write one reviewed `query`. Set `env` and `next_cursor` with `cursor_arg` for paging. |
+| `sql` | Set `env`, `query` and the matching `_DSN` variable. |
+| `stream` | Generate a public trade plan, or supply `env`, `subscribe` and `match`. |
+| `position` | Generate a positions or balances snapshot. It reads the current state only. |
+| `payment` | Generate a payment event plan. |
 | `chain` | Generate a network plan and supply a monitored address and node through the local environment. |
 | `account` | Generate a private account plan using the commands above. The provider determines the fixed history endpoint. |
 | `export` | Set `file` to a JSON file relative to the plan. Split files larger than 16 MiB. Use one account per graph tool. |
@@ -414,7 +590,7 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --plan exampl
 ```
 
 Stop the earlier bridge first. A bridge plan can expose 1–50 reviewed
-export, MCP, HTTPS, account, chain, Dune or CoinMarketCap readers, up to 100 records each.
+readers of any kind in the table above, up to 100 records each.
 Assign participants in the graph. Use the workflow CLI for per-row
 identity aliases or prior receipts.
 
@@ -506,8 +682,35 @@ For independent control totals, add an `expected_counts` object beside
 Use fixed intervals without overlaps for this check. A mismatch, duplicate
 identity, changed or missing previously observed record, failed read or
 window above 10,000 records stops that source. Inspect the source and
-resolve errors before retrying. For an actual reversal preserve the old
-receipt and submit a separately identified correction referencing it.
+resolve errors before retrying.
+
+A source can restate a record. Without further options the window stops with
+`changed_record` or `missing_record`. After reviewing the change, add
+`--corrections` to a checkpointed run. Each changed record is submitted as a
+new report that names the one it replaces. A missing record becomes a
+`removed` report. Both receipts stay readable. Analyses use the latest and
+list the earlier one as corrected.
+
+```bash
+python examples/mcp/workflow.py --plan ledger.plan.json --checkpoint ledger.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --recheck --corrections
+```
+
+The first audited read also remembers the type of each mapped field. If a
+mapped field disappears or changes type, the source stops with `schema_drift`
+before anything is submitted. `--health` lists the fields. New unmapped
+fields are reported and do not stop the source. Review the provider's change,
+fix the plan if needed, then accept the new schema.
+
+```bash
+python examples/mcp/workflow.py --plan ledger.plan.json --health ledger.sqlite3 --accept-schema ledger
+python examples/mcp/workflow.py --compare-plans old.plan.json ledger.plan.json
+```
+
+`--compare-plans` tells you whether an edited mapping changes record identity.
+If it answers `needs_new_integration_id`, choose a new `integration_id` so old
+and new records cannot collide. `rate_limited` means the provider asked for a
+longer pause than one read allows. The window is retried on the next run.
+
 A journal cannot detect omissions outside checked windows or prove
 completeness without independent counts.
 
@@ -584,6 +787,21 @@ The same read is available through an authenticated
 | cost | `get_agent_costs` | Attributed components, revenue and savings |
 | exposure | `get_economic_dependencies` | Providers, instruments and tools |
 | reconcile | `reconcile_financial_reports` | Agreement, conflicts and unresolved claims |
+| portfolio | `get_portfolio_exposure` | Holdings, account totals and concentration |
+| liquidation | `model_liquidation_risk` | Distance to reported liquidation prices and price scenarios |
+| lifecycle | `get_payment_lifecycle` | Payment phases joined by reference |
+| profitability | `attribute_profitability` | Booked revenue and costs by source |
+| capital | `trace_capital_movement` | Booked movements between named parties |
+| control | `get_ownership_and_control` | Recorded relationships and co-reported actors |
+| replay | `replay_financial_history` | The graph at earlier moments |
+| anomalies | `detect_financial_anomalies` | Differences from earlier reports |
+| propagation | `model_risk_propagation` | A chosen price change followed through recorded links |
+| completeness | `check_source_completeness` | Coverage and quality per source |
+
+The last ten return an `analysis` block with its method, sections and excluded
+receipts. `shock` is a price change in percent from -100 to 1000 for
+liquidation and propagation. Propagation needs `instrument`. Completeness
+without a subject checks public sources.
 
 Use `subject` for private queries, `compare_to` for the second subject
 and `receipt` for trace or outcome. Actor kinds are human, agent, wallet

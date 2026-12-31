@@ -51,8 +51,12 @@ async def run(args):
             choices["metrics"] = dict(item.split("=", 1) for item in args.metric)
         result = draft(document, args.operation, provider=args.provider, env=args.env, category=args.category,
                        activity=args.activity, choices=choices)
-        print(json.dumps(result, indent=2))
-        return int(result["plan"] is None)
+        # The plan can be redirected to a file. The open questions stay in the terminal.
+        print(json.dumps(result["review"], indent=2), file=sys.stderr)
+        if result["plan"] is None:
+            return 1
+        print(json.dumps(result["plan"], indent=2))
+        return 0
     if args.graphql_schema:
         from aether_agentic.graphql_reads import introspect
         print(json.dumps(await introspect(args.graphql_schema)))

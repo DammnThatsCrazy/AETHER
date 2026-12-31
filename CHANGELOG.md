@@ -7,6 +7,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 ## [Unreleased]
 
 ### Added
+- Financial feeds: connector plans drafted from OpenAPI and GraphQL schemas, SQL sources (SQLite, PostgreSQL, DuckDB), public trade streams, position and balance snapshots, Stripe payment phases and six more account history readers (14 in total). Checkpointed reads detect a changed source schema and can submit corrections as linked reports (`supersedes_record_id`). `POST /v1/observability/mcp/intelligence` and Explore gain ten analyses: portfolio, liquidation distance, payment lifecycle, profitability, capital movement, control, replay, unusual activity, risk propagation and source completeness. Account, snapshot and payment readers are experimental and tested with simulated accounts only.
 - Shared orders (`/v1/work-evidence/economics/shares*` and a tab on `/agent-economics`): two tenants can look at both sides of orders they both named. It takes a one-time code, an answer and a confirmation, shows dates, acceptance, units and amounts only, copies nothing, and ends as soon as either side ends it.
 - `x402_recheck` worker: a pending x402 payment is read from the chain again, with a doubling wait, for three days. No second report is needed. The capture route also accepts short network names.
 - Shared order alerts in the notification center: answered, opened, ended by the other side, and one week left.

@@ -11,13 +11,17 @@ nothing about a person's holdings, an agent's instructions or a trade.
 |---|---:|---|
 | Public reads | 28 | Preconfigured calls exercised against public endpoints |
 | Credentialed research reads | 2 | Dune saved results and CoinMarketCap quotes. Tested with sample responses only |
-| Account history readers | 8 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit and Hyperliquid. Simulated account responses. No live account grants |
+| Account history readers | 14 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit, Hyperliquid, Gemini, Bitget, KuCoin, Gate, Deribit and dYdX. Simulated account responses. No live account grants |
+| Account snapshots | 13 | Positions at seven venues and balances at six. Simulated account responses |
+| Payment history | 1 | Stripe charge and dispute events. Simulated responses |
+| Trade streams | 3 | Coinbase, Kraken and Hyperliquid public WebSocket trades. Captured live |
+| Connector types | 5 | OpenAPI and GraphQL drafts, REST, SQL over SQLite, PostgreSQL and DuckDB, and WebSocket |
 | Blockchain history readers | 7 | Public mainnet reads on Bitcoin, Solana, Ethereum, Base, Optimism, Arbitrum and Polygon. The five EVM mappings track native USDC |
 | Account examples | 11 | Private mappings exercised with synthetic records |
-| Mapping library | 233 | Runnable normalized samples for 203 distinct source names across 21 profiles |
+| Mapping library | 265 | Runnable normalized samples for 222 distinct source names across 25 profiles |
 | Networks | 32 | Registry suggestions. The feed accepts custom network dimensions |
-| Investigation tools | 12 | Read operations over existing tenant evidence |
-| Graph perspectives | 10 | Temporary labels on visible financial series |
+| Investigation tools | 22 | Read operations over existing tenant evidence. Ten return an analysis |
+| Graph perspectives | 11 | Temporary labels on visible financial series |
 
 These counts overlap. A name can occur in several profiles. The public and blockchain rows describe external reads. The generic
 HTTPS example reuses Coinbase, already counted as a public source.
@@ -28,8 +32,13 @@ The verification run used local Aether services throughout.
 | Area | Evidence and boundary |
 |---|---|
 | Schema suggestions | Nested read-tool fields can suggest the row list, ID, time, metrics, cursor and history inputs. Multiple candidate lists require manual review. No automated actor or unit assignment. |
-| Account readers | Eight specific read paths. The examples include private-account simulations. Robinhood scope remains crypto orders. The Alpaca reader covers selected equities. |
+| Account readers | Fourteen specific read paths. The examples include private-account simulations. Robinhood scope remains crypto orders. The Alpaca reader covers selected equities. |
 | Generic HTTPS | The included ticker plan returned one public Coinbase record with two explicit units. A simulated two-page endpoint verified that opaque cursors cannot redirect requests. |
+| Drafted connectors | A plan drafted from the Snapshot governance schema read live votes. The bundled OpenAPI sample drafts a transfer plan. Units, actors and references are left for a person to confirm. |
+| Databases | SQLite, DuckDB and a local PostgreSQL 16 server. The reader refused deletes, stacked statements and a function that tried to write. |
+| Streams | Live samples of 50 public trades from each of three venues. Local servers exercised gaps, reconnects and changed records. |
+| Source changes | A changed row became a linked correction. A column that changed type stopped the source before submission. |
+| Rate limits | Reads wait for a short `Retry-After` and otherwise stop the window for a later run. Tested with simulated responses. |
 | Wallet history | Public protocol and burn address samples yielded 25 Bitcoin, 3 Solana, 46 Ethereum, 7 Base, 2 Optimism, 7 Arbitrum and 3 Polygon records. These snapshots used different windows. They cannot rank chains or establish account ownership. |
 | History integrity | Replayed all 93 observations against an isolated API. No second graph mutations were queued. Tests also exercised missing and changed reports, late arrivals and independent count controls. |
 | Financial interpretation | The wallet investigation returned seven unit-separated flow groups for a simulated local wallet binding. Shared references require a common participant. Contradictory roles and incompatible units are surfaced. |
@@ -52,6 +61,25 @@ included in the SDK catalog. The graph shows matching display hints as
 unconfirmed. These hints describe the mapping, separate from the units
 explicitly present on each receipt. Provider aliases do not prove origin.
 
+## What the analyses show
+
+`story.plan.json` describes an invented agent, a customer and a vendor. With the
+agent's owner already in the graph, importing it into an isolated tenant gives results you can check by hand.
+
+| Analysis | Result on the sample |
+|---|---|
+| Portfolio | USD 14,400 gross exposure, 66 percent in ETH, and 3,200.5 USDC kept separate |
+| Liquidation distance | A fall of 13.2 percent takes ETH to its reported liquidation price |
+| Payment lifecycle | Order 1 settles at USD 120 with USD 20 refunded. Order 2 captured more than was authorized and is flagged |
+| Profitability | USD 95 revenue less USD 5.10 inference cost gives USD 89.90. USD 12 of savings stays outside |
+| Capital movement | The agent received USD 1,000 after the refund and paid USD 250 |
+| Ownership and control | One recorded owner. The customer and vendor only appear in the same reports |
+| Risk propagation | A 20 percent ETH fall costs the agent USD 1,900 and reaches the vendor, which depends on it for 62.5 percent of reported income |
+
+These figures follow from the invented records. They say nothing about how
+accurate a real venue's reports are. The propagation is a scenario. It has no
+probability and is not a forecast.
+
 ## Custom source coverage
 
 **Map another MCP tool or JSON export** in Explore builds a local plan
@@ -72,7 +100,7 @@ the meaning of every mapped field and attribution require separate review.
 |---|---|---|
 | Explore → Pull from MCP | Custom tool and export mapping, local tool discovery, bounded preview, identity selection, confirmed import, receipts, Economic overlay and source inspection | Run the starter bridge locally, use an authorized Aether session and enable agentic and MCP observability |
 | Live public reads | CoinGecko, Coinbase, Kraken, Bitstamp, Binance public data, OKX, Bitget, KuCoin, Deribit, Hyperliquid, mempool.space, Gemini, Crypto.com, Gate, dYdX, DefiLlama chain and protocol series, Polymarket, Kalshi, Alternative.me, Frankfurter and GitHub | Public endpoint access subject to regional limits, licensing, rate limits and availability |
-| Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Eight experimental history readers, single-account exports or authorized upstream read tools. Examples use synthetic inputs |
+| Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Fourteen experimental history readers, account snapshots, single-account exports or authorized upstream read tools. Examples use synthetic inputs |
 | Additional mappings | CoinMarketCap-style quotes, Dune-style aggregates, perpetual funding and fills, liquidity pools, Privy balances, chain transfers, Rail payouts, x402 requirements, card authorizations, bridge volume and a custom chain | Local fixtures run offline. Connect your own provider or dataset for real values |
 | Relationship example | A person requests an action, an agent operates and a wallet participates in a declined x402 attempt | Two synthetic reports with explicit roles and a prior receipt. Live use requires verified local IDs and the actual earlier receipt |
 | Custom data | JSON Pointer mappings for another chain, venue, payment network or platform, including paginated MCP tools, decoded REST, RPC, webhook and export results | Access, authentication, upstream verification, mapping, units and permitted retention remain source-specific |
@@ -98,6 +126,9 @@ operator-managed process.
 | Robinhood Crypto raw history | Simulated filled order history including a cursor. No equities, options or fee inference. |
 | Kraken, Coinbase, Binance, KuCoin, Gemini and Hyperliquid examples | Six synthetic fills include explicit fee assets. SDK mapping, API ingestion, duplicate replay, projection and cost reads are exercised together. |
 | Alpaca, Binance and OKX | Simulated equity fills and spot trades. Side and exact quantity are preserved. OKX fees use the cost sign convention. |
+| Gemini, Bitget, KuCoin, Gate, Deribit and dYdX | Simulated fills. Request signing follows each venue's documentation and has never been accepted by a live account. |
+| Position and balance snapshots | Simulated responses at nine venues. Field names come from public documentation. Only an empty Hyperliquid account was read live. |
+| Stripe events | Simulated events. Requires a restricted read key. |
 | Bybit and Hyperliquid | Simulated linear and perpetual executions. Hyperliquid includes closed P&L and fee currency. Bybit commission units remain unresolved. |
 | Other account examples | Example field mappings only. Do not assume fee, lifecycle or historical coverage. |
 | Private attribution | A browser batch can assign requester, operator, approver, principal, wallet, payer and payee once each. A single private row can link to an accessible earlier receipt. Per-row changes require the SDK. |
@@ -115,6 +146,10 @@ additional source slugs.
 |---|---|---|
 | wallet | Private | privy, turnkey, dynamic, magic, safe, metamask, phantom, rabby, rainbow, coinbase_wallet, walletconnect, fireblocks, crossmint, zerodev, pimlico, coinbase_cdp, ledger, trezor, exodus, trust_wallet, backpack, argent, particle_network, unisat, keplr |
 | wallet_policy | Private | privy, safe, turnkey, fireblocks, coinbase_cdp |
+| payment_lifecycle | Private | stripe, adyen, braintree, checkout_com, square, paypal, worldpay, mollie, klarna |
+| margin | Private | hyperliquid, binance, bybit, okx, deribit, dydx, alpaca |
+| warehouse | Private | postgresql, duckdb, sqlite, snowflake, bigquery, redshift, databricks, clickhouse, trino |
+| indexer | Private | the_graph, goldsky, subsquid, envio, ponder, bitquery, covalent |
 | rail | Private | rail, bridge, circle, moonpay, stripe_onramp, coinbase, transak, ramp_network, bvnk, zerohash, lightspark, coinbase_commerce, plaid, modern_treasury, wise, paypal, ach, sepa, wire, swift, fednow, rtp, lightning, pix, upi |
 | card | Private | stripe, lithic, marqeta, ramp, adyen, brex, visa, mastercard, amex |
 | perp | Private | hyperliquid, dydx, gmx, drift, jupiter_perps, aevo, lighter, paradex, vertex, aster, extended, binance, okx, bybit, deribit, kraken, coinbase_exchange, backpack, bitmex, apex, gains_network, synthetix, ethereal, variational, edge_x |
@@ -203,14 +238,15 @@ Duplicate and reversal detection does not span scans. Never sum pages.
 Each query returns
 up to 100 reports and up to 100 pair comparisons. A historical cutoff
 checks event and receipt times with present-day access. Reported amounts
-may be approximate. No automatic currency conversion, portfolio valuation,
-profit attribution, causal inference or authorization decision is made.
+may be approximate. Portfolio and profit analyses use reported values in
+their own units. No automatic currency conversion, independent valuation,
+causal inference or authorization decision is made.
 
 ## Continuation and recovery
 
 - The PostgreSQL history check returns 505 same-time reports across six
   result pages. The API tests include empty scans, scope changes, new imports
-  after the first page and revoked consent. Ten financial tools can continue
+  after the first page and revoked consent. Twenty financial tools can continue
   a search. Trace and outcome keep their 12-receipt limit.
 - Run `python examples/mcp/check_sync.py` for the offline recovery exercise.
   Use `--checkpoint` with `--backfill` for a durable per-source position.
@@ -227,7 +263,7 @@ profit attribution, causal inference or authorization decision is made.
 | Local pipeline | 92 initial receipts, 92 duplicate replays, 35 latest series and 35 source links. Newest-first backfill and the permission-checked report for each series agreed on the latest values |
 | Private simulation | All 11 account mappings and 12 base mappings submitted through a local tenant API with replay checks. Existing actor links were exercised with synthetic identities and consent |
 | MCP transports | Local stdio quote round trip. Chromium called all 28 public tools and a synthetic Robinhood export through the Streamable HTTP bridge. Wrong-origin and wrong-token requests were rejected |
-| Normalized templates | Generated and ingested all 233 synthetic examples in an isolated tenant. No upstream private accounts connected |
+| Normalized templates | Generated all 265 synthetic examples, with and without a network. An earlier run ingested the first 233 in an isolated tenant. No upstream private accounts connected |
 | Investigation | Local Chromium imported a synthetic Robinhood order, repeated the import, inspected the projected series, compared two identities and traced a receipt |
 | Schedules and notifications | Local examples cover backfill, snapshot and replay. Tests use simulated upstream discovery, resource notifications and authenticated research responses |
 | Browser flow | Component tests cover preview before submission, public isolation, human requester and agent subject, explicit confirmation, receipts and rejection of upstream identity injection |
@@ -244,14 +280,18 @@ profit attribution, causal inference or authorization decision is made.
 | Private account export | Both CLI entry points require mapped actors before submission. The offline bridge test loads all 11 example accounts through a plan, plus a single Robinhood export |
 | Graph user changes participant or workspace | A participant change requires a fresh role choice. Changing the advanced graph scope discards the open preview and receipt list |
 
-The rerun used new responses from the 28 public readers. All 92 records
+The latest public run returned data from 27 of 28 readers. GitHub refused the
+advisories request from the test network. That reader worked in the earlier
+run described below.
+
+The earlier rerun used new responses from the 28 public readers. All 92 records
 were accepted in an isolated tenant. Repeating them queued no new records.
 The 35 series and 35 source edges agreed with the newest reports.
 
 ## Repeat the checks
 
 From the starter root, use a Python 3.11+ virtual environment. The first
-eight runs after installation are offline. The final run contacts public
+nine runs after installation are offline. The final run contacts public
 sources. Capture the separate source summaries when comparing runs.
 
 ```bash
@@ -261,6 +301,7 @@ python examples/mcp/run.py --config examples/mcp/accounts.json
 python examples/mcp/run.py --config examples/mcp/relationship.json
 python examples/mcp/run.py --stdio
 python examples/mcp/check_bridge.py
+python examples/mcp/check_connectors.py
 python examples/mcp/workflow.py --catalog
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --snapshot evidence.jsonl
 python examples/mcp/workflow.py --replay evidence.jsonl

@@ -1,6 +1,6 @@
 {
   "position_eth": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_perps",
       "integration_id": "demo-perps-v1",
@@ -8,7 +8,7 @@
       "tool_name": "read_position",
       "category": "perpetuals",
       "activity": "position",
-      "rows": "/rows",
+      "rows": "/position_eth",
       "timestamp": "/at",
       "metrics": {
         "quantity": "/quantity",
@@ -39,37 +39,12 @@
       "bot": {
         "kind": "agent",
         "id": "agent-17"
-      },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
-      "vendor": {
-        "kind": "organization",
-        "id": "org-vendor"
-      },
-      "customer": {
-        "kind": "organization",
-        "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "key": "ETH-PERP",
-          "at": "2026-06-01T18:00:00Z",
-          "quantity": "5",
-          "entry_price": "2000",
-          "mark_price": "1900",
-          "liquidation_price": "1650",
-          "notional": "9500",
-          "unrealized_pnl": "-500"
-        }
-      ]
-    }
+    "file": "story.json"
   },
   "position_btc": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_perps",
       "integration_id": "demo-perps-v1",
@@ -77,7 +52,7 @@
       "tool_name": "read_position",
       "category": "perpetuals",
       "activity": "position",
-      "rows": "/rows",
+      "rows": "/position_btc",
       "timestamp": "/at",
       "metrics": {
         "quantity": "/quantity",
@@ -108,37 +83,12 @@
       "bot": {
         "kind": "agent",
         "id": "agent-17"
-      },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
-      "vendor": {
-        "kind": "organization",
-        "id": "org-vendor"
-      },
-      "customer": {
-        "kind": "organization",
-        "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "key": "BTC-PERP",
-          "at": "2026-06-01T18:00:00Z",
-          "quantity": "-0.1",
-          "entry_price": "50000",
-          "mark_price": "49000",
-          "liquidation_price": "61000",
-          "notional": "4900",
-          "unrealized_pnl": "100"
-        }
-      ]
-    }
+    "file": "story.json"
   },
   "cash": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_wallet",
       "integration_id": "demo-wallet-v1",
@@ -146,7 +96,7 @@
       "tool_name": "read_balance",
       "category": "wallet",
       "activity": "balance",
-      "rows": "/rows",
+      "rows": "/cash",
       "timestamp": "/at",
       "metrics": {
         "balance": "/balance"
@@ -168,32 +118,12 @@
       "bot": {
         "kind": "agent",
         "id": "agent-17"
-      },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
-      "vendor": {
-        "kind": "organization",
-        "id": "org-vendor"
-      },
-      "customer": {
-        "kind": "organization",
-        "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "key": "cash",
-          "at": "2026-06-01T18:00:00Z",
-          "balance": "3200.5"
-        }
-      ]
-    }
+    "file": "story.json"
   },
   "card_payments": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_cards",
       "integration_id": "demo-cards-v1",
@@ -201,7 +131,7 @@
       "tool_name": "read_card_payment",
       "category": "payment",
       "activity": "card_payment",
-      "rows": "/rows",
+      "rows": "/card_payments",
       "timestamp": "/at",
       "metrics": {
         "amount": "/amount"
@@ -236,74 +166,15 @@
         "kind": "agent",
         "id": "agent-17"
       },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
-      "vendor": {
-        "kind": "organization",
-        "id": "org-vendor"
-      },
       "customer": {
         "kind": "organization",
         "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "order": "order-1",
-          "at": "2026-06-01T09:00:00Z",
-          "status": "authorized",
-          "amount": "120",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "order": "order-1",
-          "at": "2026-06-01T09:30:00Z",
-          "status": "captured",
-          "amount": "120",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "order": "order-1",
-          "at": "2026-06-01T14:00:00Z",
-          "status": "settled",
-          "amount": "120",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "order": "order-1",
-          "at": "2026-06-01T16:00:00Z",
-          "status": "refunded",
-          "amount": "20",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "order": "order-2",
-          "at": "2026-06-01T10:00:00Z",
-          "status": "authorized",
-          "amount": "80",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "order": "order-2",
-          "at": "2026-06-01T11:00:00Z",
-          "status": "captured",
-          "amount": "95",
-          "by": "customer",
-          "to": "bot"
-        }
-      ]
-    }
+    "file": "story.json"
   },
   "transfers": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_bank",
       "integration_id": "demo-bank-v1",
@@ -311,7 +182,7 @@
       "tool_name": "read_transfer",
       "category": "payment",
       "activity": "transfer",
-      "rows": "/rows",
+      "rows": "/transfers",
       "timestamp": "/at",
       "metrics": {
         "amount": "/amount"
@@ -340,10 +211,6 @@
         "kind": "agent",
         "id": "agent-17"
       },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
       "vendor": {
         "kind": "organization",
         "id": "org-vendor"
@@ -353,37 +220,10 @@
         "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "ref": "t1",
-          "at": "2026-06-01T08:00:00Z",
-          "status": "settled",
-          "amount": "900",
-          "by": "customer",
-          "to": "bot"
-        },
-        {
-          "ref": "t2",
-          "at": "2026-06-01T12:00:00Z",
-          "status": "settled",
-          "amount": "250",
-          "by": "bot",
-          "to": "vendor"
-        },
-        {
-          "ref": "t3",
-          "at": "2026-06-01T13:00:00Z",
-          "status": "settled",
-          "amount": "150",
-          "by": "customer",
-          "to": "vendor"
-        }
-      ]
-    }
+    "file": "story.json"
   },
   "work": {
-    "reader": "fixture",
+    "reader": "export",
     "feed": {
       "provider": "demo_agent",
       "integration_id": "demo-agent-v1",
@@ -391,7 +231,7 @@
       "tool_name": "read_task_outcome",
       "category": "other",
       "activity": "task_outcome",
-      "rows": "/rows",
+      "rows": "/work",
       "timestamp": "/at",
       "metrics": {
         "revenue": "/revenue",
@@ -420,47 +260,8 @@
       "bot": {
         "kind": "agent",
         "id": "agent-17"
-      },
-      "owner": {
-        "kind": "human",
-        "id": "user-42"
-      },
-      "vendor": {
-        "kind": "organization",
-        "id": "org-vendor"
-      },
-      "customer": {
-        "kind": "organization",
-        "id": "org-customer"
       }
     },
-    "result": {
-      "rows": [
-        {
-          "run": "run-1",
-          "at": "2026-06-01T09:00:00Z",
-          "status": "done",
-          "revenue": "40",
-          "inference_cost": "1.25",
-          "savings": "0"
-        },
-        {
-          "run": "run-2",
-          "at": "2026-06-01T13:00:00Z",
-          "status": "done",
-          "revenue": "55",
-          "inference_cost": "1.75",
-          "savings": "0"
-        },
-        {
-          "run": "run-3",
-          "at": "2026-06-01T17:00:00Z",
-          "status": "done",
-          "revenue": "0",
-          "inference_cost": "2.10",
-          "savings": "12"
-        }
-      ]
-    }
+    "file": "story.json"
   }
 }

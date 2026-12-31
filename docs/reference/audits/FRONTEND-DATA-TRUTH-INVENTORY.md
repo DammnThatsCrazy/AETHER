@@ -303,6 +303,7 @@ label when the feed allows floating-point inputs. Reports are inspected on deman
 The inspector distinguishes a dated graph match from approval of an action.
 Timeline positions reflect receipt order. Flow links require explicit
 references in the visible evidence. Exposure bars show report counts.
+Analysis tables show server-returned rows, their method and excluded receipts. The browser computes no totals. A price scenario is labelled as a what-if and a statistical signal is not called fraud.
 Account and chain commands run on the operator's machine. Discovery can
 suggest fields, while attribution and unit choices require review.
 

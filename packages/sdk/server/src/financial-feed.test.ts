@@ -13,7 +13,7 @@ const tools = [{name:feed.tool_name,annotations:{readOnlyHint:true,destructiveHi
 it('maps all bundled base, account and relationship fixtures',()=>{
   for(const file of ['feeds','accounts','relationship','fixture.plan','story.plan']) {
     for(const item of Object.values(fixtures(file)) as any[]) {
-      const rows = mapFinancialPage(item.feed,item.result,{tenantId:'test',subjects:item.subjects,priorIds:item.prior_ids});
+      const rows = mapFinancialPage(item.feed,item.result ?? fixtures('story'),{tenantId:'test',subjects:item.subjects,priorIds:item.prior_ids});
       expect(rows.length).toBeGreaterThan(0);
       expect(rows[0].provider).toBe(item.feed.provider);
     }
