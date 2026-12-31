@@ -24,7 +24,7 @@ toc_depth: 3
 source_hashes:
   ".github/workflows/repo-health.yml": "sha256:8e7fc58839f98e73c06475eb8d4a1b266e020b22c03083a6127a2c1b5efc3fc5"
   ".pre-commit-config.yaml": "sha256:a632647a19dc64181aa9c9dfc2a9c1b3f4180c88b45094a4b461bc53f6c30191"
-  "Makefile": "sha256:1d237602bb36c3e3cac50d6df037c9e550aa9ff518eaafe070ac7522bb471734"
+  "Makefile": "sha256:0878d703851e0be08c442da336a8a2011433b2284f26e44c99bfad9c7721e4aa"
   "scripts/docs_drift.py": "sha256:f2196ddd6c9e04a61fbf9cbe277a235a012c36b32f1cb68c87a22d5df56c1e3c"
   "scripts/docs_extract/run_all.py": "sha256:1127f45ce93bca1068816d244992c8459107448d0eca4d1d640b23ec0d30cc49"
   "scripts/docs_idempotency.py": "sha256:fe8628ef3a9b9d824645a5db062857754d2984b0f3f4d866b571df6232302f17"

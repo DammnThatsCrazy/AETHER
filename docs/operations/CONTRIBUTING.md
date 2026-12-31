@@ -18,7 +18,7 @@ estimated_read_minutes: 3
 toc_depth: 3
 source_hashes:
   "AGENTS.md": "sha256:fe5904e111571d3a5121f31ecbeca3897036aa54d64a45d3ca24cfea99de2da8"
-  "Makefile": "sha256:1d237602bb36c3e3cac50d6df037c9e550aa9ff518eaafe070ac7522bb471734"
+  "Makefile": "sha256:0878d703851e0be08c442da336a8a2011433b2284f26e44c99bfad9c7721e4aa"
   "config/unread_settings_flags.yaml": "sha256:3587b913f93df944cd4d53287db9f5b656042ae645aa50eb040adb1700f7583a"
   "docs/reference/source-of-truth/REPO_CONSISTENCY_OWNERSHIP.md": "sha256:7e940549ed93e4c91957614f1bd8472bc8de23c9c25a7e95d58352d195b367eb"
   "scripts/repo_doctor.py": "sha256:aea8cd2f72891ffcc73af614cf9f842eb0d074fb24c9c95d3286b8089154a4f8"
