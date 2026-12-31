@@ -78,7 +78,9 @@ checks:
     replaces: kyber-e2e.yml
     include: ["apps/kyber-web/**", "packages/sdk/web/**"]
     setup: ["npm run build --workspace=packages/sdk/web",
-            "npx playwright install --with-deps chromium"]
+            # Not --with-deps: the runner image ships Chrome and so its libraries,
+            # and that apt run took between 30 s and four minutes.
+            "npx playwright install --only-shell chromium"]
     run: ["npm run test:integration --workspace=apps/kyber-web",
           "npm run test:e2e --workspace=apps/kyber-web"]
     env: {CI: "true"}
