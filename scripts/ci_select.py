@@ -153,6 +153,7 @@ def _result(mode, paths, selected, reasons, suites, checks=None, rules=None) -> 
 
 
 SHARD_TARGET_SECONDS = 95  # registry `expected_runtime_seconds` budget per worker
+NODE_SETUP_SECONDS = 45  # how much longer npm ci and the shared builds take than a Python install
 
 
 Unit = tuple[str, int, int]  # suite id, shard number (from 1), shard count
@@ -185,7 +186,7 @@ def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS,
     """Group selected suites by (dependency_profile, runtime_class), sharded for parallelism.
 
     suite_worker.py requires every suite in a worker to share its profile and
-    runtime class, so shards never mix them. The longest worker comes first: jobs
+    runtime class, so shards never mix them. The longest worker, setup included, comes first: jobs
     beyond the account's concurrency limit wait in this order.
     """
     sys.path.insert(0, str(ROOT))
@@ -205,7 +206,7 @@ def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS,
                 "id": f"{profile}-{rc}" + (f"-{n}" if len(shards) > 1 else ""),
                 "suite_ids": [sid for sid, _, _ in units],
                 "shards": {sid: f"{part}/{parts}" for sid, part, parts in units if parts > 1},
-                "expected_seconds": seconds, "dependency_profile": profile, "runtime_class": rc,
+                "expected_seconds": seconds + (NODE_SETUP_SECONDS if profile.startswith("node-") else 0), "dependency_profile": profile, "runtime_class": rc,
                 "node_required": bool(p.get("node")),
                 "python_extra": p.get("python_extra") if profile != "ci-control" else None,
             })
