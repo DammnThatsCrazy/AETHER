@@ -47,12 +47,6 @@ def backend_path():
 # ═══════════════════════════════════════════════════════════════════════════
 
 class TestWeb3Models:
-    def test_completeness_status_values(self):
-        with backend_path():
-            from graph.web3.models import CompletenessStatus
-            assert CompletenessStatus.RAW_OBSERVED == "raw_observed"
-            assert CompletenessStatus.HIGH_CONFIDENCE == "high_confidence"
-
     def test_canonical_action_families(self):
         with backend_path():
             from graph.web3.models import CanonicalAction
@@ -106,18 +100,6 @@ class TestWeb3Seed:
 # ═══════════════════════════════════════════════════════════════════════════
 
 class TestCrossDomainModels:
-    def test_entity_types(self):
-        with backend_path():
-            from graph.crossdomain.models import EntityType
-            assert EntityType.PERSON == "person"
-            assert EntityType.INSTITUTION == "institution"
-
-    def test_ownership_roles(self):
-        with backend_path():
-            from graph.crossdomain.models import OwnershipRole
-            assert OwnershipRole.LEGAL_OWNER == "legal_owner"
-            assert OwnershipRole.BENEFICIAL_OWNER == "beneficial_owner"
-
     def test_order_lifecycle(self):
         with backend_path():
             from graph.crossdomain.models import OrderStatus
@@ -286,22 +268,3 @@ class TestProfileResolverTenantIsolation:
 # ═══════════════════════════════════════════════════════════════════════════
 # GRAPH — VERTEX / EDGE TYPE EXISTENCE
 # ═══════════════════════════════════════════════════════════════════════════
-
-class TestGraphExpansion:
-    def test_web3_vertices(self):
-        with backend_path():
-            from shared.graph.graph import VertexType
-            for v in ["CHAIN", "TOKEN", "APP", "FRONTEND_DOMAIN", "UNKNOWN_CONTRACT"]:
-                assert hasattr(VertexType, v), f"Missing vertex: {v}"
-
-    def test_crossdomain_vertices(self):
-        with backend_path():
-            from shared.graph.graph import VertexType
-            for v in ["INSTITUTION", "FINANCIAL_ACCOUNT", "INSTRUMENT", "ORDER", "EXECUTION"]:
-                assert hasattr(VertexType, v), f"Missing vertex: {v}"
-
-    def test_crossdomain_edges(self):
-        with backend_path():
-            from shared.graph.graph import EdgeType
-            for e in ["OWNS_ACCOUNT", "HOLDS_POSITION", "PLACED_ORDER", "OVERLAPS_WITH"]:
-                assert hasattr(EdgeType, e), f"Missing edge: {e}"

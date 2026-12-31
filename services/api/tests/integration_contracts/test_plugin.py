@@ -145,13 +145,6 @@ def test_capability_set_defaults_to_all_false() -> None:
         assert getattr(cs, field) is False
 
 
-def test_capability_set_is_frozen() -> None:
-    cs = CapabilitySet(auth=True)
-    with pytest.raises(Exception):
-        cs.auth = False  # type: ignore[misc]
-    assert cs.auth is True
-
-
 def test_capability_set_forbids_unknown_fields() -> None:
     with pytest.raises(Exception):
         CapabilitySet(unexpected=True)  # type: ignore[call-arg]
@@ -180,12 +173,6 @@ def test_plugin_isinstance_rejects_incomplete_object() -> None:
             return ProviderIdentity(family="a", product="b", capability="c")
 
     assert not isinstance(_Incomplete(), ProviderPlugin)
-
-
-def test_plugin_isinstance_works_without_subclassing() -> None:
-    # Structural conformance: a plain class exposing every accessor qualifies.
-    plugin = _ShopifyOrdersPlugin()
-    assert isinstance(plugin, ProviderPlugin)
 
 
 # ── plugin_identity_key ─────────────────────────────────────────────────────

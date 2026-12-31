@@ -11,11 +11,7 @@ from intelligence.model_runtime.routing.models import (
     RouteAuditEntry,
     RouteSelection,
     RoutingMode,
-    RoutingNotEntitled,
-    RoutingPolicyViolation,
     RoutingRequest,
-    RoutingResolutionError,
-    RoutingUnavailable,
 )
 from shared.model_governance.generated_task_profiles import ROUTING_MODES
 
@@ -161,30 +157,6 @@ def test_routing_request_defaults():
     assert req.entitled_model_ids is None
 
 
-def test_entitlement_decision_is_frozen():
-    decision = EntitlementDecision(
-        model_id="claude-haiku-4-5-20251001",
-        tenant_id="tenant-acme",
-        entitled=True,
-        reason="on tenant allowlist",
-    )
-    with pytest.raises(ValidationError):
-        decision.entitled = False
-
-
-def test_route_selection_is_frozen():
-    selection = RouteSelection(
-        model_id="claude-haiku-4-5-20251001",
-        provider=ModelProvider.ANTHROPIC,
-        mode=RoutingMode.AUTO,
-        entitled=True,
-        fallback=False,
-        fallback_reason=None,
-    )
-    with pytest.raises(ValidationError):
-        selection.fallback = True
-
-
 def test_route_audit_entry_forbids_unknown_fields():
     with pytest.raises(ValidationError):
         RouteAuditEntry(
@@ -204,10 +176,3 @@ def test_route_audit_entry_forbids_unknown_fields():
 def test_routing_request_forbids_unknown_fields():
     with pytest.raises(ValidationError):
         RoutingRequest(tenant_id="tenant-acme", api_key="sekret")
-
-
-def test_routing_resolution_error_hierarchy():
-    assert issubclass(RoutingNotEntitled, RoutingResolutionError)
-    assert issubclass(RoutingUnavailable, RoutingResolutionError)
-    assert issubclass(RoutingPolicyViolation, RoutingResolutionError)
-    assert issubclass(RoutingResolutionError, Exception)

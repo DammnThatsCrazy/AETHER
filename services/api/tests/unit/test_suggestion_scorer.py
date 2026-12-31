@@ -200,9 +200,3 @@ def test_compute_scores_includes_required_keys():
     for key in ["impact_score", "urgency_score", "evidence_quality_score",
                 "tenant_value_score", "reversibility_score", "priority_score", "priority"]:
         assert key in scores, f"Missing key: {key}"
-
-
-def test_compute_scores_returns_priority_enum():
-    create = _make_create()
-    scores = compute_scores(create)
-    assert isinstance(scores["priority"], SuggestionPriority)

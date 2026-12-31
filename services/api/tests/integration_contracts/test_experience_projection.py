@@ -8,7 +8,6 @@ engineering tokens — no per-provider list is duplicated in the classifier.
 from __future__ import annotations
 
 from shared.integration_contracts.catalog import (
-    ALL_MANIFESTS,
     CONNECTOR_MANIFESTS,
     DEFERRED_CREDIT_BUREAU_MANIFESTS,
     PAYMENT_RAIL_MANIFESTS,
@@ -144,10 +143,3 @@ def test_unmapped_category_derives_to_none() -> None:
 
 
 # ── Whole-catalog sweep ───────────────────────────────────────────────────────
-
-
-def test_full_catalog_derives_at_most_one_category() -> None:
-    for manifest in ALL_MANIFESTS:
-        category = experience_category_for(manifest)
-        if category is not None:
-            assert isinstance(category, ExperienceCategory)

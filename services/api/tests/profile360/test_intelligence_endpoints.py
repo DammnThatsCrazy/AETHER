@@ -553,10 +553,6 @@ class TestGovernanceActivity:
 class TestCampaignsViaAggregator:
     """Verify campaigns method was added to Profile360Aggregator correctly."""
 
-    def test_campaigns_method_exists(self):
-        from identity.profile.aggregator import Profile360Aggregator
-        assert hasattr(Profile360Aggregator, "campaigns"), "campaigns method missing from Profile360Aggregator"
-
     def test_campaigns_returns_envelope(self):
         from identity.profile.aggregator import Profile360Aggregator
 

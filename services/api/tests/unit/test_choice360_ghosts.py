@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import random
-import time
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -366,13 +365,24 @@ def test_a_recorded_missing_capability_is_kept_when_the_option_also_failed():
 
 
 def test_a_task_with_very_many_options_names_a_few():
+    # Comparisons of option names are counted rather than timed, so a busy machine changes nothing.
+    compared = 0
+
+    class Name(str):
+        def __eq__(self, other):
+            nonlocal compared
+            compared += 1
+            return str.__eq__(self, other)
+
+        __hash__ = str.__hash__
+
     task = {"task_ref": "t-1"}
-    names = [f"option-{n:04d}" for n in range(3000)]
-    began = time.perf_counter()
+    names = [Name(f"option-{n:04d}") for n in range(3000)]
     answer = market([*saw(*names, **task), *(chose(name, **task) for name in names[:300]), ended("failed")])
     (shown,) = answer["empty_ground"]["groups"][0]["tasks"]
     assert (len(shown["options"]), shown["options_total"]) == (5, 3000)
-    assert time.perf_counter() - began < 5
+    # Each of the 300 choices may look through the options once; each option may not.
+    assert compared <= 400 * len(names), compared
 
 
 def test_the_reader_asks_what_began_before_it(monkeypatch):

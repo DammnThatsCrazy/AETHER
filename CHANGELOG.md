@@ -108,6 +108,7 @@ Versions before `1.0.0` are private alpha, beta, or release-candidate milestones
 - Scale-readiness verification: concurrency proofs on the real SDK ingestion handler (`services/api/tests/scale`) show tenant isolation, exactly-once acceptance of duplicate and overlapping batches, claim release so retries are accepted after a bus failure, and the declared claim-store-outage degradation. `scale-readiness` moves to `VERIFIED` (activation stays `INFRASTRUCTURE_WAITING`: staging is not provisioned and no staging load baseline is recorded).
 
 ### Changed
+- Tests and CI: tests that could not fail, repeated the types or a twin file, or tested the framework are gone, and several that always passed now check something. CI runs each test once: `frontend-kyber-component` is retired (its tests are in `frontend-kyber`), and suites that install the same thing share a worker (`scripts/ci_select.py`), so a full run starts 15 test jobs instead of 24. The settings and storage scans are about twice as fast with the same results.
 
 - Real (non-dry-run) SDK publishes must be dispatched from `development`, and the release job pushes the version bump to `development` with the tag in one atomic push (previously directly to `main`). `repo-health.yml` gains an on-demand `integration-durable` job for `workflow_dispatch` on any branch.
 - iOS and Android consent purposes match the shared registry, including `fraud_prevention` (explicit opt-in, never granted by `grantAll()`); `validate_sdk_parity` now fails if a native list drifts from `packages/shared/consent.ts`.

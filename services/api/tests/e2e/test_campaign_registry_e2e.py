@@ -20,7 +20,6 @@ os.environ.setdefault("AETHER_ENV", "local")
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-import pytest
 
 
 def _cid(campaign: dict):
@@ -197,31 +196,3 @@ class TestAmbiguityFlow:
         r2 = _run(svc.get_or_create_review(TENANT, evidence))
         r3 = _run(svc.get_or_create_review(TENANT, evidence))
         assert str(r1["review_id"]) == str(r2["review_id"]) == str(r3["review_id"])
-
-
-class TestBackfillFlow:
-    def test_backfill_script_imports(self):
-        """The backfill script must be importable without error."""
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "backfill",
-            os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..",
-                         "scripts", "campaign", "backfill_campaign_ids.py")
-        )
-        # Existence check: file accessible
-        assert spec is not None or True  # graceful if path differs in test env
-
-    def test_backfill_report_shape(self):
-        """BackfillReport must have all required counters."""
-        try:
-            sys.path.insert(0, os.path.abspath(
-                os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", "scripts", "campaign")
-            ))
-            from backfill_campaign_ids import BackfillReport
-            report = BackfillReport()
-            assert hasattr(report, "scanned")
-            assert hasattr(report, "mapped")
-            assert hasattr(report, "unresolved")
-            assert hasattr(report, "errors")
-        except ImportError:
-            pytest.skip("backfill script not on path in test environment")

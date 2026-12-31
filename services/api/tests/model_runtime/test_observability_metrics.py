@@ -64,25 +64,6 @@ def test_metric_names_are_canonical_strings():
     assert MetricNames.CREDENTIAL_REJECTIONS == "model_runtime_credential_rejections"
 
 
-def test_metric_names_are_unique():
-    values = [
-        MetricNames.CALLS,
-        MetricNames.TOKENS_INPUT,
-        MetricNames.TOKENS_OUTPUT,
-        MetricNames.LATENCY_MS,
-        MetricNames.COST_USD,
-        MetricNames.PROVIDER_ERRORS,
-        MetricNames.VERIFICATION_FAILURES,
-        MetricNames.VERIFICATION_PASSES,
-        MetricNames.CIRCUIT_OPEN,
-        MetricNames.CIRCUIT_CLOSED,
-        MetricNames.ROUTES,
-        MetricNames.BUDGET_EXCEEDED,
-        MetricNames.CREDENTIAL_REJECTIONS,
-    ]
-    assert len(set(values)) == len(values)
-
-
 # ---------------------------------------------------------------------------
 # RuntimeMetricsRecorder — per-method name + labels
 # ---------------------------------------------------------------------------

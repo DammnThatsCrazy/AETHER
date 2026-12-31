@@ -66,15 +66,6 @@ def _batch_payload(*events):
 
 # ── Smoke test: module imports correctly ─────────────────────────────────────
 
-def test_batch_module_imports():
-    with backend_path():
-        import importlib
-        m = importlib.import_module("ingestion.ingestion.batch")
-        assert hasattr(m, "router")
-        assert hasattr(m, "ingest_batch")
-        assert hasattr(m, "CANONICAL_EVENT_TYPES")
-
-
 # ── Accepted batch ───────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio

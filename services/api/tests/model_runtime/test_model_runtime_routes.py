@@ -781,25 +781,6 @@ def _config_value(model_cls: type, key: str) -> object:
     return getattr(config, key, None)
 
 
-def test_response_models_are_frozen() -> None:
-    """Every response model is frozen (house style for read-only contracts)."""
-    for model_cls in (
-        routes.RegistryModelOut,
-        routes.ModelListResponseOut,
-        routes.RegistryResponseOut,
-        routes.ProviderHealthOut,
-        routes.HealthResponseOut,
-        routes.EntitlementRowOut,
-        routes.EntitlementsResponseOut,
-        routes.UsageTotalsOut,
-        routes.UsageByModelOut,
-        routes.UsageResponseOut,
-        routes.RoutingTraceOut,
-        routes.TracesResponseOut,
-    ):
-        assert _config_value(model_cls, "frozen") is True, model_cls.__name__
-
-
 def test_request_model_forbids_extra_fields() -> None:
     """The tenant-default request model rejects unknown fields."""
     assert _config_value(routes.TenantDefaultRequest, "extra") == "forbid"

@@ -66,7 +66,7 @@ Successor to `UNIVERSAL_INTELLIGENCE_GRAPH_IMPLEMENTATION.md`. Phases 1–19 are
 | `tests/unit/test_silver_reconciliation.py` | 4 | G17: reconciliation worker |
 | `tests/e2e/test_path_intelligence_flow.py` | 4 | E2E: find path, k_shortest, save+compare snapshot, link to investigation |
 | `apps/aether-web/src/test/unit/path-inspector.test.tsx` | 10 | G18: PathInspector tabs, badges, save button |
-| `apps/aether-web/src/test/unit/graph-page.test.tsx` | 5 | G20: real API call, PathInspector shown, traversal mode buttons |
+| `apps/aether-web/src/test/component/graph-page.test.tsx` | 5 | G20: real API call, PathInspector shown, traversal mode buttons |
 
 ---
 

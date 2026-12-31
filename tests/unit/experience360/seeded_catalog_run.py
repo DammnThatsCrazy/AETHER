@@ -14,7 +14,6 @@ its registry entry still claims a partial reason (or awaits proof) is reported.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -23,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from catalog_probe import RANK  # noqa: E402
+from seeded_run import probe as read_journey  # noqa: E402
 
 #: Journeys whose tenants the catalog reads.
 JOURNEYS = (
@@ -45,21 +45,9 @@ JOURNEYS = (
 LONGEST = ("seeded_provider_journey.py", "seeded_comms_journey.py")
 
 
-def _probe(journey: str) -> dict:
-    completed = subprocess.run(
-        [sys.executable, "-W", "ignore", str(HERE / "catalog_probe.py"), str(HERE / journey)],
-        capture_output=True, text=True, timeout=900, check=False,
-    )
-    for line in completed.stdout.splitlines():
-        if line.startswith("CATALOG_PROBE_RESULT "):
-            return json.loads(line[len("CATALOG_PROBE_RESULT "):])
-    return {"journey": journey, "status": f"no result (exit {completed.returncode}): "
-            f"{completed.stderr[-400:]}", "subjects": [], "catalog": {}}
-
-
 def run(workers: int = 6) -> dict:
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        started = {j: pool.submit(_probe, j) for j in sorted(JOURNEYS, key=lambda j: j not in LONGEST)}
+        started = {j: pool.submit(read_journey, j) for j in sorted(JOURNEYS, key=lambda j: j not in LONGEST)}
         # Merged in JOURNEYS order below: on a tie the earlier journey's read stands.
         probes = [started[j].result() for j in JOURNEYS]
     merged: dict[str, dict[str, dict]] = {}

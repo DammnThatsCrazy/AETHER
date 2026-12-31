@@ -479,7 +479,6 @@ suites:
         "services/api/tests/agent_lineage/test_lineage_engine.py",
         "services/api/tests/agent_lineage/test_lineage_order_review.py",
         "services/api/tests/agent_lineage/test_lineage_risk_fanout.py",
-        "services/api/tests/one_person_ops",
       ]
     runner:
       [
@@ -490,7 +489,6 @@ suites:
         "services/api/tests/agent_lineage/test_lineage_engine.py",
         "services/api/tests/agent_lineage/test_lineage_order_review.py",
         "services/api/tests/agent_lineage/test_lineage_risk_fanout.py",
-        "services/api/tests/one_person_ops",
         "-v",
         "--tb=short",
       ]
@@ -773,7 +771,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 150
+    expected_runtime_seconds: 190
     hard_runtime_budget_seconds: 600
     paths: ["services/api/tests/unit"]
     runner: ["python", "scripts/run_pytest_files.py", "services/api/tests/unit", "--workers", "6"]
@@ -800,7 +798,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 240
+    expected_runtime_seconds: 110
     hard_runtime_budget_seconds: 600
     paths: ["tests/unit/experience360"]
     runner: ["python", "scripts/run_pytest_files.py", "tests/unit/experience360", "--workers", "6"]
@@ -953,7 +951,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 42
+    expected_runtime_seconds: 45
     hard_runtime_budget_seconds: 360
     paths: ["tests/unit"]
     runner: [
@@ -1099,7 +1097,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 62
+    expected_runtime_seconds: 80
     hard_runtime_budget_seconds: 360
     paths: ["tests/unit", "tests/unit/derivatives", "tests/unit/ingestion_alias", "tests/unit/interop", "tests/unit/reconciled_control", "tests/unit/social360", "tests/unit/social360_m9", "tests/unit/comms"]
     runner: [
@@ -1375,7 +1373,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 81
+    expected_runtime_seconds: 45
     hard_runtime_budget_seconds: 360
     paths: ["tests/unit"]
     runner: [
@@ -1422,7 +1420,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 120
+    expected_runtime_seconds: 75
     hard_runtime_budget_seconds: 360
     paths: ["tests/unit", "tests/unit/backend_interpretation", "tests/unit/capability_catalog"]
     runner: [
@@ -1488,10 +1486,7 @@ suites:
       "tests/unit/test_agent_fact_readers.py",
       "tests/unit/test_service_classification.py",
       "tests/unit/test_settings_flags.py",
-      "tests/unit/test_stablecoin_intelligence_foundation.py",
       "tests/unit/test_stablecoin_intelligence_polling_scheduler.py",
-      "tests/unit/test_stablecoin_intelligence_pr2_pipeline.py",
-      "tests/unit/test_stablecoin_intelligence_pr4_operations.py",
       "--workers",
       "4"
     ]
@@ -1719,7 +1714,7 @@ suites:
     isolation: workspace
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 220
+    expected_runtime_seconds: 210
     hard_runtime_budget_seconds: 300
     paths: ["apps/aether-web"]
     runner: ["npm", "run", "test", "--workspace=apps/aether-web"]
@@ -1742,7 +1737,7 @@ suites:
     isolation: workspace
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 90
+    expected_runtime_seconds: 75
     hard_runtime_budget_seconds: 180
     paths: ["apps/kyber-web"]
     runner: ["npm", "run", "test", "--workspace=apps/kyber-web"]
@@ -1751,30 +1746,6 @@ suites:
     skip_policy: never
     release_class: pr_gate
     evidence_artifact: "ci-evidence/suites/frontend-kyber.json"
-    quarantine: null
-
-  - id: frontend-kyber-component
-    suite_role: component
-    subsystem: frontend-kyber
-    owner: frontend
-    components: [frontend-kyber]
-    contracts: [kyber-ui]
-    dependencies: [node]
-    dependency_profile: node-frontend
-    runtime_class: medium
-    isolation: workspace
-    lane: pr
-    profiles: [local, ci, release]
-    expected_runtime_seconds: 73
-    hard_runtime_budget_seconds: 180
-    paths: ["apps/kyber-web"]
-    # Wired via check `kyber-web-e2e` in config/ci/ownership.yaml (apps/kyber-web).
-    runner: ["npm", "run", "test:component", "--workspace=apps/kyber-web"]
-    requires: {python_packages: [], services: [], docker: false, credentials: []}
-    environments: [local, ci, release]
-    skip_policy: never
-    release_class: pr_gate
-    evidence_artifact: "ci-evidence/suites/frontend-kyber-component.json"
     quarantine: null
 
   - id: frontend-kyber-integration

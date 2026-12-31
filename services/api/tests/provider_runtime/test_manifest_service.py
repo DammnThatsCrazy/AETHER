@@ -73,10 +73,3 @@ def test_catalog_and_installed_helpers() -> None:
     snapshot = service.catalog()
     snapshot.clear()
     assert service.catalog()
-
-
-def test_default_singleton_service_is_wired() -> None:
-    from connectors.provider_runtime.manifest_service import manifest_service
-
-    assert isinstance(manifest_service, ManifestService)
-    assert isinstance(manifest_service.merged_manifests(), dict)

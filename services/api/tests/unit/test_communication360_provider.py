@@ -654,14 +654,6 @@ async def test_section_states_are_typed(spine_source: FakeSource) -> None:
     ProjectionResult(**dumped)
 
 
-async def test_provider_result_conforms_to_extra_forbid(spine_source: FakeSource) -> None:
-    provider = Communication360Provider(sources=spine_source)
-    request, context = await _make_context(ProviderRegistry())
-    result = await provider.project(request, context)
-    # extra="forbid" is validated by construction; round-trip also re-validates.
-    ProjectionResult(**result.model_dump(mode="json"))
-
-
 def test_projection_result_rejects_extra_fields() -> None:
     with pytest.raises(ValidationError):
         ProjectionResult(
@@ -1123,14 +1115,6 @@ async def test_outcomes_section_degraded_until_outcome360_lands(
     deps = {d["projectionId"] for d in outcomes.content["dependencies"]}
     assert deps == {"profile360", "relationship360", "episode360", "outcome360"}
     assert outcomes.content["outcomeLinks"] is None
-
-
-async def test_sibling_degradation_never_raises(spine_source: FakeSource) -> None:
-    provider = Communication360Provider(sources=spine_source)
-    request, context = await _make_context(ProviderRegistry())
-    result = await provider.project(request, context)
-    assert result.projectionId == "communication360"
-    assert [s.id for s in result.sections] == list(OUTPUT_SECTIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -3173,13 +3157,6 @@ def test_register_provider_succeeds_on_fresh_registry() -> None:
     assert reg.sources()["communication360"] == "services/api/journeys/communication360"
     provider = reg.require("communication360")
     assert isinstance(provider, Communication360Provider)
-
-
-def test_importing_provider_does_not_self_register() -> None:
-    # register_provider is the wiring seam — importing never mutates a registry.
-    reg = ProviderRegistry()
-    assert "communication360" not in reg.sources()
-    assert reg.get("communication360") is None
 
 
 def test_register_duplicate_different_object_raises() -> None:

@@ -17,14 +17,16 @@ It runs in a subprocess so the staging flags apply before settings import.
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from seeded_run import journey_result  # noqa: E402
+
 PERSON = "xd-person-1"
 ORCH, ORCH_SOURCE, ORCH_RUN = "xd-orchestrator", "xd-orchestrator-src", "xd-run-orch"
 CHILDREN = ("xd-child-a", "xd-child-b")
@@ -32,19 +34,7 @@ CHILDREN = ("xd-child-a", "xd-child-b")
 
 @pytest.fixture(scope="module")
 def journey() -> dict:
-    completed = subprocess.run(
-        [sys.executable, "-W", "ignore", str(HERE / "seeded_cross_device_journey.py")],
-        capture_output=True, text=True, timeout=600, check=False,
-    )
-    marker = "SEEDED_JOURNEY_RESULT "
-    for line in completed.stdout.splitlines():
-        if line.startswith(marker):
-            return json.loads(line[len(marker):])
-    pytest.fail(
-        "cross-device journey produced no result\n"
-        f"exit={completed.returncode}\nstdout tail:\n{completed.stdout[-3000:]}\n"
-        f"stderr tail:\n{completed.stderr[-3000:]}"
-    )
+    return journey_result("seeded_cross_device_journey.py", "SEEDED_JOURNEY_RESULT ")
 
 
 def test_every_step_succeeds_and_every_agent_event_is_accepted(journey):

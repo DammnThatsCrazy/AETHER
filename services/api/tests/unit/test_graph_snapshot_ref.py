@@ -20,17 +20,8 @@ os.environ.setdefault("AETHER_ENV", "local")
 os.environ.setdefault("JWT_SECRET", "test-secret")
 
 from graph.operational_intelligence.models import (  # noqa: E402
-    EntityRef,
-    EvidenceRef,
     GraphSnapshotRef,
 )
-
-
-def test_graph_snapshot_ref_importable_from_canonical_home():
-    """GraphSnapshotRef lives beside EvidenceRef/EntityRef and is constructible."""
-    ref = GraphSnapshotRef(graph_snapshot_id="snap-1")
-    assert ref.graph_snapshot_id == "snap-1"
-    assert ref.asOf is None  # asOf is optional
 
 
 def test_graph_snapshot_ref_accepts_as_of():
@@ -48,13 +39,3 @@ def test_graph_snapshot_ref_required_field_enforced():
 
     with pytest.raises(ValidationError):
         GraphSnapshotRef(asOf="2026-01-01T00:00:00Z")  # type: ignore[call-arg]
-
-
-def test_sibling_canonical_primitives_still_importable():
-    """The canonical-primitives block stays cohesive."""
-    entity = EntityRef(kind="agent", id="ent-1")
-    assert entity.id == "ent-1"
-    evidence = EvidenceRef(id="ev-1", type="transaction", source="fraud_evaluator")
-    assert evidence.type == "transaction"
-    graph = GraphSnapshotRef(graph_snapshot_id="snap-3")
-    assert graph.graph_snapshot_id == "snap-3"

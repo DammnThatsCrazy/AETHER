@@ -59,12 +59,6 @@ def test_per_capability_distinctness() -> None:
     assert registry[orders] != registry[customers]
 
 
-def test_identity_is_frozen() -> None:
-    ident = parse_identity("stripe.core.payments_read")
-    with pytest.raises(Exception):
-        ident.capability = "refunds_read"  # type: ignore[misc]
-
-
 def test_capability_key_round_trip_and_canonical() -> None:
     key = parse_capability_key("commerce.orders.read")
     assert key.domain == "commerce"

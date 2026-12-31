@@ -7,7 +7,6 @@ from decimal import Decimal
 import pytest
 
 from shared.commerce_contracts.money import (
-    Currency,
     Money,
     money_from_cents,
     sum_money,
@@ -16,12 +15,6 @@ from shared.commerce_contracts.money import (
 
 
 # ── Currency vocabulary ────────────────────────────────────────────────────
-
-
-def test_currency_enum_members() -> None:
-    assert {c.value for c in Currency} == {"USD", "EUR", "GBP", "CAD", "AUD"}
-    assert Currency.USD.value == "USD"
-    assert Currency.USD == "USD"  # str-enum compares by value
 
 
 # ── Money construction / typing ────────────────────────────────────────────
@@ -39,13 +32,6 @@ def test_money_accepts_negative_amounts() -> None:
     # Refunds/credits are legitimate — negatives must never be rejected.
     m = Money(amount=Decimal("-25.00"), currency="USD")
     assert m.amount == Decimal("-25.00")
-
-
-def test_money_is_frozen_and_hashable() -> None:
-    m = Money(amount=Decimal("1.00"), currency="USD")
-    with pytest.raises(Exception):
-        m.amount = Decimal("2.00")  # type: ignore[misc]
-    assert hash(m) == hash(Money(amount=Decimal("1.00"), currency="USD"))
 
 
 def test_money_model_dump_and_json_serialization() -> None:

@@ -907,26 +907,34 @@ def test_message_fanout_burst():
 def test_a_dense_sender_is_scanned_in_linear_time():
     # Many messages from one sender inside one window, all to one recipient:
     # no pattern, and the window is advanced with rolling counts, not rescanned.
-    import time
+    # Looks at a message are counted rather than timed, so a busy machine changes nothing.
+    from intelligence.pattern_discovery.detectors import communications as det
 
-    def timed(n):
-        comms = [_row(f"m{i}", "hub", ["w"], at=T0 + timedelta(milliseconds=5 * i), resolved=("hub", "w"))
-                 for i in range(n)]
-        from intelligence.pattern_discovery.detectors import communications as det
+    looked = 0
 
-        messages = det._messages(comms)
-        best, out = None, None
-        for _ in range(3):  # best of three keeps scheduler noise out of the ratio
-            start = time.perf_counter()
-            out = det._fanout(messages)
-            took = time.perf_counter() - start
-            best = took if best is None else min(best, took)
-        return best, out
+    class Moment(datetime):
+        """When a message was sent. Counts each time it is measured against another."""
 
-    small, out = timed(2_000)
-    large, _ = timed(16_000)
-    assert out == []
-    assert large < max(small, 0.002) * 20  # 8x the messages, far from 64x the time
+        def __sub__(self, other):
+            nonlocal looked
+            looked += 1
+            return datetime.__sub__(self, other)
+
+    class Recipient(str):
+        """Who a message went to. Counts each lookup."""
+
+        def __hash__(self):
+            nonlocal looked
+            looked += 1
+            return str.__hash__(self)
+
+    n = 4_000
+    comms = [_row(f"m{i}", "hub", ["w"], at=T0 + timedelta(milliseconds=5 * i), resolved=("hub", "w"))
+             for i in range(n)]
+    messages = [(Moment.combine(at.date(), at.timetz()), sender, Recipient(recipient), row)
+                for at, sender, recipient, row in det._messages(comms)]
+    assert det._fanout(messages) == []
+    assert n <= looked <= 8 * n, looked       # a rescan of the window would need about n * n
 
 
 def test_new_peer_contact_indexes_the_baseline_once_for_many_senders():

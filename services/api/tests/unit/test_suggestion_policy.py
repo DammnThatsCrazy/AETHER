@@ -16,7 +16,6 @@ from unittest.mock import MagicMock
 from intelligence.suggestions.models import (
     SuggestionClass,
     SuggestionCreate,
-    SuggestionPolicyDecision,
     SuggestionSource,
     SuggestionSubject,
 )
@@ -119,13 +118,6 @@ def test_none_risk_reversible_data_quality_does_not_require_approval():
 # ---------------------------------------------------------------------------
 # evaluate_suggestion_policy
 # ---------------------------------------------------------------------------
-
-def test_evaluate_policy_returns_policy_decision():
-    create = _make_create()
-    tenant = _make_tenant("tenant_abc")
-    decision = _run(evaluate_suggestion_policy(create, tenant))
-    assert isinstance(decision, SuggestionPolicyDecision)
-
 
 def test_evaluate_policy_security_class_requires_approval_true():
     create = _make_create(suggestion_class=SuggestionClass.SECURITY)

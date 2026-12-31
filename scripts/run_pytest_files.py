@@ -153,13 +153,17 @@ def main() -> int:
     fork = not args.spawn and sys.platform == "linux" and preload()
     failures = []
     completed = 0
-    for path, code, output in (run_forked if fork else run_spawned)(files, args.workers):
-        completed += 1
-        print("." if code == 0 else "F", end="", flush=True)
-        if code:
-            failures.append((path, output))
-        if completed % 72 == 0:
-            print(f" {completed}/{len(files)}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="pytest-files-run-") as shared:
+        # New for every invocation: files may leave an expensive result here for
+        # another file of the same run, never for a later one.
+        os.environ["PYTEST_FILES_RUN_DIR"] = shared
+        for path, code, output in (run_forked if fork else run_spawned)(files, args.workers):
+            completed += 1
+            print("." if code == 0 else "F", end="", flush=True)
+            if code:
+                failures.append((path, output))
+            if completed % 72 == 0:
+                print(f" {completed}/{len(files)}", flush=True)
     print(f" {completed}/{len(files)}")
     for path, output in failures:
         print(f"\n{'=' * 72}\nFAILED FILE: {path}\n{'=' * 72}\n{output}")

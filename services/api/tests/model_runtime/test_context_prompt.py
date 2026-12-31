@@ -14,7 +14,6 @@ from intelligence.model_runtime.context.evidence import (
     ContextBundle,
     EvidenceItem,
     EvidenceSet,
-    EvidenceUnsafe,
 )
 from intelligence.model_runtime.context.prompt import (
     GroundedPromptBuilder,
@@ -257,7 +256,3 @@ def test_deterministic_order_and_output():
     assert first == second
 
     assert first.index("[ref:a]") < first.index("[ref:b]") < first.index("[ref:c]")
-
-
-def test_evidence_unsafe_is_exception_contract():
-    assert issubclass(EvidenceUnsafe, Exception)

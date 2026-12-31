@@ -1219,21 +1219,6 @@ async def test_summary_metric_lineage_points_to_exact_value_and_cost_evidence() 
 # ---------------------------------------------------------------------------
 
 
-def test_projection_result_rejects_extra_fields() -> None:
-    with pytest.raises(ValidationError):
-        ProjectionResult(
-            projectionId="economic360",
-            tenantId="tenant-a",
-            contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
-            sections=[],
-            claims=[],
-            dependencyState=[],
-            generatedAt="2026-08-24T00:00:00Z",
-            degradedReasons=[],
-            unexpectedField="nope",
-        )
-
-
 def test_section_rejects_extra_fields() -> None:
     with pytest.raises(ValidationError):
         ProjectionSection(id="summary", state="available", surprise="x")

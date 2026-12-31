@@ -447,13 +447,6 @@ def test_model_construct_edge_set_still_gated() -> None:
     )
 
 
-def test_request_uses_landed_synthesis_model_when_present() -> None:
-    if _LandedSynthesisRequest is None:
-        return  # sibling A not yet landed; the spec-exact stand-in is exercised
-    req = _request(evidence=_evidence())
-    assert isinstance(req, _LandedSynthesisRequest)
-
-
 def test_grounding_module_exports_complete() -> None:
     expected = {
         "InsufficientEvidence",

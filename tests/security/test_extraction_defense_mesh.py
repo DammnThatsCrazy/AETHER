@@ -880,16 +880,6 @@ class TestExtractionGraphHelper:
 class TestExtractionEventTopics:
     """Verify extraction event topics are registered."""
 
-    def test_extraction_topics_exist(self):
-        from shared.events.events import Topic
-
-        assert hasattr(Topic, "ML_EXTRACTION_REQUEST_SEEN")
-        assert hasattr(Topic, "ML_EXTRACTION_SCORE_UPDATED")
-        assert hasattr(Topic, "ML_EXTRACTION_POLICY_APPLIED")
-        assert hasattr(Topic, "ML_EXTRACTION_CANARY_HIT")
-        assert hasattr(Topic, "ML_EXTRACTION_ALERT_OPENED")
-        assert hasattr(Topic, "ML_EXTRACTION_CLUSTER_ESCALATED")
-
     def test_extraction_topics_namespaced(self):
         from shared.events.events import Topic
 

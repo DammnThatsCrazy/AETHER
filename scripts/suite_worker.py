@@ -17,7 +17,13 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.lib.test_suites import build_command, load_suites  # noqa: E402
+from scripts.lib.test_suites import (  # noqa: E402
+    RUNTIME_CLASSES,
+    build_command,
+    load_dependency_profiles,
+    load_suites,
+    profile_covers,
+)
 from scripts.lib.processes import run_with_timeout, timeout_output  # noqa: E402
 
 
@@ -53,6 +59,9 @@ def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     shards = json.loads(args.shards)
     if not isinstance(shards, dict) or not set(shards) <= set(suite_ids):
         raise ValueError("--shards must map this worker's suite ids to 'n/count'")
+    profiles = load_dependency_profiles(ROOT)
+    if args.dependency_profile not in profiles:
+        raise ValueError(f"unknown dependency profile {args.dependency_profile!r}")
     records: list[dict[str, Any]] = []
     worker_started = time.monotonic()
     overall_return = 0
@@ -60,7 +69,9 @@ def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         suite = suites.get(suite_id)
         if suite is None:
             raise ValueError(f"unknown suite {suite_id!r}")
-        if suite.dependency_profile != args.dependency_profile or suite.runtime_class != args.runtime_class:
+        if not profile_covers(profiles[args.dependency_profile], profiles[suite.dependency_profile]) or (
+            RUNTIME_CLASSES.index(suite.runtime_class) > RUNTIME_CLASSES.index(args.runtime_class)
+        ):
             raise ValueError(f"worker metadata does not match suite {suite_id!r}")
         if suite.requires.docker and shutil.which("docker") is None:
             raise OSError(f"suite {suite_id!r} requires Docker but no docker executable is available")

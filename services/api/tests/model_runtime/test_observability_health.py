@@ -65,21 +65,6 @@ def test_provider_health_fields():
     assert ph.reason == "configured"
 
 
-def test_provider_health_is_frozen():
-    ph = ProviderHealth(
-        provider="anthropic",
-        configured=True,
-        healthy=True,
-        reason="configured",
-    )
-    raised = False
-    try:
-        ph.configured = False
-    except Exception:
-        raised = True
-    assert raised
-
-
 def test_provider_health_reasons():
     healths = ProviderHealthCheck(
         {"ok": FakeProvider("ok", True), "bad": FakeProvider("bad", False)}

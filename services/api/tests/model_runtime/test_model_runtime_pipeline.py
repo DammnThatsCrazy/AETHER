@@ -14,7 +14,6 @@ matching house style.
 
 from __future__ import annotations
 
-import dataclasses
 from datetime import datetime, timezone
 
 from intelligence.model_runtime.context.retrieval import (
@@ -134,15 +133,6 @@ def test_module_all_matches_spec():
     ]
     for name in pipeline_module.__all__:
         assert hasattr(pipeline_module, name), name
-
-
-def test_pipeline_error_hierarchy():
-    assert issubclass(HarnessPipelineError, Exception)
-
-
-def test_pipeline_output_is_frozen():
-    output = PipelineOutput(result="r", verified=None)
-    _raises(dataclasses.FrozenInstanceError, lambda: setattr(output, "result", "x"))
 
 
 # ---------------------------------------------------------------------------

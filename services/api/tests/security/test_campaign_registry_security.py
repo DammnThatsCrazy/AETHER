@@ -92,17 +92,15 @@ class TestCrossTenantForgery:
 # ─────────────────────────────────────────────────────────────────────────────
 
 class TestRoutePermissions:
-    def test_campaign_sources_route_requires_auth(self):
-        """Unauthenticated request must not succeed on sources endpoint."""
-        from unittest.mock import AsyncMock
+    def test_campaign_sources_route_requires_permission(self):
+        """A caller without ``campaign:read`` must not read campaign sources."""
         req = MagicMock()
-        req.state.tenant = None
         from journeys.campaign.routes import list_campaign_sources
-        try:
-            result = _run(list_campaign_sources(req))
-            # If it returns, the data field should be empty or errored, not a leak
-        except Exception:
-            pass  # UnauthorizedError or similar is acceptable
+        from shared.auth.auth import Role, TenantContext
+        from shared.common.common import ForbiddenError
+        req.state.tenant = TenantContext(tenant_id="t1", role=Role.VIEWER, permissions=[])
+        with pytest.raises(ForbiddenError):
+            _run(list_campaign_sources(req))
 
     def test_mapping_review_resolve_forbidden_for_readonly(self):
         """Only authorized operators may resolve mapping reviews.
@@ -145,15 +143,14 @@ class TestRoutePermissions:
         )
         assert resp.status_code == 403
 
-    def test_kyber_fleet_health_forbidden_for_tenant(self):
-        """Tenant-level requests to Kyber routes must be rejected."""
+    def test_kyber_fleet_health_requires_authentication(self):
+        """An unauthenticated request to a Kyber route must be rejected."""
         from journeys.measurement.routes.kyber import campaign_fleet_health
+        from shared.common.common import UnauthorizedError
         req = MagicMock()
         req.state.tenant = None  # no kyber tenant
-        try:
-            result = _run(campaign_fleet_health(req))
-        except Exception:
-            pass  # UnauthorizedError expected
+        with pytest.raises(UnauthorizedError):
+            _run(campaign_fleet_health(req))
 
     @pytest.mark.parametrize("open_scope", [None, "another-tenant"])
     def test_kyber_reprocess_forbidden_for_wrong_tenant(self, open_scope):

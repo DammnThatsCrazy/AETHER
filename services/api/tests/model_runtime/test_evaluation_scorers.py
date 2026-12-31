@@ -17,7 +17,6 @@ the whole suite runs against the real ``SynthesisResult`` and
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Protocol
 
 import pytest
 
@@ -35,7 +34,6 @@ from intelligence.model_runtime.evaluation.models import (  # noqa: E402 - after
 )
 from intelligence.model_runtime.evaluation.scorers import (  # noqa: E402
     ExactMatchScorer,
-    EvaluationScorer,
     FaithfulnessScorer,
     LatencyScorer,
     LeakScorer,
@@ -425,22 +423,3 @@ def test_public_exports_exact():
     ]
     for name in scorers_module.__all__:
         assert hasattr(scorers_module, name), name
-
-
-def test_evaluation_scorer_is_a_protocol():
-    # EvaluationScorer is a structural Protocol (typing.Protocol), not a class
-    # to subclass — scorers conform by shape, not inheritance.
-    assert issubclass(EvaluationScorer, Protocol)
-
-
-def test_each_scorer_satisfies_the_evaluation_scorer_protocol():
-    # Structural check: every concrete scorer exposes a .name and a .score
-    # callable, so the harness can drive them through the protocol uniformly.
-    for scorer in (
-        ExactMatchScorer(),
-        FaithfulnessScorer(),
-        LeakScorer(),
-        LatencyScorer(),
-    ):
-        assert isinstance(scorer.name, str)
-        assert callable(scorer.score)

@@ -79,10 +79,6 @@ def _composed_ledger_ddl() -> str:
     return "\n".join(fragments)
 
 
-def test_migration_file_exists():
-    assert MIGRATION_PATH.is_file(), f"missing migration: {MIGRATION_PATH}"
-
-
 def test_migration_revises_object_backed_bronze():
     constants = _extract_migration_constants()
     assert constants["revision"] == "20260729_graph_mutation_ledger"

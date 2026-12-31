@@ -369,9 +369,14 @@ def test_reconcile_object_store_wrapper_end_to_end():
 # COVERAGE GATE SELF-TEST — CI fails if a persistent type lacks a policy
 # ═══════════════════════════════════════════════════════════════════════════
 
-def test_every_persistent_type_has_a_policy():
+@pytest.fixture(scope="module")
+def inventory() -> set[str]:
+    """The committed repository's inventory. It parses the whole backend, so it is read once."""
+    return _load_gate_module().persistent_resource_inventory(ROOT)
+
+
+def test_every_persistent_type_has_a_policy(inventory):
     gate = _load_gate_module()
-    inventory = gate.persistent_resource_inventory(ROOT)
     policy_types = _policy_resource_types()
     # Tables that predate literal create_table discovery are baselined, shrink-only.
     missing = sorted(inventory - policy_types - gate.uncovered_baseline(ROOT))
@@ -389,10 +394,9 @@ def test_literal_create_table_calls_are_discovered_as_persistent_resources():
     assert "experiments" in tables
 
 
-def test_uncovered_baseline_is_shrink_only():
+def test_uncovered_baseline_is_shrink_only(inventory):
     gate = _load_gate_module()
     baseline = gate.uncovered_baseline(ROOT)
-    inventory = gate.persistent_resource_inventory(ROOT)
     policy_types = _policy_resource_types()
     assert baseline, "baseline file should list the pre-existing uncovered tables"
     assert baseline <= inventory, f"baseline names that are not persistent resources: {sorted(baseline - inventory)}"
@@ -402,7 +406,7 @@ def test_uncovered_baseline_is_shrink_only():
     assert "semantic_memory_records" not in baseline, "semantic tables are covered, not baselined"
 
 
-def test_inventory_derives_from_repo_not_a_hardcoded_list():
+def test_inventory_derives_from_repo_not_a_hardcoded_list(inventory):
     """The gate's inventory is REAL: repos.py stores, literal alembic tables,
     and loop-style alembic tables all appear, so a new repository or table
     without a policy fails the gate."""
@@ -417,7 +421,6 @@ def test_inventory_derives_from_repo_not_a_hardcoded_list():
     assert "storage_descriptors" in tables
     # loop-style migration (TABLES = [...] rendered via f-string)
     assert "agent_objectives" in tables
-    inventory = gate.persistent_resource_inventory(ROOT)
     assert stores <= inventory and tables <= inventory
 
 
@@ -478,11 +481,9 @@ def test_inventory_sees_direct_and_constant_named_stores(tmp_path):
     }
 
 
-def test_gate_fails_when_a_type_loses_its_policy():
+def test_gate_fails_when_a_type_loses_its_policy(inventory):
     """Simulate adding a persistent type without a policy: coverage math must
     report it missing (the exact condition the CI gate fails on)."""
-    gate = _load_gate_module()
-    inventory = gate.persistent_resource_inventory(ROOT)
     policy_types = _policy_resource_types()
     without_one = policy_types - {"storage_descriptors"}
     missing = inventory - without_one

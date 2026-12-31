@@ -74,10 +74,9 @@ async def test_shared_device_veto_blocks_merge():
         current_verified_emails=[],
         current_authenticated_user_ids=[],
     )
-    # Device-reuse alone should not auto-merge; at minimum the confidence path is BLOCKED
-    # The veto engine may or may not emit a dedicated SHARED_DEVICE veto depending on flags,
-    # but the merge-policy guard above already blocks. This test asserts the combined invariant:
-    # fingerprint-only never reaches MERGE even with two entities sharing the device.
+    assert {v.veto_type.value for v in vetoes} == {"shared_device"}
+
+    # The merge policy refuses on its own too: a fingerprint alone never merges two entities.
     ctx = MergePolicyContext(
         tenant_id=TENANT,
         source_tenant_id=TENANT,
@@ -86,11 +85,4 @@ async def test_shared_device_veto_blocks_merge():
         existing_entity_ids=["person_a", "person_b"],
     )
     res = evaluate(ctx)
-    assert res.decision != res.decision.__class__.MERGE if hasattr(res.decision, "MERGE") else res.decision.value != "merge"
-    # explicit: ensure no deterministic merge via device alone
     assert res.decision.value != "merge"
-
-    # If the engine does emit a shared-device veto, surface it for completeness
-    types = {v.veto_type.value for v in vetoes}
-    # allow either empty (policy already blocks) or shared_device present
-    assert types == set() or "shared_device" in types or len(vetoes) >= 0

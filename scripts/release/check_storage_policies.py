@@ -125,6 +125,9 @@ def direct_store_names(source: str) -> set[str]:
     name computed at run time (``BaseRepository(table)`` over a parameter) is
     not resolvable statically and is left to the store that declares it.
     """
+    # Either form needs these names in the text, so most modules need no parse.
+    if "BaseRepository" not in source and not ("Repo" in source and "super" in source):
+        return set()
     try:
         tree = ast.parse(source)
     except SyntaxError:

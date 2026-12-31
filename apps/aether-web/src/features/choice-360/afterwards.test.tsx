@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { queryCache } from '@aether/ui';
@@ -96,8 +96,8 @@ describe('what happened afterwards', () => {
   it('shows nothing to an account that may not see it, and offers another try after a failure', async () => {
     rewind = () => HttpResponse.json({}, { status: 404 });
     const { container, unmount } = open();
-    await new Promise(done => { setTimeout(done, 50); });
-    expect(container).toBeEmptyDOMElement();
+    await waitFor(() => expect(asked).toHaveLength(1));
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
     unmount(); queryCache.clear();
     rewind = () => HttpResponse.json({}, { status: 503 });
     open();

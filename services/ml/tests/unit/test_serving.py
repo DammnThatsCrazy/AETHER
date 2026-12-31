@@ -264,12 +264,6 @@ class TestLatencyHeaders:
 class TestRequestResponseSchemas:
     """Test Pydantic request/response model validation."""
 
-    def test_prediction_request_valid(self) -> None:
-        from serving.src.api import PredictionRequest
-
-        req = PredictionRequest(features={"click_count": 5.0, "duration": 120.0})
-        assert isinstance(req.features, dict)
-
     def test_prediction_response_valid(self) -> None:
         from serving.src.api import PredictionResponse
 

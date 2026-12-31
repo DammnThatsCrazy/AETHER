@@ -104,14 +104,6 @@ def test_unknown_edge_raises_in_strict_mode() -> None:
             rl._is_strict = original
 
 
-def test_excluded_layer_exists() -> None:
-    """RelationshipLayer.EXCLUDED must exist as a valid enum member."""
-    with backend_path():
-        from shared.graph.relationship_layers import RelationshipLayer
-        assert hasattr(RelationshipLayer, "EXCLUDED"), "RelationshipLayer.EXCLUDED is missing"
-        assert RelationshipLayer.EXCLUDED.value == "EXCLUDED"
-
-
 def test_four_canonical_layers_unchanged() -> None:
     """Adding EXCLUDED must not change the count of canonical layers (still 4)."""
     with backend_path():

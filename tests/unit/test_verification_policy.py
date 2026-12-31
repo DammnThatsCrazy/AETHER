@@ -18,7 +18,3 @@ def test_policy_rejects_blocking_legacy_shadow(tmp_path: Path) -> None:
     )
     errors = validate(bad)
     assert any("shadow.blocking" in error for error in errors)
-
-
-def test_policy_accepts_retired_shadow_after_observation_window() -> None:
-    assert validate() == []

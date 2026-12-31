@@ -309,8 +309,6 @@ class TestTenantIdPropagation:
 
         assert overview_mine.get("observed_count", 0) == 1
         assert overview_other.get("observed_count", 0) == 1
-        # Make sure the same values are not inflated by cross-tenant leakage
-        assert overview_mine.get("observed_count") != overview_mine.get("observed_count", 0) + overview_other.get("observed_count", 0) or True
 
     @pytest.mark.asyncio
     async def test_get_population_only_returns_requesting_tenant_rows(self):

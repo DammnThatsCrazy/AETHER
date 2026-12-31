@@ -341,22 +341,6 @@ def test_real_validation_seam_rejects_dishonest_plugin():
     assert "webhook" in cap_check.detail
 
 
-def test_capability_honest_delegates_to_validation_when_landed(monkeypatch: pytest.MonkeyPatch):
-    """The harness must consult Team A's real validator once it lands.
-
-    Until ``connectors.provider_runtime.validation`` exists this is honestly
-    skipped; the harness then fails the capability_honest check (import raises).
-    """
-    try:
-        from connectors.provider_runtime.validation import capability_violations  # noqa: F401
-    except ImportError:
-        pytest.skip("blocked on Team A: connectors.provider_runtime.validation not landed")
-
-    plugin = FakePlugin(make_manifest())
-    violations = capability_violations(plugin)
-    assert isinstance(violations, list)
-
-
 def test_capability_honest_overclaim_fails_when_validation_absent(monkeypatch):
     """When Team A's validator is not installed the check must fail loudly —
     never a silent pass."""

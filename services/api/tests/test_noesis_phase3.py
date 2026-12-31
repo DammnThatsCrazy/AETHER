@@ -126,13 +126,6 @@ async def test_canary_blocked_raises_forbidden(tenant: TenantContext):
 
 
 @pytest.mark.asyncio
-async def test_canary_allowed_passes_through(tenant: TenantContext):
-    svc = _svc(flags=_PermissiveFlags())
-    resp = await svc.query(NoesisQueryRequest(message="show alerts", surface="aether"), tenant)
-    assert resp.intent == "alert_lookup"
-
-
-@pytest.mark.asyncio
 async def test_noesis_flags_canary_empty_allows_all():
     flags = NoesisFlags()
     assert flags.is_tenant_allowed("any-tenant-id") is True

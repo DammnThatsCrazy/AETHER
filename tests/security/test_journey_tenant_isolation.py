@@ -74,8 +74,8 @@ class TestActivityTenantIsolation:
         act_b = {**_act("tenant-b", "profile-shared"), "idempotency_key": shared_key}
         r_a = await repo.upsert(act_a)
         r_b = await repo.upsert(act_b)
-        assert r_a is not None, "Tenant A upsert should succeed"
-        assert r_b is not None, "Tenant B upsert should succeed (different tenant, same key)"
+        assert (r_a["tenant_id"], r_b["tenant_id"]) == ("tenant-a", "tenant-b")
+        assert r_a["activity_id"] != r_b["activity_id"]
 
 
 class TestJourneyStepTenantIsolation:

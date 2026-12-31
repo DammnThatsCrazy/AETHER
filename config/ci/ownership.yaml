@@ -16,7 +16,6 @@ critical:
 # scripts/run_pytest_files.py); scripts/suite_worker.py refuses any other.
 shards:
   backend-unit: 2
-  experience360-journeys: 2  # one file is most of a part, so its expected time is twice the longer part
   frontend-aether: 3
 
 # Text-only paths: selected suite is `docs` (static consistency) and nothing else.
@@ -121,7 +120,8 @@ checks:
     replaces: functionality-proof.yml
     # The gating jobs of the legacy pipeline (lint, typecheck, test, contracts, sdk,
     # fixtures, runner, build). Its smoke jobs end in `|| echo` and cannot fail, so
-    # they gate nothing and are not ported; Playwright e2e and graph move to the
+    # they gate nothing and are not ported. The marketing sites' and the web SDK's own
+    # tests run in their registry suites, which the same paths select; Playwright e2e and graph move to the
     # post-merge tier (see the retirement ledger).
     include: ["tests/e2e/proof/**", "apps/marketing-aether/**", "apps/marketing-olympus/**",
               "apps/demo/**", "apps/docs/**", "apps/status/**", "packages/sdk/web/**",
@@ -148,9 +148,7 @@ checks:
     run:
       - "pnpm -r --if-present --filter '@aether/proof-contracts' --filter '@aether/aether-marketing' --filter '@olympus/olympus-marketing' --filter '@aether/demo' run lint"
       - "pnpm -r --if-present --filter '@aether/proof-contracts' --filter '@aether/aether-marketing' --filter '@olympus/olympus-marketing' --filter '@aether/demo' run typecheck"
-      - "pnpm -r --if-present --filter '@aether/aether-marketing' --filter '@olympus/olympus-marketing' run test"
       - "pnpm --filter '@aether/proof-contracts' run test"
-      - "pnpm --filter '@olympuslabs/aether-web' run test"
       - "pnpm --filter '@aether/proof-fixtures' run test"
       - "pnpm --filter '@aether/proof-runner' run test"
       # demo/ui import @olympuslabs/aether-shared without declaring it, so pnpm's topological order

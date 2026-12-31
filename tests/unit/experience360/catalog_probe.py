@@ -5,7 +5,8 @@
 it reads is recorded at the HTTP client. Afterwards, in the same process and
 tenant, every product 360 surface is read for every recorded subject whose kind
 it supports. Prints ``CATALOG_PROBE_RESULT <json>``: per surface, per required
-slot, the best state reached and its subject and reasons.
+slot, the best state reached and its subject and reasons, plus what the journey
+itself printed.
 """
 
 from __future__ import annotations
@@ -123,7 +124,7 @@ if __name__ == "__main__":
     if "failed_step" in sink.getvalue():
         status = "failed: " + sink.getvalue()[:300]
     catalog = _CAPTURED.get("catalog") or _read_catalog()
-    print("CATALOG_PROBE_RESULT " + json.dumps({"journey": journey.name, "status": status,
+    print("CATALOG_PROBE_RESULT " + json.dumps({"journey": journey.name, "status": status, "stdout": sink.getvalue(),
                                                  "subjects": sorted(f"{k}:{i}" for k, i in _SEEN),
                                                  "catalog": catalog,
                                                  **({"byKind": [{"surface": k[0], "slot": k[1], "kind": k[2], **v}

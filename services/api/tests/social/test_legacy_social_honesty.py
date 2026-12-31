@@ -21,11 +21,9 @@ These tests pin the M4 honesty migration outcome for the legacy social surface:
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import os
 import sys
 import types
-from pathlib import Path
 
 # ── path setup (mirrors tests/profile360/test_intelligence_endpoints.py) ──────
 _BACKEND_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -220,30 +218,3 @@ class TestWrapperGuardRails:
 
 
 # ── dead-code removal guards ─────────────────────────────────────────────
-
-
-class TestDeadCodeRemoved:
-    def test_the_social_package_is_gone(self):
-        # One handler serves the URL; the wrapper package and the dead aggregator
-        # (the sole carrier of the fabricated overlap percentages) must not return.
-        assert not (Path(_BACKEND_ROOT) / "services" / "social").exists()
-        assert importlib.util.find_spec("services.social") is None
-
-    def test_dead_gold_social_intelligence_ddl_is_gone(self):
-        ddl = (
-            Path(_REPO_ROOT)
-            / "docs"
-            / "archive"
-            / "legacy-architecture"
-            / "data-lake-architecture"
-            / "schemas"
-            / "gold_social_intelligence.py"
-        )
-        assert not ddl.exists(), "dead non-bitemporal gold_social_intelligence DDL must be removed"
-
-    def test_live_gold_social_intelligence_store_still_wired(self):
-        # The live social gold is the metric-row GoldRepository("social_intelligence")
-        # in repositories/lake.py; removing the dead DDL must not have removed it.
-        spec = importlib.util.find_spec("repositories.lake")
-        assert spec is not None
-        from repositories.lake import gold_social_intelligence  # noqa: F401

@@ -32,14 +32,6 @@ def test_permissions_has_all_commerce_scopes():
         assert scope in defined, f"Missing permission scope: {scope}"
 
 
-def test_kyber_role_enum_exists():
-    from shared.auth.auth import KyberRole
-    assert KyberRole.VIEWER.value == "kyber:viewer"
-    assert KyberRole.OPERATOR.value == "kyber:operator"
-    assert KyberRole.APPROVER.value == "kyber:approver"
-    assert KyberRole.ADMIN.value == "kyber:admin"
-
-
 def test_kyber_role_permissions_map_exists():
     from shared.auth.auth import KYBER_ROLE_PERMISSIONS, KyberRole, Permissions
     assert KyberRole.VIEWER in KYBER_ROLE_PERMISSIONS

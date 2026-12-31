@@ -181,18 +181,6 @@ class TestThresholdGates:
         # Should return False for bot_detection
         assert borderline[0] is False
 
-    def test_feature_schema_hash_returned(self, tmp_path: Path):
-        from training.pipelines.train import TrainingPipeline
-        pipeline = TrainingPipeline(
-            model_name="intent_prediction",
-            output_dir=str(tmp_path),
-            synthetic_data=True,
-        )
-        h = pipeline._get_feature_schema_hash()
-        # May be empty if feature_contracts not importable, but should not raise
-        assert isinstance(h, str)
-
-
 class TestArtifactLoadability:
     """Tests that training artifacts can be loaded back by the serving layer."""
 

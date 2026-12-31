@@ -12,16 +12,6 @@ from __future__ import annotations
 import pytest
 
 
-def test_new_edge_types_registered():
-    from shared.graph.graph import EdgeType
-    assert hasattr(EdgeType, "PURCHASED")
-    assert hasattr(EdgeType, "ACHIEVED_OUTCOME")
-    assert hasattr(EdgeType, "CONTACTED")
-    assert EdgeType.PURCHASED == "PURCHASED"
-    assert EdgeType.ACHIEVED_OUTCOME == "ACHIEVED_OUTCOME"
-    assert EdgeType.CONTACTED == "CONTACTED"
-
-
 def test_new_edge_types_in_layer_map():
     from shared.graph.graph import EdgeType
     from shared.graph.relationship_layers import classify_edge_type, RelationshipLayer

@@ -22,7 +22,7 @@ source_hashes:
   "config/unread_settings_flags.yaml": "sha256:3587b913f93df944cd4d53287db9f5b656042ae645aa50eb040adb1700f7583a"
   "docs/reference/source-of-truth/REPO_CONSISTENCY_OWNERSHIP.md": "sha256:7e940549ed93e4c91957614f1bd8472bc8de23c9c25a7e95d58352d195b367eb"
   "scripts/repo_doctor.py": "sha256:aea8cd2f72891ffcc73af614cf9f842eb0d074fb24c9c95d3286b8089154a4f8"
-  "scripts/validate_settings_flags.py": "sha256:d5ec3062bec02a6b4eacf8c0ada966c4e7dc2630fafdb807eee84816c9bde695"
+  "scripts/validate_settings_flags.py": "sha256:39db4715475a3fec42280c7d9aeeeb78e3a3f1961b689bc89091faba131d1915"
 ---
 
 # Contributing

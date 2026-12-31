@@ -24,10 +24,6 @@ from journeys.measurement.identity_consumer import MeasurementIdentityConsumer  
 TENANT = "tenant-split"
 
 
-def test_identity_split_topic_exists():
-    assert Topic.IDENTITY_SPLIT.value == "aether.identity.split"
-
-
 def test_consumer_registers_for_split():
     consumer = MeasurementIdentityConsumer(producer=MagicMock())
     subscribed: list = []

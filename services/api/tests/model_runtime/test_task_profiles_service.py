@@ -72,42 +72,6 @@ def _service() -> TaskProfileService:
     return TaskProfileService()
 
 
-def test_package_imports_cleanly():
-    # The package __init__ re-exports the full task_profiles public API.
-    import intelligence.model_runtime.task_profiles as task_profiles
-
-    for name in (
-        # runtime
-        "ProfileVersionResolver",
-        "TaskProfileRuntime",
-        # prompt_loader
-        "ALLOWED_PLACEHOLDERS",
-        "PromptCatalog",
-        "PromptInjectionError",
-        "PromptRenderer",
-        "PromptSafety",
-        # output_schema
-        "OutputValidation",
-        "OutputValidationError",
-        "OutputValidator",
-        "SchemaOutputValidator",
-        # registry_api
-        "ProfileQuery",
-        "ProfileRegistrySnapshot",
-        "get_default_query",
-        "profile_summary",
-        # versioning
-        "ProfileVersionError",
-        "VersionPolicy",
-        "VersionResolver",
-        "VersionedProfileStore",
-        # service
-        "ProfileResolutionError",
-        "TaskProfileService",
-    ):
-        assert hasattr(task_profiles, name), f"task_profiles missing export {name!r}"
-
-
 def test_resolve_latest_returns_profile():
     service = _service()
     view = service.resolve("noesis_query_planning")

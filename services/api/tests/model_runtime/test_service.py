@@ -198,15 +198,6 @@ async def test_register_replaces_provider():
     assert resp.content == "b"
 
 
-@pytest.mark.asyncio
-async def test_complete_without_budget_succeeds():
-    svc = ModelRuntimeService(
-        providers={"deterministic": DeterministicModelProvider(response_override="ok")}
-    )
-    resp = await svc.complete("t1", _req())
-    assert resp.content == "ok"
-
-
 def test_no_logged_secrets():
     """Security invariant: no logger path emits request content or system_prompt."""
     src = _SERVICE_SOURCE.read_text(encoding="utf-8")

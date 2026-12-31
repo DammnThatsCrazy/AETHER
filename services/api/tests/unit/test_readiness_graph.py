@@ -263,7 +263,6 @@ async def test_external_evidence_absent_blocks():
     result = await _resolve_all(_ready_engine({PROBE: NodeStatus.LIVE_EVIDENCE_ABSENT}))
     assert result.overall == NodeStatus.LIVE_EVIDENCE_ABSENT
     assert [b["node"] for b in result.blockers] == [PROBE]
-    assert "no live evidence" in result.summary.lower() or True
 
 
 @pytest.mark.asyncio

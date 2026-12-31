@@ -29,11 +29,6 @@ import pytest
 class TestModelRegistry:
     """Tests for the canonical ML model registry."""
 
-    def test_registry_importable(self):
-        from common.model_registry import list_models
-        models = list_models()
-        assert len(models) > 0
-
     def test_all_model_ids_unique(self):
         from common.model_registry import list_models
         ids = [m.model_id for m in list_models()]
@@ -451,12 +446,6 @@ class TestBackendRegistryAlignment:
 class TestArtifactRegistry:
     """Tests for the artifact registry lifecycle."""
 
-    def test_artifact_registry_importable(self):
-        from common.artifact_registry import (
-            save_artifact, load_artifact, validate_artifact,
-            list_artifacts, promote_artifact, disable_artifact,
-        )
-
     def test_save_load_artifact(self, tmp_path):
         from common.artifact_registry import save_artifact, load_artifact
         import joblib
@@ -650,15 +639,6 @@ class TestModelGovernanceMetadata:
                 assert hasattr(entry, field_name), (
                     f"{entry.model_id} missing governance field '{field_name}'"
                 )
-
-    def test_governance_defaults_are_safe(self):
-        """Purpose/tag fields are lists; card/promotion flags are bools."""
-        from common.model_registry import list_models
-        for entry in list_models():
-            assert isinstance(entry.allowed_training_purposes, list)
-            assert isinstance(entry.forbidden_feature_tags, list)
-            assert isinstance(entry.requires_model_card, bool)
-            assert isinstance(entry.production_promotion_allowed, bool)
 
     def test_sensitive_trainable_models_require_privacy_review(self):
         from common.model_registry import get_model

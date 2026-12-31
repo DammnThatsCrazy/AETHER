@@ -65,10 +65,6 @@ def _make_record(suggestion_id: str = None) -> dict:
 # SUGGESTION_INTENTS frozenset
 # ---------------------------------------------------------------------------
 
-def test_suggestion_intents_is_frozenset():
-    assert isinstance(SUGGESTION_INTENTS, frozenset)
-
-
 def test_suggestion_intents_has_all_5_intents():
     assert len(SUGGESTION_INTENTS) == 5
 
@@ -203,16 +199,6 @@ def test_handle_suggestion_review_queue_returns_results_in_results_key():
     assert "results" in result
     assert isinstance(result["results"], list)
     assert len(result["results"]) == 2
-
-
-def test_handle_suggestion_review_queue_answer_is_string():
-    repo = MagicMock()
-    repo.list_review_queue = AsyncMock(return_value=[])
-    plan = _make_plan()
-    tenant = _make_tenant()
-
-    result = _run(handle_suggestion_review_queue(plan, repo, tenant))
-    assert isinstance(result["answer"], str)
 
 
 def test_handle_suggestion_review_queue_empty_returns_zero_in_answer():

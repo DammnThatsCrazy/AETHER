@@ -226,17 +226,6 @@ def test_is_ready_convenience():
     assert RuntimeReadiness(_StubHealth(status="ok"), config_ok=False).is_ready() is False
 
 
-def test_readiness_state_is_frozen():
-    state = ReadinessState(ready=True, blockers=(), checks={})
-    try:
-        state.ready = False
-    except Exception:
-        pass
-    else:
-        raise AssertionError("ReadinessState should be frozen")
-    assert state.ready is True
-
-
 def test_checks_snapshot_normalizes_health_checks():
     health = _StubHealth(
         status="ok",

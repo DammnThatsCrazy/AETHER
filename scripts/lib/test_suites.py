@@ -228,6 +228,20 @@ def load_dependency_profiles(root: str | Path = ROOT) -> dict[str, dict[str, Any
     return _declared_dependency_profiles(Path(root))
 
 
+def profile_covers(worker: dict[str, Any], suite: dict[str, Any]) -> bool:
+    """Whether a worker set up for one dependency profile can run another profile's suite.
+
+    Every worker installs the ci-control extra first, and ``all`` holds every extra.
+    """
+    if suite.get("node", False) and not worker.get("node", False):
+        return False
+    if suite.get("docker", False) and not worker.get("docker", False):
+        return False
+    installed = set((worker.get("python_extra") or "").split(","))
+    needed = set((suite.get("python_extra") or "").split(",")) - {"", "ci-control"}
+    return "all" in installed or needed <= installed
+
+
 def _parse_requires(data: Any, where: str) -> Requires:
     if data is None:
         raise _err(where, "missing required key 'requires'")
@@ -290,7 +304,6 @@ def _parse_suite(data: Any, index: int, root: Path) -> TestSuite:
             where,
             f"'runtime_class' must be one of {RUNTIME_CLASSES}, got {runtime_class!r}",
         )
-    _declared_dependency_profiles(root)
     isolation = _require_str(data, "isolation", where)
     if isolation not in ISOLATION_MODES:
         raise _err(where, f"invalid isolation {isolation!r} (allowed: {ISOLATION_MODES})")
@@ -425,6 +438,7 @@ def load_suites(path: str | Path, *, root: Path = ROOT) -> list[TestSuite]:
     if "suites" not in raw or not isinstance(raw["suites"], list):
         raise _err(str(resolved), "missing required top-level key 'suites' (must be a list)")
 
+    _declared_dependency_profiles(root)
     suites = [_parse_suite(entry, i, root) for i, entry in enumerate(raw["suites"])]
 
     seen: dict[str, int] = {}
