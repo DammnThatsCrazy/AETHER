@@ -5,12 +5,12 @@ payment. They share an event reference and are never netted by this reader.
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from aether_agentic.http_reads import read_json
 from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.settings import settings
 
 PAYMENTS = ("stripe",)
 # Minor-unit digits. Other currencies stay unsupported rather than off by a power of ten.
@@ -82,8 +82,8 @@ async def payment_history(case, scope, window=None) -> list[dict]:
     start, end = window or (now - timedelta(days=1), now)
     if start < now - timedelta(days=30):
         raise ValueError("the provider keeps 30 days of events. Use an export for older history")
-    headers = {"Authorization": "Bearer " + os.environ["STRIPE_READ_KEY"]}
-    if not os.environ["STRIPE_READ_KEY"].startswith("rk_"):
+    headers = {"Authorization": "Bearer " + settings["STRIPE_READ_KEY"]}
+    if not settings["STRIPE_READ_KEY"].startswith("rk_"):
         raise ValueError("use a restricted read-only key")
     events, cursor = [], None
     async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:

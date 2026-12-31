@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from datetime import datetime, timezone
 
 from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.settings import settings
 
 # Native USDC contracts only. Bridged assets are distinct.
 EVM = {
@@ -206,10 +206,10 @@ async def chain_history(case, scope, window=None):
     expected = chain_plan(network, prefix)[network]["feed"]
     if {k:v for k,v in case["feed"].items() if k not in ("subject_alias", "role_paths")} != expected:
         raise ValueError("use the reviewed chain mapping")
-    address, url = os.environ[prefix+"_WALLET"], os.environ[prefix+"_URL"]
+    address, url = settings[prefix+"_WALLET"], settings[prefix+"_URL"]
     if not url.startswith("https://"):
         raise ValueError("use a trusted HTTPS node")
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=os.getenv("AETHER_CHAIN_TRUST_ENV") == "1") as client:
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=settings.get("AETHER_CHAIN_TRUST_ENV") == "1") as client:
         async def rpc(method, params):
             data = await _json(client, "POST", url, json={"jsonrpc":"2.0","id":1,"method":method,"params":params})
             if data.get("id") != 1 or data.get("error") or data.get("result") is None:

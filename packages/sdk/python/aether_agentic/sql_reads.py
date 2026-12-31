@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import sqlite3
 import threading
@@ -11,6 +10,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from aether_agentic.settings import settings
 
 MAX_RECORDS = 10_000
 TIMEOUT_SECONDS = 30
@@ -107,7 +108,7 @@ def _connection(prefix: str):
         raise ValueError("invalid environment prefix")
     if prefix in _CUSTOM:
         return _CUSTOM[prefix]
-    dsn = os.environ[prefix + "_DSN"]
+    dsn = settings[prefix + "_DSN"]
     scheme = urlsplit(dsn).scheme
     if scheme == "sqlite":
         return lambda: _sqlite(dsn), "named"
@@ -122,7 +123,7 @@ def origin(prefix: str) -> str:
     """A checkpoint binding without the username or password."""
     if prefix in _CUSTOM:
         return "registered:" + prefix
-    parts = urlsplit(os.environ[prefix + "_DSN"])
+    parts = urlsplit(settings[prefix + "_DSN"])
     return f"{parts.scheme}://{parts.hostname or ''}:{parts.port or ''}{parts.path}"
 
 

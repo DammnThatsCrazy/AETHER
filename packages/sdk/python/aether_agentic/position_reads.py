@@ -8,7 +8,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
 import re
 import time
 from datetime import datetime, timezone
@@ -18,8 +17,10 @@ from urllib.parse import urlencode
 from aether_agentic.assets import ASSETS, CASH, CODES, markets, resolve_asset
 from aether_agentic.http_reads import read_json
 from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.settings import settings
+from aether_agentic.signing import coinbase_headers
 
-POSITIONS = ("hyperliquid", "binance", "bybit", "okx", "deribit", "dydx", "alpaca")
+POSITIONS = ("hyperliquid", "binance", "bybit", "okx", "deribit", "dydx", "alpaca", "lighter")
 BALANCES = ("coinbase", "kraken", "binance", "bybit", "okx", "alpaca")
 SUMMARY = "ACCOUNT"
 _POSITION = ("quantity", "entry_price", "mark_price", "liquidation_price", "notional", "margin_used",
@@ -59,7 +60,7 @@ def position_plan(provider: str, kind: str) -> dict:
 
 
 def _env(provider: str, suffix: str) -> str:
-    return os.environ[f"{provider.upper()}_{suffix}"]
+    return settings[f"{provider.upper()}_{suffix}"]
 
 
 def _signed(provider: str, path: str, params: dict):
@@ -84,12 +85,12 @@ def _signed(provider: str, path: str, params: dict):
     target = path + ("?" + query if query else "")
     sig = hmac.digest(_env("okx", "API_SECRET").encode(), (at + "GET" + target).encode(), "sha256")
     return httpx.Request("GET", "https://www.okx.com" + target, headers={
-        "OK-ACCESS-KEY": _env("okx", "API_KEY"), "OK-ACCESS-PASSPHRASE": os.environ["OKX_PASSPHRASE"],
+        "OK-ACCESS-KEY": _env("okx", "API_KEY"), "OK-ACCESS-PASSPHRASE": settings["OKX_PASSPHRASE"],
         "OK-ACCESS-TIMESTAMP": at, "OK-ACCESS-SIGN": base64.b64encode(sig).decode()})
 
 
 def _address(name: str, pattern: str) -> str:
-    value = os.environ[name]
+    value = settings[name]
     if not re.fullmatch(pattern, value):
         raise ValueError("expected a public account address")
     return value
@@ -109,6 +110,9 @@ def _request(provider: str, kind: str, cursor: str | None, part: dict):
     if provider == "dydx":
         address = _address("DYDX_ADDRESS", r"dydx1[02-9ac-hj-np-z]{38}")
         return httpx.Request("GET", f"https://indexer.dydx.trade/v4/addresses/{address}")
+    if provider == "lighter":
+        return httpx.Request("GET", "https://mainnet.zklighter.elliot.ai/api/v1/account",
+                             params={"by": "index", "value": _address("LIGHTER_ACCOUNT", r"0|[1-9][0-9]{0,18}")})
     if provider == "deribit":
         pair = f"{_env(provider, 'CLIENT_ID')}:{_env(provider, 'CLIENT_SECRET')}"
         return httpx.Request("GET", "https://www.deribit.com/api/v2/private/get_positions",
@@ -121,15 +125,15 @@ def _request(provider: str, kind: str, cursor: str | None, part: dict):
     if provider == "coinbase":
         return httpx.Request("GET", "https://api.coinbase.com/api/v3/brokerage/accounts",
                              params={"limit": 250, **({"cursor": cursor} if cursor else {})},
-                             headers={"Authorization": "Bearer " + os.environ["COINBASE_VIEW_JWT"]})
+                             headers=coinbase_headers("GET", "/api/v3/brokerage/accounts"))
     if provider == "kraken":
         # A POST by Kraken convention. This endpoint only reads balances.
         path, nonce = "/0/private/BalanceEx", str(time.time_ns() // 1_000_000)
         body = urlencode({"nonce": nonce})
-        secret = base64.b64decode(os.environ["KRAKEN_API_SECRET"], validate=True)
+        secret = base64.b64decode(settings["KRAKEN_API_SECRET"], validate=True)
         sig = hmac.digest(secret, path.encode() + hashlib.sha256((nonce + body).encode()).digest(), "sha512")
         return httpx.Request("POST", "https://api.kraken.com" + path, content=body, headers={
-            "Content-Type": "application/x-www-form-urlencoded", "API-Key": os.environ["KRAKEN_API_KEY"],
+            "Content-Type": "application/x-www-form-urlencoded", "API-Key": settings["KRAKEN_API_KEY"],
             "API-Sign": base64.b64encode(sig).decode()})
     path, params = {
         ("binance", "positions"): ("/fapi/v3/positionRisk", {}),
@@ -149,7 +153,7 @@ def _signless(value, negative: bool) -> str:
 
 def dydx_subaccounts(data) -> list[dict]:
     """Every subaccount of the address, or the one named in DYDX_SUBACCOUNT."""
-    chosen = os.getenv("DYDX_SUBACCOUNT")
+    chosen = settings.get("DYDX_SUBACCOUNT")
     found = [s for s in data["subaccounts"] if not chosen or str(s["subaccountNumber"]) == chosen]
     if not found:
         raise ValueError("the address has no such subaccount")
@@ -228,6 +232,16 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
                 liquidation_price=_positive(p.get("estimated_liquidation_price")),
                 unrealized_pnl=p["floating_profit_loss"], margin_used=p["initial_margin"],
                 maintenance_margin=p["maintenance_margin"], leverage=p.get("leverage"))
+    elif provider == "lighter":
+        if data["code"] != 200 or len(data["accounts"]) != 1:
+            raise ValueError("position read failed")
+        state = data["accounts"][0]
+        for p in state["positions"]:
+            add(p["symbol"], _signless(p["position"], p["sign"] == -1), entry_price=p["avg_entry_price"],
+                liquidation_price=_positive(p["liquidation_price"]), notional=p["position_value"],
+                unrealized_pnl=p["unrealized_pnl"])
+        account = {"account_value": state["total_asset_value"], "unit": "USD",
+                   "maintenance_margin": state["cross_maintenance_margin_requirement"]}
     elif provider == "alpaca":
         for p in data:
             add(p["symbol"], _signless(p["qty"], p["side"] == "short"), entry_price=p["avg_entry_price"],
