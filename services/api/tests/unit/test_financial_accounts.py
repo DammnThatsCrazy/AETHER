@@ -1,9 +1,11 @@
 """Accounts that Aether reads for a workspace. Provider answers are prepared; everything else is the real path."""
 
 import json
+import os
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -324,6 +326,42 @@ async def test_erasing_a_person_removes_the_connection_and_its_key(bridge):
     assert [r["id"] for r in await accounts.FinancialConnectionRepository().all("t1")] == [other["id"]]
     assert await credential_service.reveal("t1", accounts.credential_ref(mine["id"])) is None
     assert await credential_service.reveal("t1", accounts.credential_ref(other["id"])) is not None
+
+
+@pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a migrated test PostgreSQL")
+async def test_claims_progress_and_erasure_hold_on_postgresql(bridge, reports, monkeypatch):
+    import asyncpg
+
+    from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS, tables_of
+    from governance.consent.erasure_planes import ErasureSubject, erase_financial_holdings_plane
+    from repositories import repos
+
+    schema = f"accounts_{uuid4().hex}"
+    async with asyncpg.create_pool(os.environ["TEST_PG_DSN"], min_size=1, max_size=4,
+                                   server_settings={"search_path": schema}) as pool:
+        await pool.execute(f"CREATE SCHEMA {schema}")
+        try:
+            existing = {r["tablename"] for r in await pool.fetch("SELECT tablename FROM pg_tables WHERE schemaname='public'")}
+            intake = {name for name in existing if name.startswith("bronze_") or "outbox" in name}
+            for table in {"storage_legal_holds", "financial_connections", *intake, *tables_of(FINANCIAL_HOLDINGS_SPECS)} & existing:
+                await pool.execute(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)")
+            monkeypatch.setattr(repos, "_pool", pool)
+            row = await connected(subject=PERSON)
+            done = await accounts.sync("t1", row["id"], now=NOW)
+            assert done["state"] == "current" and done["sources"]["transfers"]["reports"] == 1
+            stored = await accounts.FinancialConnectionRepository().read("t1", row["id"])
+            assert stored["claimed_until"] is None and stored["sources"] == done["sources"]
+            assert await accounts.sync("t1", row["id"], now=NOW, only_due=True) is None
+            paused = await accounts.change("t1", row["id"], accounts.ChangeInput(status="paused"), "admin")
+            assert paused["revision"] == 2 and await accounts.sync_due(NOW + timedelta(days=1)) == 0
+            assert await accounts.FinancialConnectionRepository().read("t2", row["id"]) is None
+            receipt = await erase_financial_holdings_plane(ErasureSubject(tenant_id="t1", user_id="person", anonymous_id=None))
+            assert next(iter(receipt.values())).records_impacted == 1
+            assert await pool.fetchval("SELECT count(*) FROM financial_connections") == 0
+            assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None
+        finally:
+            monkeypatch.undo()
+            await pool.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
 async def test_a_wallet_is_read_through_the_workspace_node(monkeypatch, reports):

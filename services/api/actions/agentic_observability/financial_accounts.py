@@ -412,7 +412,8 @@ def _state(error: Exception) -> str:
         return "consent_missing" if error.status_code == 403 else "not_accepted"
     if isinstance(error, (httpx.HTTPError, RuntimeError, OSError)):
         return "unavailable"
-    return "unreadable"
+    # Anything else went wrong on our side, so the provider is not blamed for it.
+    return "unreadable" if isinstance(error, (ValueError, LookupError, TypeError, ArithmeticError)) else "failed"
 
 
 def _due(row: dict, now: datetime) -> bool:
