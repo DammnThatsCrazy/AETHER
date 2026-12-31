@@ -646,6 +646,50 @@ async def get_campaign_overview(
     return APIResponse(data=overview).to_dict()
 
 
+@router.get("/{campaign_id}/web3")
+async def get_campaign_web3(
+    campaign_id: str,
+    request: Request,
+    time_start: Optional[str] = Query(default=None),
+    time_end: Optional[str] = Query(default=None),
+    tz: Optional[str] = Query(default=None),
+):
+    """Verified on-chain results alone: wallets, actions by kind, network and app, and volume."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    after, before = campaign_window({"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"})
+    from journeys.measurement.repositories.report_snapshot import campaign_snapshot
+    from journeys.measurement.web3_campaign import campaign_wallets
+    async with campaign_snapshot() as snapshot:
+        report = await campaign_wallets(
+            tenant.tenant_id, campaign_id, after, before, snapshot, None, "last_touch", None)
+    return APIResponse(data={"campaign_id": campaign_id, **report}).to_dict()
+
+
+@router.get("/{campaign_id}/web3/finance")
+async def get_campaign_web3_finance(
+    campaign_id: str,
+    request: Request,
+    time_start: Optional[str] = Query(default=None),
+    time_end: Optional[str] = Query(default=None),
+    tz: Optional[str] = Query(default=None),
+    followup_days: int = Query(default=30, ge=1, le=180),
+):
+    """What the campaign's wallets paid, received and funded afterwards, from reports the caller may read."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    tenant.require_permission("read")
+    await _require_campaign(campaign_id, tenant)
+    from config.settings import settings
+    if not settings.agentic_observability.mcp_enabled:
+        raise ForbiddenError("Financial reports are disabled")
+    after, before = campaign_window({"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"})
+    from journeys.campaign.web3_finance import campaign_finance
+    data = await campaign_finance(tenant.tenant_id, campaign_id, after, before, followup_days=followup_days)
+    return APIResponse(data={"campaign_id": campaign_id, **data}).to_dict()
+
+
 @router.get("/{campaign_id}/touchpoints")
 async def get_campaign_touchpoints(
     campaign_id: str,

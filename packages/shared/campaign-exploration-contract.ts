@@ -74,6 +74,8 @@ export interface CampaignWalletMetrics {
   unpriced_native: Record<string, string>;
 }
 
+export type CampaignActionKind = 'bridge' | 'transfer' | 'swap' | 'mint' | 'stake';
+
 export type CampaignWalletReport =
   | { state: 'unavailable' | 'window_too_large' | 'unsupported_scope' | 'empty' }
   | (CampaignWalletMetrics & {
@@ -83,8 +85,36 @@ export type CampaignWalletReport =
       excluded: Record<string, number>;
       unattributed_wallets: number;
       breakdown: Array<CampaignWalletMetrics & { chain: string; app: string }>;
+      kinds: Array<CampaignWalletMetrics & { kind: CampaignActionKind }>;
       routes: Array<CampaignWalletMetrics & { source: string; destination: string; provider: string }>;
     });
+
+export interface CampaignUnitTotal { unit: string; amount: string; transfers: number }
+
+/** What the campaign's wallets did next. A sequence in time, never proof of cause. */
+export type CampaignWalletFinance =
+  | { state: 'unavailable' | 'window_too_large' | 'empty' }
+  | {
+      state: 'available' | 'partial';
+      gaps: Array<'wallet_limit' | 'report_limit' | 'result_limit' | 'consent_missing' | 'wallet_not_linked'>;
+      basis: 'after_first_verified_action';
+      followup_days: number;
+      execution_by_aether: false;
+      wallets: { verified: number; consented: number; linked: number; with_later_activity: number };
+      verified_actions: {
+        total: number; by_kind: Partial<Record<CampaignActionKind, number>>; also_reported: number; different_amounts: number;
+      };
+      later: {
+        reports: number; by_category: Record<string, number>; by_provider: Record<string, number>;
+        paid: CampaignUnitTotal[]; received: CampaignUnitTotal[];
+      };
+      agents: Array<{ id: string; reports: number; funded: CampaignUnitTotal[] }>;
+      reports: Array<{
+        id: string; observed_at: string; provider: string; category: string; activity: string; stage: string;
+        metrics: Record<string, string>; metric_units: Record<string, string>;
+        participants: Array<{ role: string; kind: string; id: string }>;
+      }>;
+    };
 
 export interface CampaignOverviewResponse {
   web3?: CampaignWalletReport;

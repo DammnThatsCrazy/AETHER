@@ -126,3 +126,13 @@ export function campaignSummary(raw: unknown): CampaignSummary {
     ),
   };
 }
+
+const CHAINS: Record<string, string> = {
+  1: 'Ethereum', 10: 'Optimism', 56: 'BNB Chain', 137: 'Polygon', 8453: 'Base', 42161: 'Arbitrum', 43114: 'Avalanche',
+  'solana:mainnet': 'Solana',
+};
+
+/** A network by name where it is well known, and by its number everywhere else. */
+export function chainName(chain: unknown): string {
+  return CHAINS[String(chain)] ?? `Chain ${text(chain)}`;
+}

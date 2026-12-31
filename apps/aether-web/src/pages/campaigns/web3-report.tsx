@@ -2,13 +2,17 @@ import { formatCampaignUSD as dollars } from '@aether/ui';
 import { useState } from 'react';
 import { Eyebrow, InlineNotice } from '@aether-app/components/ae-ui';
 import { GlassSection } from '@aether-app/components/ae-campaigns-geo-ui';
-import { asList, asRecord, num, pct, text } from './campaign-model';
+import { asList, asRecord, chainName, num, pct, text } from './campaign-model';
 
 const stateLabels: Record<string, string> = {
   empty: 'No eligible wallet activity in this period.',
   unsupported_scope: 'Choose last touch without a pinned run to see wallet activity.',
   window_too_large: 'Choose a shorter period to see all eligible wallet activity.',
   unavailable: 'Wallet reporting is temporarily unavailable.',
+};
+
+const ACTION_NAMES: Record<string, string> = {
+  bridge: 'Bridges', transfer: 'Transfers', swap: 'Swaps', mint: 'Mints', stake: 'Stakes',
 };
 
 export function Web3Report({ report }: { report: unknown }) {
@@ -38,6 +42,7 @@ export function Web3Report({ report }: { report: unknown }) {
   ];
   const exclusions = Object.entries(asRecord(data.excluded));
   const routes = asList(data.routes).map(asRecord);
+  const kinds = asList(data.kinds).map(asRecord);
   return (
     <GlassSection testId="campaign-web3" className="gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -51,7 +56,7 @@ export function Web3Report({ report }: { report: unknown }) {
             <option value="">All networks and apps</option>
             {segments.map(r => {
               const key = JSON.stringify([r.chain, r.app]);
-              return <option key={key} value={key}>Chain {text(r.chain)} · {text(r.app)}</option>;
+              return <option key={key} value={key}>{chainName(r.chain)} · {text(r.app)}</option>;
             })}
           </select>
         )}
@@ -73,9 +78,19 @@ export function Web3Report({ report }: { report: unknown }) {
           {text(scope.unpriced_count)} unpriced actions excluded from USD volume · {Object.entries(asRecord(scope.unpriced_native)).map(([asset, amount]) => text(amount) + ' ' + asset).join(', ')}
         </InlineNotice>
       )}
+      {!segment && kinds.length > 0 && (
+        <ul aria-label="Actions by kind" className="flex flex-col gap-1.5 text-sm">
+          {kinds.map(r => (
+            <li key={String(r.kind)} className="flex flex-wrap justify-between gap-2">
+              <span>{ACTION_NAMES[String(r.kind)] ?? text(r.kind)}</span>
+              <span>{text(r.actions)} finalized · {text(r.active_wallets)} wallets · {dollars(r.volume_usd)} priced</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {!segment && routes.map(r => (
         <div key={String(r.source) + '-' + String(r.destination)} className="flex flex-wrap justify-between gap-2 text-sm">
-          <span>deBridge · Chain {text(r.source)} → Chain {text(r.destination)}</span>
+          <span>deBridge · {chainName(r.source)} → {chainName(r.destination)}</span>
           <span>{text(r.actions)} completed · {dollars(r.volume_usd)} priced</span>
         </div>
       ))}

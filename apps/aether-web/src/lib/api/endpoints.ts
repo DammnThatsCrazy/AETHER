@@ -989,6 +989,16 @@ export const api = {
     attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; attribution_run_id?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/attribution${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
 
+    /** What the campaign's wallets did after their first verified on-chain action. */
+    web3Finance: (campaignId: string, params?: { time_start?: string; time_end?: string; followup_days?: number }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/web3/finance${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    /** The on-chain actions this workspace counts, and the last scheduled check. */
+    web3Policy: () => restClient.get('/v1/campaigns/web3-policy', wrap(unknownSchema)).then(r => r.data),
+    saveWeb3Policy: (body: Record<string, unknown>) =>
+      restClient.put('/v1/campaigns/web3-policy', wrap(unknownSchema), body).then(r => r.data),
+    deleteWeb3Policy: () => restClient.delete('/v1/campaigns/web3-policy', wrap(unknownSchema)),
+
     /** The one conversion reader (v1.1 Workstream D): list, explain, coverage and the attribution_v1 graph. */
     attributedConversions: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; limit?: number; cursor?: string }) =>
       restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/attribution/conversions${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),

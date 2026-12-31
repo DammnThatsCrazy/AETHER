@@ -63,6 +63,16 @@ export const attributionCoverageInput = z.object({
   end: boundary.optional(),
 }).strict();
 
+export const campaignWeb3Input = z.object({
+  campaign_id: id('Campaign IDs'),
+  start: boundary.optional(),
+  end: boundary.optional(),
+}).strict();
+
+export const campaignWeb3FinanceInput = campaignWeb3Input.extend({
+  followup_days: z.number().int().min(1).max(180).optional(),
+}).strict();
+
 const enc = encodeURIComponent;
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -109,6 +119,23 @@ export async function getAttributionCoverage(input, env = process.env) {
     model: input.model, start_date: input.start, end_date: input.end,
   }, env);
   return pass(result, campaignLink(input.campaign_id, { model: input.model, start: input.start, end: input.end }));
+}
+
+const web3Link = (input) => `/campaigns/${enc(input.campaign_id)}?tab=overview${[['start', input.start], ['end', input.end]]
+  .filter(([, value]) => value).map(([key, value]) => `&${key}=${enc(value)}`).join('')}`;
+
+export async function getCampaignWeb3(input, env = process.env) {
+  const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/web3`, {
+    time_start: input.start, time_end: input.end,
+  }, env);
+  return pass(result, web3Link(input));
+}
+
+export async function getCampaignWeb3Finance(input, env = process.env) {
+  const result = await requestAether(`/v1/campaigns/${enc(input.campaign_id)}/web3/finance`, {
+    time_start: input.start, time_end: input.end, followup_days: input.followup_days,
+  }, env);
+  return pass(result, web3Link(input));
 }
 
 export async function getAttributionGraph(input, env = process.env) {

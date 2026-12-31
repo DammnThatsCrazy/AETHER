@@ -10,6 +10,7 @@ const s = vi.hoisted(() => ({
   get: vi.fn(),
   externalRefs: vi.fn(),
   aliases: vi.fn(),
+  web3Finance: vi.fn(),
   overview: null as unknown,
   overviewParams: [] as unknown[],
   attribution: null as unknown,
@@ -22,7 +23,7 @@ const s = vi.hoisted(() => ({
 }));
 
 vi.mock('@aether-app/lib/api/endpoints', () => ({
-  api: { campaigns: { get: s.get, externalRefs: s.externalRefs, aliases: s.aliases } },
+  api: { campaigns: { get: s.get, externalRefs: s.externalRefs, aliases: s.aliases, web3Finance: s.web3Finance } },
 }));
 vi.mock('@aether-app/features/campaigns/use-campaign-360', () => {
   const q = (data: unknown) => ({ data, loading: false, error: null, refetch: vi.fn() });
@@ -122,18 +123,40 @@ describe('Campaign 360', () => {
       excluded: { awaiting_receipt: 1 }, cost_per_active_usd: '12.00',
       routes: [{ source: '1', destination: '8453', actions: 1, volume_usd: '10000.05' }],
       breakdown: [{ chain: '1', app: 'swap', actions: 1, volume_usd: null }],
+      kinds: [{ kind: 'swap', actions: 1, active_wallets: 1, volume_usd: null }],
     } });
     renderPage();
     const panel = within(await screen.findByTestId('campaign-web3'));
     expect(panel.getByText('$10,000.05')).toBeInTheDocument();
     expect(panel.getByText('50.0%')).toBeInTheDocument();
-    expect(panel.getByText(/Chain 1 → Chain 8453/)).toBeInTheDocument();
+    expect(panel.getByText(/Ethereum → Base/)).toBeInTheDocument();
     expect(panel.getByText(/99 USDC/)).toBeInTheDocument();
+    expect(within(panel.getByLabelText('Actions by kind')).getByText('Swaps')).toBeInTheDocument();
     expect(panel.getByText(/1 awaiting receipt/)).toBeInTheDocument();
-    await userEvent.selectOptions(panel.getByLabelText('Network and app'), panel.getByText('Chain 1 · swap'));
+    await userEvent.selectOptions(panel.getByLabelText('Network and app'), panel.getByText('Ethereum · swap'));
     expect(panel.queryByText('$10,000.05')).not.toBeInTheDocument();
     expect(panel.queryByText('Cost per active wallet')).not.toBeInTheDocument();
     expect(panel.queryByText('$0.00')).not.toBeInTheDocument();
+  });
+
+  it('shows what campaign wallets did next only when asked, and says who is left out', async () => {
+    s.web3Finance.mockResolvedValue({
+      state: 'partial', gaps: ['consent_missing'], followup_days: 30,
+      wallets: { verified: 3, consented: 2, linked: 2, with_later_activity: 1 },
+      verified_actions: { total: 3, by_kind: { swap: 3 }, also_reported: 1, different_amounts: 0 },
+      later: { reports: 2, by_category: { payment: 2 }, by_provider: { ledger: 2 },
+        paid: [{ unit: 'USDC', amount: '12.5', transfers: 2 }], received: [] },
+      agents: [{ id: 'bot', reports: 1, funded: [{ unit: 'USDC', amount: '7.5', transfers: 1 }] }], reports: [],
+    });
+    s.overview = q({ web3: { state: 'available', actions: 3 } });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show later activity' }));
+    const panel = within(screen.getByTestId('campaign-web3-finance'));
+    expect(await panel.findByText('12.5 USDC')).toBeInTheDocument();
+    expect(panel.getByText(/1 wallet left out: no consent/)).toBeInTheDocument();
+    expect(panel.getByText('bot')).toBeInTheDocument();
+    expect(panel.getByText(/does not show that the campaign caused it/)).toBeInTheDocument();
+    expect(s.web3Finance).toHaveBeenCalledWith('c1', { followup_days: 30 });
   });
 
   it('opens the participant stage from the funnel', async () => {

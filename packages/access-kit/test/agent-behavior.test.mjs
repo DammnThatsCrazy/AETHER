@@ -61,13 +61,13 @@ test('operation table keeps read as the default and declares agent:manage only f
     'communications.observations', 'communications.observation', 'communications.message',
     'communications.contacts', 'communications.run', 'communications.analysis', 'communications.interpretations',
     'usage.summary',
-    'ads.sources', 'campaigns.list', 'campaigns.show', 'visibility.overview', 'visibility.gaps',
+    'ads.sources', 'campaigns.list', 'campaigns.show', 'campaigns.web3', 'campaigns.web3_finance', 'visibility.overview', 'visibility.gaps',
     'executions.explain', 'devices.list',
     'attribution.explain_conversion', 'attribution.conversions', 'attribution.campaign_graph', 'attribution.coverage',
     'trading.activity', 'trading.agent', 'trading.reconciliation', 'trading.coverage', 'trading.platforms', 'trading.classify',
   ]);
   const campaignReads = new Set(['ads.sources', 'attribution.explain_conversion', 'attribution.conversions',
-    'attribution.campaign_graph', 'attribution.coverage']);
+    'attribution.campaign_graph', 'attribution.coverage', 'campaigns.web3', 'campaigns.web3_finance']);
   const permissions = Object.fromEntries(listAccessOperations()
     .map(({ id, required_server_permission }) => [id, required_server_permission]));
   for (const id of accessOperationIds) {

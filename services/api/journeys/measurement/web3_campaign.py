@@ -339,6 +339,47 @@ def summarize(
     end=None,
     prior_wallet_events=(),
 ):
+    connected, clean, excluded, ambiguous = attribute(
+        tenant, campaign, rows, touches, proofs, hours, start=start, end=end, prior_wallet_events=prior_wallet_events
+    )
+    with localcontext() as ctx:
+        ctx.prec = 120
+        result = metrics(connected, clean, spend)
+        by_app = defaultdict(list)
+        connections = defaultdict(list)
+        routes = defaultdict(list)
+        kinds = defaultdict(list)
+        for connection in connected:
+            connections[connection[2:]].append(connection)
+        for action in clean:
+            by_app[action["chain"], action["app"]].append(action)
+            if action.get("message"):
+                routes[action["chain"], action["destination_chain"]].append(action)
+            kinds[action_kind(action)].append(action)
+        result["breakdown"] = [
+            {"chain": chain, "app": app, **metrics(connections[chain, app], by_app[chain, app])}
+            for chain, app in sorted(connections.keys() | by_app.keys())
+        ]
+        result["routes"] = [
+            {"source": src, "destination": dst, "provider": "debridge", **metrics([], transfers)}
+            for (src, dst), transfers in sorted(routes.items())
+        ]
+        result["kinds"] = [{"kind": kind, **metrics([], group)} for kind, group in sorted(kinds.items())]
+    return {
+        **result,
+        "state": "partial"
+        if excluded or ambiguous or result["unpriced_count"]
+        else "available"
+        if connected or clean
+        else "empty",
+        "excluded": dict(excluded),
+        "unattributed_wallets": len(ambiguous),
+        "basis": "session_last_click",
+        "lookback_hours": hours,
+    }
+
+def attribute(tenant, campaign, rows, touches, proofs, hours=720, *, start=None, end=None, prior_wallet_events=()):
+    """The campaign's connections and verified actions, each kept once, and why the rest do not count."""
     by_session = defaultdict(list)
     for t in touches:
         if (
@@ -424,7 +465,10 @@ def summarize(
         ):
             excluded["wallet_mismatch"] += 1
             continue
-        actions.append({**proof, "app": app})
+        actions.append({
+            **proof, "app": app,
+            "actors": {(row.get("profile_id"), None if row.get("profile_id") else row.get("anonymous_id"))
+                       for _, _, _, row in observations}})
 
     # Each provider message and destination transfer can authorize only one principal.
     counts = Counter(a["message"] for a in actions if a.get("message"))
@@ -442,72 +486,36 @@ def summarize(
             excluded["duplicate_bridge"] += 1
         else:
             clean.append(a)
-    with localcontext() as ctx:
-        ctx.prec = 120
-        result = metrics(connected, clean, spend)
-        by_app = defaultdict(list)
-        connections = defaultdict(list)
-        routes = defaultdict(list)
-        kinds = defaultdict(list)
-        for connection in connected:
-            connections[connection[2:]].append(connection)
-        for action in clean:
-            by_app[action["chain"], action["app"]].append(action)
-            if action.get("message"):
-                routes[action["chain"], action["destination_chain"]].append(action)
-            kinds[action_kind(action)].append(action)
-        result["breakdown"] = [
-            {"chain": chain, "app": app, **metrics(connections[chain, app], by_app[chain, app])}
-            for chain, app in sorted(connections.keys() | by_app.keys())
-        ]
-        result["routes"] = [
-            {"source": src, "destination": dst, "provider": "debridge", **metrics([], transfers)}
-            for (src, dst), transfers in sorted(routes.items())
-        ]
-        result["kinds"] = [{"kind": kind, **metrics([], group)} for kind, group in sorted(kinds.items())]
-    return {
-        **result,
-        "state": "partial"
-        if excluded or ambiguous or result["unpriced_count"]
-        else "available"
-        if connected or clean
-        else "empty",
-        "excluded": dict(excluded),
-        "unattributed_wallets": len(ambiguous),
-        "basis": "session_last_click",
-        "lookback_hours": hours,
-    }
+    return connected, clean, excluded, ambiguous
 
 
 async def campaign_wallets(tenant, campaign, start, end, snapshot, spend, model, run_id):
     if model != "last_touch" or run_id:
         return {"state": "unsupported_scope"}
+    evidence = await campaign_evidence(tenant, start, end, snapshot)
+    if isinstance(evidence, str):
+        return {"state": evidence}
+    rows, touches, proofs, prior, hours = evidence
+    return summarize(tenant, campaign, rows, touches, proofs, spend, hours,
+                     start=start, end=end, prior_wallet_events=prior)
+
+
+async def campaign_evidence(tenant, start, end, snapshot):
+    """Everything the report reads for this window, or the state that explains why it cannot."""
     rows = await activity_rows(tenant, start, end, snapshot)
     if not rows:
-        return {"state": "empty"}
+        return "empty"
     if len(rows) > LIMIT:
-        return {"state": "window_too_large"}
+        return "window_too_large"
     touches, proofs = await _sources(tenant, rows, snapshot)
     # Cap the join as well as the inputs for a pathological, reused session ID.
     sessions = Counter(r.get("session_id") for r in rows)
     if len(touches) > LIMIT or sum(sessions[t.get("session_id")] for t in touches) > 100_000:
-        return {"state": "window_too_large"}
+        return "window_too_large"
     prior = await _prior_wallet_events(tenant, rows, start, snapshot)
     if len(prior) > LIMIT:
-        return {"state": "window_too_large"}
-    hours = await lookback(tenant, snapshot)
-    return summarize(
-        tenant,
-        campaign,
-        rows,
-        touches,
-        proofs,
-        spend,
-        hours,
-        start=start,
-        end=end,
-        prior_wallet_events=prior,
-    )
+        return "window_too_large"
+    return rows, touches, proofs, prior, await lookback(tenant, snapshot)
 
 
 async def lookback(tenant, snapshot):

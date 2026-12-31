@@ -7,6 +7,7 @@ import {
 } from '@aether/ui';
 import { useCampaignSources, useSyncCampaignSource } from '@aether-app/features/campaigns/use-campaign-sources';
 import { AdConnectFlow } from '@aether-app/features/campaigns/ad-connect-flow';
+import { Web3PolicyCard } from './web3-policy';
 import { isWorkspaceDestination } from '@aether-app/features/workspace/last-workspace';
 import {
   contextualReadiness,
@@ -220,6 +221,8 @@ export function CampaignSourcesPage() {
           ))}
         </div>
       )}
+
+      <Web3PolicyCard />
 
       {syncingId && (
         <p className="text-xs text-text-secondary" aria-live="polite">

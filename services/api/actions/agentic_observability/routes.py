@@ -350,12 +350,8 @@ async def query_financial_evidence(query: EvidenceQuery, request: Request, respo
         raise HTTPException(status_code=422, detail="Expired or mismatched history cursor") from None
 
 
-@mcp_router.post("/v1/observability/mcp/observations", response_model=ObservationResponse, status_code=201)
-async def observe_mcp_feed(req: MCPFeedObservation, request: Request) -> ObservationResponse:
-    """Queue a mapped read result. No remote calls or inferred actor identity."""
-    _require_perm(request, "write")
-    tenant_id = _tenant_id(request)
-    validate_payload_tenant(req, tenant_id)
+async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> ObservationResponse:
+    """The one way a financial report enters Aether, from the API or from an account Aether reads itself."""
     if not settings.agentic_observability.mcp_enabled:
         raise HTTPException(status_code=403, detail="MCP observability is disabled")
     for subject in req.subjects().values():
@@ -387,6 +383,15 @@ async def observe_mcp_feed(req: MCPFeedObservation, request: Request) -> Observa
         if not previous or previous[0] != req:
             raise HTTPException(status_code=409, detail="Record ID already used. Supply a distinct revision key.")
     return result
+
+
+@mcp_router.post("/v1/observability/mcp/observations", response_model=ObservationResponse, status_code=201)
+async def observe_mcp_feed(req: MCPFeedObservation, request: Request) -> ObservationResponse:
+    """Queue a mapped read result. No remote calls or inferred actor identity."""
+    _require_perm(request, "write")
+    tenant_id = _tenant_id(request)
+    validate_payload_tenant(req, tenant_id)
+    return await accept_observation(tenant_id, req)
 
 
 @mcp_router.get("/v1/observability/mcp/observations/{observation_id}")

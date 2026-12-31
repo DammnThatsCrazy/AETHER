@@ -11,6 +11,8 @@ ATTRIBUTION_READS = {
     ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
     ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
     ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
+    ("GET", "/v1/campaigns/{campaign_id}/web3"): "campaigns.web3.read",
+    ("GET", "/v1/campaigns/{campaign_id}/web3/finance"): "campaigns.web3_finance.read",
 }
 
 

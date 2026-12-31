@@ -94,7 +94,7 @@ vi.mock('@aether-app/lib/api/endpoints', () => ({
       usageSummary: mocks.billingUsageSummary,
       valueCreated: mocks.billingValueCreated,
     },
-    campaigns: { get: mocks.campaignGet },
+    campaigns: { get: mocks.campaignGet, web3Policy: vi.fn(async () => ({ stored: null, schedule_enabled: false })) },
     delivery: { listIntents: mocks.deliveryList },
     connectors: { list: mocks.connectors },
     entities: {

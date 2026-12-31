@@ -3,6 +3,8 @@ import {
   attributionCoverageInput,
   attributionExplainInput,
   attributionGraphInput,
+  campaignWeb3FinanceInput,
+  campaignWeb3Input,
 } from './attribution-reads.mjs';
 import { getAccessOperation, invokeAccessOperation, offeredToCaller } from './access-operations.mjs';
 import { registerNamedReadTools } from './profile360-tools.mjs';
@@ -34,6 +36,18 @@ const TOOLS = [
     title: 'Read attribution coverage and ROAS',
     description: 'Spend coverage, gross and net ROAS (only with complete single-currency spend), attributed conversion and credit counts, and proof counts. Each block has a state and reason; unavailable is not zero. Never starts an attribution run.',
     input: attributionCoverageInput, failure: 'The attribution coverage could not be read.',
+  },
+  {
+    name: 'campaigns_web3', operation: 'campaigns.web3',
+    title: 'Read verified on-chain campaign results',
+    description: 'Connected, active and converting wallets, verified actions by kind, network and app, priced volume, and what was excluded and why. Only actions the workspace approved and a chain confirmed are counted. state empty means no matching evidence in the window; excluded and ambiguous actions are never counted as results.',
+    input: campaignWeb3Input, failure: 'The on-chain campaign results could not be read.',
+  },
+  {
+    name: 'campaigns_web3_finance', operation: 'campaigns.web3_finance',
+    title: 'Read what campaign wallets did next',
+    description: 'Reported payments, receipts and agents funded by the campaign\'s wallets after their first verified action. This is a sequence in time and never proves that the campaign caused the activity. Wallets without consent are only counted. gaps lists every limit that applied; amounts in different units are never added together.',
+    input: campaignWeb3FinanceInput, failure: 'The linked financial activity could not be read.',
   },
 ];
 
