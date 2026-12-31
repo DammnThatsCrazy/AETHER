@@ -15,7 +15,7 @@ critical:
 # parts, which run on different workers. The runner must support it (vitest, or
 # scripts/run_pytest_files.py); scripts/suite_worker.py refuses any other.
 shards:
-  backend-unit: 3
+  backend-unit: 2
   experience360-journeys: 2
   frontend-aether: 3
 

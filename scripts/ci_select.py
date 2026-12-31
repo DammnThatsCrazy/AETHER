@@ -152,7 +152,7 @@ def _result(mode, paths, selected, reasons, suites, checks=None, rules=None) -> 
     }
 
 
-SHARD_TARGET_SECONDS = 450  # registry `expected_runtime_seconds` budget per worker
+SHARD_TARGET_SECONDS = 95  # registry `expected_runtime_seconds` budget per worker
 
 
 Unit = tuple[str, int, int]  # suite id, shard number (from 1), shard count
