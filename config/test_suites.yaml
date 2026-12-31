@@ -800,7 +800,7 @@ suites:
     isolation: process
     lane: pr
     profiles: [local, ci, release]
-    expected_runtime_seconds: 180
+    expected_runtime_seconds: 240
     hard_runtime_budget_seconds: 600
     paths: ["tests/unit/experience360"]
     runner: ["python", "scripts/run_pytest_files.py", "tests/unit/experience360", "--workers", "6"]
