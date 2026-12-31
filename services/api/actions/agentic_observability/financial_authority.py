@@ -6,7 +6,9 @@ from decimal import Decimal, localcontext
 
 from actions.agentic_observability.financial_analytics import BOOKED, REVERSED, Evidence
 from actions.agentic_observability.mcp_feed import MCPFeedObservation
-from actions.delegation.authority_boundary import INSIDE, UNKNOWN, ObservedAction, _resource_matches, check_action
+from actions.delegation.authority_boundary import (
+    INSIDE, UNKNOWN, ObservedAction, _resource_matches, budget_of, check_action,
+)
 
 _RANK = {INSIDE: 0, UNKNOWN: 1}
 _NOT_DONE = REVERSED | {"denied", "failed", "expired", "cancelled", "quoted"}
@@ -77,7 +79,8 @@ class AuthorityReview:
                 if not allowed:
                     allowed, _ = await evaluate_consent(self.tenant, grantor, None, "agent")
                 if allowed:
-                    shown.append(grant)
+                    # Other agents can spend from a shared budget, and this scan does not read them.
+                    shown.append({**grant, "budget_unread": True} if budget_of(grant) else grant)
                 else:
                     withheld = True
             self.grants[agent] = shown, withheld

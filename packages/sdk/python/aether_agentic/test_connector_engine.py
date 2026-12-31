@@ -1048,3 +1048,20 @@ def test_an_mcp_session_renews_its_token_for_each_request(monkeypatch):
     with pytest.raises(ConnectionAbortedError):
         asyncio.run(run())
     assert seen == ["Bearer two", "Bearer three"]
+
+
+def test_a_keyed_stream_page_keeps_its_sequence(monkeypatch):
+    async def authorize(*_):
+        return {}
+
+    case = _oauth_stream(monkeypatch)
+    monkeypatch.setattr("aether_agentic.stream_reads.authorize", authorize)
+    case |= {"sequence_path": "/seq", "max_records": 2, "feed": {**case["feed"], "shape": "values"}}
+
+    def capture(*sequence):
+        rows = {str(n): {"id": str(n), "at": NOW.isoformat(), "n": "1", "seq": n} for n in sequence}
+        return asyncio.run(capture_stream(case, SCOPE, connect=connector(Socket([{"channel": "ledger", "data": rows}]))))
+
+    assert len(capture(1, 2)) == 2
+    with pytest.raises(StreamGap):
+        capture(1, 4)

@@ -784,3 +784,23 @@ def test_an_instrument_filter_does_not_reopen_a_closed_position(spine_off):  # n
     # The summary is still outside the chosen time.
     earlier = read("portfolio", instrument="ETH-PERP", until=T0.isoformat())["analysis"]
     assert len(earlier["sections"]["holdings"]) == 1
+
+
+def test_a_link_counts_until_it_was_revoked_or_superseded():
+    from actions.agentic_observability.financial_analytics import _active
+
+    for key in ("revoked_at", "superseded_at"):
+        props = {"valid_from": (T0 - timedelta(days=9)).isoformat(), key: T0.isoformat()}
+        assert _active(props, T0 - timedelta(days=1)) and not _active(props, T0)
+        assert not _active({key: "unreadable"}, T0)
+
+
+def test_a_budget_shared_with_other_agents_is_not_called_inside(spine_off):  # noqa: F811
+    post, read = _api()
+    _limit(daily_limit="100", budget_ref="team")
+    post(0, "30", participants=PAID)
+    result, = read("delegation")["reports"][0]["authority"]
+    assert (result["status"], result["reasons"]) == ("unknown", ["shared_budget_not_read_whole"])
+    post(5, "90", participants=PAID)
+    latest = read("delegation")["reports"][0]["authority"][0]
+    assert latest["status"] == "outside" and "daily_limit_exceeded" in latest["reasons"]

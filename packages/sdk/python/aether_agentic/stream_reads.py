@@ -171,7 +171,10 @@ class _Reader:
             return [], 0
         mapped, fresh, missing = self.feed.map_page(message, channel="sdk", **self.scope), [], 0
         source = _read(message, self.feed.rows)
-        source = [source] if self.feed.shape == "object" else source
+        if self.feed.shape == "values":
+            source = list(source.values())
+        elif self.feed.shape == "object":
+            source = [source]
         for row, original in zip(mapped, source):
             digest = json.dumps(row, sort_keys=True)
             if (old := self.seen.get(row["record_id"])) is not None:

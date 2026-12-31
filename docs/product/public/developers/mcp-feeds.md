@@ -1188,7 +1188,8 @@ PYTHONPATH=. python examples/mcp/run.py --config examples/mcp/relationship.json
    delegation investigation also compares the reported action with what each
    grant allows: its period, amounts, daily limits and assets. Daily limits
    count the agent's other spending in the scan, also outside your filters.
-   Money the agent received does not count. It answers
+   Money the agent received does not count. When agents share a budget, the
+   answer is unknown unless this agent alone exceeded it. It answers
    inside, outside or unknown. An unavailable or undated relationship cannot
    establish authorization.
 

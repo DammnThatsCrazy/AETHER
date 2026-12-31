@@ -737,9 +737,10 @@ _OWNERSHIP = frozenset({EdgeType.OWNS, EdgeType.OWNS_AGENT, EdgeType.OWNS_WALLET
 
 
 def _active(props: dict, cutoff: datetime) -> bool:
-    if props.get("revoked_at") or props.get("superseded_at"):
-        return False
     try:
+        # A link that ended after the chosen time was still in force then.
+        if any(_instant(props[key]) <= cutoff for key in ("revoked_at", "superseded_at") if props.get(key)):
+            return False
         start = _instant(props["valid_from"]) if props.get("valid_from") else None
         end = _instant(props["valid_to"]) if props.get("valid_to") else None
         return (start is None or start <= cutoff) and (end is None or cutoff < end)

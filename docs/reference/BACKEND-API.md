@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:64dac45deddaa22f12f44b6cfb08886c9bde266abb711ba00b0d07b2861903f4"
+  "services/api/actions/": "sha256:cf6c4e9199350f921683c3fc9e3399650511644c3c8a7ce00308a8e141ebfb98"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6117,7 +6117,9 @@ checks current permissions. Import order separates scans and event time
 orders results within a scan. Cost components and comparisons are
 page-specific. Duplicate and reversal checks cover the accessible scan.
 Corrections of the scanned records are loaded wherever they are, and
-`correction_withheld` marks one that names an inaccessible actor. Bridge
+`correction_withheld` marks one that names an inaccessible actor. A daily limit on a
+budget that agents share answers `unknown` with `shared_budget_not_read_whole`
+unless the agent alone exceeded it. Bridge
 crossings leave `from_network` and `to_network` null, with
 `direction_not_reported`, unless signed amounts or the payer and payee state the
 direction. Explicit traces follow up to 12 receipts. An
