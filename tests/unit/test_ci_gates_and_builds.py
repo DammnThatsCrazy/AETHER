@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -55,3 +56,47 @@ def test_build_selected_blocks_when_the_plan_is_not_ready(monkeypatch: pytest.Mo
     monkeypatch.setattr(ci_build_selected.subprocess, "run", fake_run)
     with pytest.raises(SystemExit, match="BLOCKED"):
         ci_build_selected.selection("HEAD")
+
+
+def test_build_graph_follows_dependencies_through_packages_without_a_build() -> None:
+    # aether-web -> packages/ui/core (no build script) -> packages/shared
+    graph = ci_build_selected.build_graph(["packages/shared", "packages/sdk/web", "apps/aether-web", "apps/docs"])
+    assert graph["packages/shared"] == set()
+    assert graph["packages/sdk/web"] == {"packages/shared"}
+    assert graph["apps/aether-web"] == {"packages/shared", "packages/sdk/web"}
+    assert graph["apps/docs"] == set()
+
+
+def _script(body: str) -> list[str]:
+    return [sys.executable, "-c", body]
+
+
+def test_parallel_builds_wait_for_what_they_need(tmp_path: Path) -> None:
+    built = tmp_path / "shared"
+    ci_build_selected.run_parallel(
+        {"app": _script(f"open({str(built)!r})"),
+         "shared": _script(f"import time; time.sleep(0.3); open({str(built)!r}, 'w')")},
+        {"app": {"shared"}}, limit=4)
+
+
+def test_a_failed_build_fails_the_check_and_skips_its_dependents(tmp_path: Path) -> None:
+    ran = tmp_path / "app"
+    with pytest.raises(SystemExit, match="selected builds failed: shared"):
+        ci_build_selected.run_parallel(
+            {"shared": _script("raise SystemExit(3)"), "app": _script(f"open({str(ran)!r}, 'w')")},
+            {"app": {"shared"}}, limit=4)
+    assert not ran.exists()
+
+
+def test_a_failed_build_stops_independent_builds_that_wait_for_a_slot(tmp_path: Path) -> None:
+    ran = tmp_path / "third"
+    with pytest.raises(SystemExit, match="selected builds failed: first"):
+        ci_build_selected.run_parallel(
+            {"first": _script("raise SystemExit(3)"), "second": _script("import time; time.sleep(1)"),
+             "third": _script(f"open({str(ran)!r}, 'w')")}, {}, limit=2)
+    assert not ran.exists()
+
+
+def test_a_build_cycle_is_an_error() -> None:
+    with pytest.raises(SystemExit, match="cycle"):
+        ci_build_selected.run_parallel({"a": _script(""), "b": _script("")}, {"a": {"b"}, "b": {"a"}}, limit=2)
