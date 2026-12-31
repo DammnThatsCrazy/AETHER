@@ -80,7 +80,8 @@ def run_parallel(commands: dict[str, list[str]], needs: dict[str, set[str]], lim
             ready = [] if failed else [n for n in waiting if needs.get(n, set()) <= done]
             if not ready and not running:
                 raise SystemExit(f"build dependency cycle: {', '.join(sorted(waiting))}")
-            for name in ready:
+            # Only as many as can start now: the pool would still run a queued build after a failure.
+            for name in ready[:limit - len(running)]:
                 waiting.remove(name)
                 running.add(pool.submit(execute, name))
             finished, running = concurrent.futures.wait(

@@ -88,6 +88,15 @@ def test_a_failed_build_fails_the_check_and_skips_its_dependents(tmp_path: Path)
     assert not ran.exists()
 
 
+def test_a_failed_build_stops_independent_builds_that_wait_for_a_slot(tmp_path: Path) -> None:
+    ran = tmp_path / "third"
+    with pytest.raises(SystemExit, match="selected builds failed: first"):
+        ci_build_selected.run_parallel(
+            {"first": _script("raise SystemExit(3)"), "second": _script("import time; time.sleep(1)"),
+             "third": _script(f"open({str(ran)!r}, 'w')")}, {}, limit=2)
+    assert not ran.exists()
+
+
 def test_a_build_cycle_is_an_error() -> None:
     with pytest.raises(SystemExit, match="cycle"):
         ci_build_selected.run_parallel({"a": _script(""), "b": _script("")}, {"a": {"b"}, "b": {"a"}}, limit=2)
