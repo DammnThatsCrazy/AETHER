@@ -4,7 +4,9 @@
 Uses the same Build Selection v2 the legacy authority consumed, derived from the
 Impact Graph by ``scripts/verification_execution_plan.py``: dependency-first npm
 workspace builds, plus the backend image when ``services/api`` or the Python
-dependency graph changed. Nothing is archived or published.
+dependency graph changed. Nothing is archived or published. A build starts as
+soon as every selected workspace it depends on is built; independent ones, and
+the image, run at the same time.
 
     python scripts/ci_build_selected.py --base <sha>
     python scripts/ci_build_selected.py --base <sha> --dry-run
@@ -12,14 +14,20 @@ dependency graph changed. Nothing is archived or published.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.lib.build_selection import _workspace_dependencies, _workspace_metadata  # noqa: E402
 
 
 def selection(base: str) -> dict:
@@ -42,6 +50,53 @@ def run(cmd: list[str]) -> None:
         raise SystemExit(1)
 
 
+def build_graph(workspaces: list[str]) -> dict[str, set[str]]:
+    """Each workspace with the listed ones it needs, also through packages that have no build."""
+    direct = _workspace_dependencies(_workspace_metadata())
+    graph: dict[str, set[str]] = {}
+    for workspace in workspaces:
+        needs: set[str] = set()
+        frontier = [workspace]
+        while frontier:
+            for dependency in direct.get(frontier.pop(), set()) - needs:
+                needs.add(dependency)
+                frontier.append(dependency)
+        graph[workspace] = needs & set(workspaces)
+    return graph
+
+
+def run_parallel(commands: dict[str, list[str]], needs: dict[str, set[str]], limit: int) -> None:
+    """Run every command after those it needs. The first failure starts nothing more."""
+    def execute(name: str) -> tuple[str, int, str, float]:
+        started = time.monotonic()
+        proc = subprocess.run(commands[name], cwd=ROOT, env=os.environ, text=True, errors="replace",
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return name, proc.returncode, proc.stdout, time.monotonic() - started
+
+    waiting, done, failed = list(commands), set(), []
+    running: set[concurrent.futures.Future] = set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=limit) as pool:
+        while running or (waiting and not failed):
+            ready = [] if failed else [n for n in waiting if needs.get(n, set()) <= done]
+            if not ready and not running:
+                raise SystemExit(f"build dependency cycle: {', '.join(sorted(waiting))}")
+            for name in ready:
+                waiting.remove(name)
+                running.add(pool.submit(execute, name))
+            finished, running = concurrent.futures.wait(
+                running, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in finished:
+                name, code, output, seconds = future.result()
+                print(f"+ {' '.join(commands[name])}\n{output}"
+                      f"{'PASS' if code == 0 else 'FAIL'} {name} ({seconds:.1f}s)", flush=True)
+                if code:
+                    failed.append(name)
+                else:
+                    done.add(name)
+    if failed:
+        raise SystemExit(f"selected builds failed: {', '.join(sorted(failed))}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default=os.environ.get("CI_BASE_SHA"), required=not os.environ.get("CI_BASE_SHA"))
@@ -52,17 +107,22 @@ def main(argv: list[str] | None = None) -> int:
     print(f"workspaces: {workspaces or 'none'}; backend_image: {bool(build.get('backend_image'))}")
     if args.dry_run:
         return 0
+    commands: dict[str, list[str]] = {}
     if workspaces:
         if not (ROOT / "node_modules").is_dir():  # the CI checks job has already installed
             run(["npm", "ci", "--ignore-scripts"])
         for ws in workspaces:
             manifest = json.loads((ROOT / ws / "package.json").read_text(encoding="utf-8"))
             if (manifest.get("scripts") or {}).get("build"):
-                run(["npm", "run", "build", f"--workspace={ws}"])
+                commands[ws] = ["npm", "run", "build", f"--workspace={ws}"]
+    needs = build_graph(list(commands))
     if build.get("backend_image"):
         if not (ROOT / "services/api/Dockerfile").is_file():
             raise SystemExit("services/api/Dockerfile is missing")
-        run(["docker", "build", "--file", "services/api/Dockerfile", "--tag", "aether-backend:ci", "."])
+        # First in line: it is the longest single build and mostly waits on downloads.
+        commands = {"backend-image": ["docker", "build", "--file", "services/api/Dockerfile",
+                                      "--tag", "aether-backend:ci", "."], **commands}
+    run_parallel(commands, needs, limit=max(2, os.cpu_count() or 1))
     return 0
 
 
