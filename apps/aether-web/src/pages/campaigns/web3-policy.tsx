@@ -80,7 +80,7 @@ export function Web3PolicyCard() {
   return (
     <Card data-testid="web3-policy">
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-medium text-text-primary">On-chain actions that count</h2>
             <p className="mt-0.5 text-xs text-text-secondary">

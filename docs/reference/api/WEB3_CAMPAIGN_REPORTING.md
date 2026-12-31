@@ -26,7 +26,7 @@ source_files:
   - apps/aether-web/src/pages/campaigns/web3-finance.tsx
 source_hashes:
   "apps/aether-web/src/pages/campaigns/web3-finance.tsx": "sha256:52266cc4d913cbfd0de812d082781e1e9f2a51801be0e773f0eef9eda8fc79c3"
-  "apps/aether-web/src/pages/campaigns/web3-policy.tsx": "sha256:fe2a6fe5d2f0cf5558884d3996b59ca1245e6b7e085f9429e5b6792b25b7a99d"
+  "apps/aether-web/src/pages/campaigns/web3-policy.tsx": "sha256:99e1b720bc55438c005ed4a88e4c51ef85835d1ad970c15663f5d130797905e7"
   "apps/aether-web/src/pages/campaigns/web3-report.tsx": "sha256:531e5aaaf6e14a6b0606fd4a553060712a737cc66c626b8b1f9cc60fdd4bd473"
   "packages/shared/campaign-exploration-contract.ts": "sha256:ea1a10da8f88cab6044887dfa32c091bfe1b307970d59b0a55dd06708ce8f451"
   "scripts/campaign/refresh_web3.py": "sha256:e11369d0e96d11970403eb78e6100ef9db7050ca4e9a35d2d0178d2d37d27efc"
