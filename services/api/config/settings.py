@@ -2258,6 +2258,9 @@ class MeasurementAttributionConfig:
     # conversion is written (journeys.measurement.attribution_jobs). On by
     # default; the kill switch stops new automatic runs only.
     auto_on_conversion_enabled: bool = _env_bool("ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED", True)
+    # Recheck the chain for the campaign actions each tenant approved
+    # (journeys.measurement.web3_policy). Read-only RPC calls; default OFF.
+    web3_refresh_enabled: bool = _env_bool("AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED", False)
 
 
 @dataclass(frozen=True)

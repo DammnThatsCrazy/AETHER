@@ -191,6 +191,8 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             "journey_handoff_sweep",
             # Second looks at x402 payments that were not final when reported.
             "x402_recheck",
+            # Rechecks tenants' approved campaign actions against the chain.
+            "web3_campaign_refresh",
             # Agent behavior snapshots + Risk360 evidence: one periodic loop.
             "agent_behavior_jobs",
             # Finishes cross-source links that an outage left half written.

@@ -8,7 +8,7 @@ disappears. No client amount, destination, fee or confirmation is trusted.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from uuid import NAMESPACE_URL, uuid5
 
@@ -186,6 +186,9 @@ def bridge_id(leg: dict, network: Network, topic: str, peer: int, units: int) ->
 _NEXT = frozenset({"unsupported", "ambiguous_transfer"})
 
 
+_SETTLED = timedelta(hours=1)
+
+
 def _amount(units: int, decimals: int) -> str:
     return str(Decimal(f"{units}e-{decimals}")) if units else "0"
 
@@ -200,8 +203,10 @@ class ReceiptWorker:
         messages=None,
         valuations=None,
         observations=None,
+        revision: int | None = None,
     ):
         self.tenant = tenant
+        self.revision = revision
         self.policy = Policy(routes=[policy]) if isinstance(policy, Route) else policy
         self.gateway = gateway
         self.messages = messages or InteropMessageRepo()
@@ -288,11 +293,26 @@ class ReceiptWorker:
             goal=route.bridge_goal,
         )
 
+    async def settled(self, found: dict[tuple[str, str], datetime]) -> set[tuple[str, str]]:
+        """Transactions this policy already decided at least an hour after they were reported.
+
+        A fork that late is not expected. One without a price is read again in case a quote arrives.
+        """
+        ids = {evidence_id(self.tenant, chain, tx): (chain, tx) for chain, tx in found}
+        done = set()
+        for row in await self.observations.for_tenant(self.tenant).find_by_ids(ids):
+            proof, chain_tx = row.get("observation") or {}, ids.get(row.get("observation_id"))
+            if (chain_tx and proof.get("policy") == self.revision
+                    and (proof["status"] in {"failed", "unsupported"} or "usd" in proof)
+                    and datetime.fromisoformat(row["observed_at"]) - found[chain_tx] >= _SETTLED):
+                done.add(chain_tx)
+        return done
+
     async def refresh(self, tx: str, chain: str | None = None) -> dict:
         chain = chain or self.policy.chains[0]
         tx = tx_key(tx, chain) or tx
         key = evidence_id(self.tenant, chain, tx)
-        proof = {"tx": tx, "chain": chain}
+        proof = {"tx": tx, "chain": chain, "policy": self.revision}
         try:
             native = any(rule.chain == chain and rule.asset.token is None for rule in self.policy.actions)
             leg = await self._leg(chain, self.policy.confirmations(chain), tx, native)

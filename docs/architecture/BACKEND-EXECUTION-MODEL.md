@@ -301,6 +301,11 @@ depending on an operator manually draining a queue:
   reported. The wait doubles from one minute and the checks stop after three
   days. Read-only RPC calls with the tenant's own credential; the observation id
   makes a repeat harmless.
+- **`web3_campaign_refresh`** (`maintenance`, `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED`,
+  default off) — for each tenant with an enabled campaign policy, rereads the
+  chain for the transactions its SDK reported in the rolling window. Read-only
+  RPC calls with the tenant's own credential. One process claims a tenant's pass,
+  and results that were decided an hour after the report are not read again.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
   as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks

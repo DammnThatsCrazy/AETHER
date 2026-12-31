@@ -277,3 +277,114 @@ async def test_solana_method_names_reach_the_node_without_the_internal_prefix(mo
     await gateway.execute(SOLANA, "sol_getTransaction", [SIGNATURE], vm_type="solana")
     await gateway.execute("1", "eth_chainId", [])
     assert sent == ["getTransaction", "eth_chainId"]
+
+
+async def prepared(monkeypatch, **given):
+    from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository
+
+    await activity_repo.ActivityRepository().upsert(event("wallet"))
+    await activity_repo.ActivityRepository().upsert(event())
+    client = EVM([SOLD, BOUGHT])
+
+    async def gateway(tenant, chain):
+        assert (tenant, chain) == ("tenant", "1")
+        return client
+
+    def build(tenant, policy, revision):
+        return ReceiptWorker(tenant, policy, gateway=gateway, valuations=Unpriced(), revision=revision)
+
+    repository = Web3PolicyRepository()
+    saved = await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule()]), **given), "admin")
+    assert saved["revision"] == 1
+    return client, repository, build
+
+
+@pytest.mark.asyncio
+async def test_schedule_checks_a_due_tenant_once_and_keeps_what_it_found(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import PolicyInput, check_once
+
+    client, repository, build = await prepared(monkeypatch)
+    now = NOW + timedelta(hours=2)
+    assert await check_once(now, worker=build) == 1
+    row = await repository.read("tenant")
+    assert row["last_check"]["state"] == "complete" and row["last_check"]["counts"] == {"finalized": 1, "unpriced": 1}
+    assert await check_once(now + timedelta(minutes=59), worker=build) == 0
+    assert await check_once(now + timedelta(minutes=60), worker=build) == 1
+    # Saving a policy makes it due at once.
+    await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule("stake")])), "admin")
+    assert await check_once(now + timedelta(minutes=61), worker=build) == 1
+    assert (await repository.read("tenant"))["revision"] == 2
+    await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule()]), enabled=False), "admin")
+    assert await check_once(now + timedelta(days=1), worker=build) == 0
+    assert await repository.read("another") is None
+    assert await repository.forget("tenant") and not await repository.forget("tenant")
+
+
+@pytest.mark.asyncio
+async def test_schedule_stops_rereading_decided_transactions_until_the_policy_changes(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import PolicyInput, check_tenant
+
+    client, repository, build = await prepared(monkeypatch)
+    client.to = GATEWAY  # not the approved router
+    now = NOW + timedelta(hours=2)
+    assert (await check_tenant("tenant", now, worker=build))["counts"] == {"unsupported": 1}
+    client.calls.clear()
+    assert (await check_tenant("tenant", now + timedelta(hours=1), worker=build))["counts"] == {"settled": 1}
+    assert not client.calls
+    await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule(contract=GATEWAY)])), "admin")
+    assert (await check_tenant("tenant", now + timedelta(hours=2), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_save_during_a_pass_is_not_overwritten(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import PolicyInput, check_tenant
+
+    client, repository, build = await prepared(monkeypatch)
+    answer = client.execute
+
+    async def meanwhile(*args, **kwargs):
+        client.execute = answer
+        await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule("stake")])), "other")
+        return await answer(*args, **kwargs)
+
+    client.execute = meanwhile
+    await check_tenant("tenant", NOW + timedelta(hours=2), worker=build)
+    row = await repository.read("tenant")
+    assert row["revision"] == 2 and row["checked_at"] is None and "last_check" not in row
+
+
+@pytest.mark.asyncio
+async def test_policy_routes_need_the_right_permission(monkeypatch):
+    from types import SimpleNamespace
+
+    from journeys.campaign import routes
+    from journeys.measurement.web3_policy import PolicyInput
+    from shared.common.common import ForbiddenError, NotFoundError
+
+    def request(*granted):
+        def require(permission):
+            if permission not in granted:
+                raise ForbiddenError(permission)
+        return SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(
+            tenant_id="tenant", user_id="admin", require_permission=require, permissions=list(granted), role="admin")),
+            client=None, headers={})
+
+    monkeypatch.setattr(routes, "tenant_actor", lambda _: SimpleNamespace(actor_id="admin"))
+    body = PolicyInput(policy=Policy(actions=[rule()]))
+    for call in (routes.get_web3_policy(request()), routes.put_web3_policy(body, request("campaign:read")),
+                 routes.delete_web3_policy(request("campaign:read"))):
+        with pytest.raises(ForbiddenError):
+            await call
+    assert (await routes.get_web3_policy(request("campaign:read")))["data"]["stored"] is None
+    await routes.put_web3_policy(body, request("admin"))
+    stored = (await routes.get_web3_policy(request("campaign:read")))["data"]["stored"]
+    assert stored["policy"]["actions"][0]["kind"] == "swap" and "tenant_id" not in stored
+    await routes.delete_web3_policy(request("admin"))
+    with pytest.raises(NotFoundError):
+        await routes.delete_web3_policy(request("admin"))

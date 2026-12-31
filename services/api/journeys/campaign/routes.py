@@ -56,6 +56,7 @@ from journeys.measurement.repositories.measurement_connector_repo import (
 )
 from journeys.measurement.repositories.spend_repo import SpendRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository, shown as shown_web3_policy
 
 logger = get_logger("aether.service.campaign")
 router = APIRouter(prefix="/v1/campaigns", tags=["Campaigns"])
@@ -306,6 +307,40 @@ async def create_campaign(
     ))
     metrics.increment("campaigns_created")
     return APIResponse(data=campaign).to_dict()
+
+
+@router.get("/web3-policy")
+async def get_web3_policy(request: Request):
+    """The on-chain actions this workspace counts, and what the last check found."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    from config.settings import settings
+    row = await Web3PolicyRepository().read(tenant.tenant_id)
+    return APIResponse(data={
+        "stored": shown_web3_policy(row) if row else None,
+        "schedule_enabled": settings.measurement_attribution.web3_refresh_enabled,
+    }).to_dict()
+
+
+@router.put("/web3-policy")
+async def put_web3_policy(body: PolicyInput, request: Request):
+    """Approve the contracts and networks whose activity counts for campaigns."""
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    row = await Web3PolicyRepository().save(tenant.tenant_id, body, tenant_actor(request).actor_id)
+    if row is None:
+        raise ConflictError("The policy changed while you were saving. Read it again.")
+    return APIResponse(data={"stored": shown_web3_policy(row)}).to_dict()
+
+
+@router.delete("/web3-policy")
+async def delete_web3_policy(request: Request):
+    """Stop the scheduled checks. Results already stored stay as of their last check."""
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    if not await Web3PolicyRepository().forget(tenant.tenant_id):
+        raise NotFoundError("Web3 policy")
+    return APIResponse(data={"deleted": True}).to_dict()
 
 
 @router.get("/{campaign_id}")
