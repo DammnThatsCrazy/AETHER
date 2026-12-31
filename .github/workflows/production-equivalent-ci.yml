@@ -42,8 +42,11 @@ env:
   REDIS_URL: redis://localhost:6379/0
 
 jobs:
+  # Pull requests only. Pushes, nightly and dispatched runs always take the full
+  # lane, so they start it at once instead of waiting for a foregone answer.
   classify-impact:
     name: Select real-stack scope (impact authority)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -58,7 +61,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Bootstrap impact-graph dependencies
-        run: make bootstrap
+        run: make bootstrap-ci-control
       - name: Classify persistence impact
         id: selection
         env:
@@ -138,7 +141,12 @@ jobs:
   real-stack-ingestion-smoke:
     name: Ingestion smoke test against real postgres + redis
     needs: classify-impact
-    if: needs.classify-impact.outputs.run_real_stack == 'true'
+    # `!cancelled()` lets this run when classify-impact was skipped. On a pull
+    # request a failed classification leaves the output empty, and the failed job
+    # already turns the workflow red.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.classify-impact.outputs.run_real_stack == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
