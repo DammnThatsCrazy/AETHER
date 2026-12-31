@@ -1,3 +1,4 @@
+import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
@@ -173,7 +174,7 @@ export function McpPull({ tenantId, nodes, initialSubject, onImported, onClose }
       {rows.length > 0 && <>
         <p>{rows.length} records · {privateRead ? 'Confirm the same subject for every row. Humans require financial activity consent.' : 'Public context only. No people or agents will be linked.'}</p>
         <div className="max-h-36 overflow-auto text-xs space-y-1">
-          {rows.map((r, i) => <p key={i} className="break-words">{r.provider} · {r.activity} {r.stage} · {r.basis || 'source_reported'} · {Object.values(r.dimensions).join(' · ')} · {r.observed_at} · {r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v]) => k + ' ' + v + ' ' + (r.metric_units?.[k] || '')).join(' · ')}</p>)}
+          {rows.map((r, i) => <p key={i} className="break-words">{r.provider} · {r.activity} {r.stage} · {r.basis || 'source_reported'} · {Object.values(r.dimensions).join(' · ')} · {r.observed_at} · {r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v]) => k + ' ' + v + ' ' + measurementUnit(r,k)).join(' · ')}</p>)}
         </div>
         {privateRead && <fieldset className="flex flex-wrap gap-2 items-center min-w-0" disabled={busy}>
           <select className={input} aria-label="Subject" value={subject} onChange={e => { setSubject(e.target.value); resetLinks(); }}>

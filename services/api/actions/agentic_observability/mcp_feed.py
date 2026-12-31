@@ -143,6 +143,8 @@ def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
     """Only expose the mapped attributes of this one source report."""
     return {
         "receipt_integrity": "verified", "basis": report.basis, "metric_units": report.metric_units,
+        **({"public_sample": True, "source": {"server": report.server_name, "tool": report.tool_name,
+                                              "integration": report.integration_id}} if report.public_sample else {}),
         "provider": report.provider, "activity": report.activity, "channel": report.channel,
         "stage": report.stage, "observed_at": report.observed_at.isoformat(), "received_at": received_at,
         "freshness": report.freshness(datetime.now(timezone.utc)), "max_age_seconds": report.max_age_seconds,

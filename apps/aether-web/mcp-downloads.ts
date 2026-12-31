@@ -27,7 +27,7 @@ table{display:block;overflow:auto;border-collapse:collapse;font-size:14px}td,th{
     'pyproject.toml',
     ...['__init__','agentic','client','crypto','generated_purposes','ingestion','mcp_feed',
       'account_reads','origin','protocol_identity','public_feeds','feed_workflows','feed_sync','request_evidence'].map(n => 'aether_agentic/' + n + '.py'),
-    ...['run.py','workflow.py','check_bridge.py','check_sync.py','library.json','subscription.plan.json','fixture.plan.json','markets.plan.json','research.plan.json','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
+    ...['run.py','workflow.py','check_bridge.py','check_sync.py','library.json','measurements.json','subscription.plan.json','fixture.plan.json','markets.plan.json','research.plan.json','local_server.py','graph_server.py','feeds.json','accounts.json','relationship.json',
       'REPORT.md'].map(n => 'examples/mcp/' + n),
   ]) files[name] = readFileSync(resolve(sdk, name));
   files['sample-fills.json'] = readFileSync(resolve(sdk, 'examples/mcp/sample-fills.json'));

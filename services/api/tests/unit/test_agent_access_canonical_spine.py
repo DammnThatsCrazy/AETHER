@@ -1142,7 +1142,10 @@ def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
     public = _feed_item(record_id="a" * 64, public_sample=True, observed_at=observed.isoformat(),
                         dimensions={"instrument": "ETH"})
     assert client.post(_FEED_PATH, json=public).status_code == 201
-    assert len(read("market")["reports"]) == 1
+    market, = read("market")["reports"]
+    receipt = client.get(f"{_FEED_PATH}/{market['id']}").json()
+    assert receipt["public_sample"] and receipt["source"] == market["source"]
+    assert "source" not in client.get(f"{_FEED_PATH}/{c}").json()
     assert read("market", receipt=c)["reports"] == []
     assert read("market", as_of=observed.isoformat())["reports"] == []
     assert [row["id"] for row in read("trace", receipt=c)["reports"]] == [c, a]

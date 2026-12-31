@@ -48,7 +48,8 @@ async def run(args):
         return 0
     library = json.loads(Path(__file__).with_name("library.json").read_text())
     if args.catalog:
-        print(json.dumps({**library, "live_public": list(PUBLIC_SOURCES)}, indent=2))
+        guide = json.loads(Path(__file__).with_name("measurements.json").read_text())
+        print(json.dumps({**library, "live_public": list(PUBLIC_SOURCES), "measurement_guide": guide}, indent=2))
         return 0
     if args.template:
         profile, provider = args.template

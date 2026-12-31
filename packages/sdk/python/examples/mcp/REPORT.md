@@ -22,6 +22,14 @@ These counts overlap. A name can occur in several profiles. Only the
 live public row measures successful calls to external providers.
 The verification run used local Aether services throughout.
 
+## Public measurement coverage
+
+All 28 fixed public readers have profiles in `measurements.json`, also
+included in the SDK catalog. The graph shows matching display hints as
+**(reader guide)**. It marks Polymarket volume and liquidity units as
+unconfirmed. These hints describe the mapping, separate from the units
+explicitly present on each receipt. Provider aliases do not prove origin.
+
 ## Custom source coverage
 
 **Map another MCP tool or JSON export** in Explore builds a local plan

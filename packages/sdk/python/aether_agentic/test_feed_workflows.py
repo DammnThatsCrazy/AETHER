@@ -510,3 +510,30 @@ def test_discovery_resolves_local_typed_rows_without_following_remote_or_recursi
     assert feed_workflows._output_pointers(schema) == [
         "/rows/0/price", "/rows/0/fee/amount", "/more/price", "/more/fee/amount",
     ]
+
+
+def test_measurement_guide_tracks_every_public_reader_and_only_known_metrics():
+    guide = json.loads((ROOT / "measurements.json").read_text())
+    assert guide["readers"].keys() == PUBLIC_SOURCES.keys()
+    known = {}
+    for name, (provider, activity, profile, dims) in guide["readers"].items():
+        feed = PUBLIC_SOURCES[name].feed
+        assert (provider, activity) == (feed.provider, feed.activity)
+        assert feed.integration_id == f"{provider}-{activity}-v1"
+        assert (feed.server_name, feed.tool_name) == (provider, activity)
+        expected = dict(feed.dimensions)
+        if feed.instrument_path:
+            expected["instrument"] = list(feed.instruments.values())
+            if len(expected["instrument"]) == 1:
+                expected["instrument"] = expected["instrument"][0]
+        if name in {"polymarket", "kalshi", "advisories"}:
+            expected["instrument"] = "*"
+        assert dims == expected
+        known.setdefault(profile, set()).update(feed.metrics)
+        for key in feed.metrics:
+            unit = guide["profiles"][profile][key]
+            if unit is None:
+                assert name == "polymarket"
+            elif unit.startswith("@"):
+                assert dims[unit[1:]] != "*"
+    assert known == {k: set(v) for k, v in guide["profiles"].items()}
