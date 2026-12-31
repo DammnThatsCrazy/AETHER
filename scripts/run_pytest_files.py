@@ -142,6 +142,8 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 1))
     parser.add_argument("--spawn", action="store_true", help="fresh interpreter per file, no preloading")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
     files = select_shard(discover_test_files(args.paths), args.shard)
     if not files:
         print(f"no test files found below {', '.join(map(str, args.paths))}", file=sys.stderr)
