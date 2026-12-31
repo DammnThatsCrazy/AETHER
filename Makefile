@@ -67,7 +67,18 @@ COMPOSE     := docker compose -f infra/local/docker-compose.yml $(if $(wildcard 
 # by pip. Gates must run against this isolated interpreter, not the system one.
 VENV        := .venv
 VENV_PY     := $(VENV)/bin/python
-CI_CONTROL_DEPS := PyYAML>=6.0 jsonschema>=4.0
+CI_CONTROL_DEPS := 'PyYAML>=6.0' 'jsonschema>=4.0'
+
+# The CI-only target below installs with uv when it is on PATH (CI pins it) and
+# with pip otherwise. Both resolve the same pyproject.toml; uv is only faster.
+UV := $(shell command -v uv 2>/dev/null)
+ifneq ($(UV),)
+CI_VENV := $(UV) venv --quiet --allow-existing --seed --python python3 $(VENV)
+CI_PIP_INSTALL := $(UV) pip install --quiet --python $(VENV_PY)
+else
+CI_VENV := python3 -m venv $(VENV)
+CI_PIP_INSTALL := $(VENV_PY) -m pip install
+endif
 
 # ---------------------------------------------------------------------------
 # Setup
@@ -80,10 +91,10 @@ bootstrap: ## Create an isolated .venv and install all extras (reproducible tool
 	$(VENV_PY) scripts/validate_toolchain.py
 
 bootstrap-ci-control: ## Create the minimal dependency environment for CI planning and routing
-	python3 -m venv $(VENV)
-	$(VENV_PY) -m pip install --upgrade pip setuptools wheel
-	$(VENV_PY) -m pip install --no-deps -e .
-	$(VENV_PY) -m pip install $(CI_CONTROL_DEPS)
+	$(CI_VENV)
+	$(CI_PIP_INSTALL) --upgrade pip setuptools wheel
+	$(CI_PIP_INSTALL) --no-deps -e .
+	$(CI_PIP_INSTALL) $(CI_CONTROL_DEPS)
 	$(VENV_PY) scripts/validate_ci_control_toolchain.py
 
 toolchain-check: ## Assert every release-critical dependency imports (fails, never skips)
