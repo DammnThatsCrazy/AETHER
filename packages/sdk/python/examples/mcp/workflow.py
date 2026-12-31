@@ -12,6 +12,7 @@ from pathlib import Path
 from aether_agentic.feed_workflows import (
     discover, instant, intervals, read_source, require_submission_identity, resource_pages, session_for, template,
 )
+from aether_agentic.feed_sync import sync_windows, validate_receipt
 from aether_agentic.mcp_feed import MCP_OBSERVATIONS_PATH
 from aether_agentic.public_feeds import PUBLIC_SOURCES
 
@@ -56,7 +57,7 @@ async def run(args):
         raise ValueError("fixture submission disabled")
     if args.subscribe and (len(cases) != 1 or next(iter(cases.values()))["reader"] not in ("subscription", "resource")):
         raise ValueError("use a single subscription mapping")
-    windows = list(intervals(*args.backfill, args.hours)) if args.backfill else [None]
+    windows = list(intervals(*args.backfill, args.hours)) if args.backfill and not args.checkpoint else [None]
     tenant = os.environ["AETHER_TENANT"] if args.send else "preview"
     failed = False
     async with AsyncExitStack() as stack:
@@ -88,7 +89,7 @@ async def run(args):
                         response = await api.post(MCP_OBSERVATIONS_PATH, json=row)
                         response.raise_for_status()
                         receipt = response.json()
-                        counts["queued" if receipt["graph_mutations_queued"] else "duplicates"] += 1
+                        counts[validate_receipt(receipt, tenant)] += 1
                         item["receipt"] = receipt["observation_id"]
                     if saved:
                         print(json.dumps(item), file=saved, flush=True)
@@ -101,6 +102,7 @@ async def run(args):
                 if hasattr(exc, "response"):
                     counts["http_status"] = exc.response.status_code
             print(json.dumps(counts), file=sys.stderr, flush=True)
+            return counts["state"] in ("ok", "empty")
 
         if args.subscribe and next(iter(cases.values()))["reader"] == "resource":
             name, case = next(iter(cases.items()))
@@ -116,9 +118,21 @@ async def run(args):
         else:
             cycle = 0
             while True:
-                for window in windows:
-                    for name, case in cases.items():
-                        await collect(name, case, window)
+                if args.checkpoint:
+                    left, right = args.backfill
+                    statuses = await sync_windows(
+                        args.checkpoint, cases, collect, tenant=tenant, destination=url if api else None,
+                        base=args.plan.parent, start=instant(left),
+                        stop=datetime.now(timezone.utc) if right == "now" else instant(right),
+                        hours=args.hours, overlap_seconds=args.overlap_seconds,
+                    )
+                    for status in statuses:
+                        print(json.dumps(status), file=sys.stderr, flush=True)
+                    failed = any(s["state"] != "current" for s in statuses)
+                else:
+                    for window in windows:
+                        for name, case in cases.items():
+                            await collect(name, case, window)
                 cycle += 1
                 if not args.watch or (args.cycles and cycle >= args.cycles):
                     break
@@ -138,7 +152,9 @@ def main():
     parser.add_argument("--as-of")
     parser.add_argument("--network")
     schedule = parser.add_mutually_exclusive_group()
-    schedule.add_argument("--watch", type=int, metavar="SECONDS")
+    parser.add_argument("--checkpoint", type=Path, help="private local sync state for --backfill")
+    parser.add_argument("--overlap-seconds", type=int, default=0, help="recheck late records on resume")
+    parser.add_argument("--watch", type=int, metavar="SECONDS")
     schedule.add_argument("--backfill", nargs=2, metavar=("SINCE", "UNTIL"))
     schedule.add_argument("--subscribe", action="store_true")
     parser.add_argument("--hours", type=int, default=24)
@@ -148,6 +164,12 @@ def main():
     args = parser.parse_args()
     if not args.plan and (args.send or args.watch or args.subscribe or args.backfill or args.snapshot):
         parser.error("collection options require --plan")
+    if args.checkpoint and not args.backfill:
+        parser.error("use --checkpoint with --backfill START END or START now")
+    if args.overlap_seconds and not args.checkpoint:
+        parser.error("use --overlap-seconds with --checkpoint")
+    if args.watch and (args.subscribe or (args.backfill and (not args.checkpoint or args.backfill[1] != "now"))):
+        parser.error("combine --watch only with a checkpointed backfill ending now or a regular plan")
     if args.as_of and not args.replay:
         parser.error("--as-of requires --replay")
     if (args.watch is not None and args.watch < 30) or (args.cycles is not None and (not args.watch or args.cycles < 1)):

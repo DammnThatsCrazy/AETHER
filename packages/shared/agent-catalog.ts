@@ -1262,6 +1262,12 @@ export const AGENT_CATALOG = {
             "type": "string",
             "maxLength": 96
           },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -1624,6 +1630,12 @@ export const AGENT_CATALOG = {
             "type": "string",
             "maxLength": 96
           },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -1693,6 +1705,12 @@ export const AGENT_CATALOG = {
           "provider": {
             "type": "string",
             "maxLength": 96
+          },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           },
           "subject": {
             "type": "object",
@@ -1764,6 +1782,12 @@ export const AGENT_CATALOG = {
             "type": "string",
             "maxLength": 96
           },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -1833,6 +1857,12 @@ export const AGENT_CATALOG = {
           "provider": {
             "type": "string",
             "maxLength": 96
+          },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           },
           "subject": {
             "type": "object",
@@ -1904,6 +1934,12 @@ export const AGENT_CATALOG = {
             "type": "string",
             "maxLength": 96
           },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -1973,6 +2009,12 @@ export const AGENT_CATALOG = {
           "provider": {
             "type": "string",
             "maxLength": 96
+          },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           },
           "subject": {
             "type": "object",
@@ -2045,6 +2087,12 @@ export const AGENT_CATALOG = {
             "type": "string",
             "maxLength": 96
           },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -2114,6 +2162,12 @@ export const AGENT_CATALOG = {
           "provider": {
             "type": "string",
             "maxLength": 96
+          },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           },
           "subject": {
             "type": "object",
@@ -2584,6 +2638,12 @@ export const AGENT_CATALOG = {
           "provider": {
             "type": "string",
             "maxLength": 96
+          },
+          "cursor": {
+            "description": "Pass next_cursor with the unchanged query to continue. Results and totals cover this page only.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           },
           "subject": {
             "type": "object",

@@ -30,6 +30,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
   const [until, setUntil] = useState('');
   const [asOf, setAsOf] = useState('');
   const [result, setResult] = useState<Investigation>();
+  const [previous, setPrevious] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [frame, setFrame] = useState(0);
@@ -51,10 +52,11 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
     && (recipe !== 'wallet' || actor(subject)?.kind === 'wallet');
   function reset() {
     setResult(undefined);
+    setPrevious([]);
     setError('');
     setFocus('');
   }
-  async function query() {
+  async function query(cursor?: string, trail: string[] = []) {
     reset();
     setBusy(true);
     try {
@@ -62,12 +64,16 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         recipe, subject: needsSubject ? actor(subject) : undefined, compare_to: recipe === 'compare' ? actor(compare) : undefined,
         receipt: needsReceipt && receipt ? receipt : undefined, instrument: instrument || undefined,
         provider: provider || undefined, since: asInstant(since), until: asInstant(until), as_of: asInstant(asOf),
-        limit: 100,
+        limit: 100, ...(cursor && { cursor }),
       });
       setResult(data);
+      setPrevious(data.state === 'withheld' ? [] : trail);
       setFrame(data.reports.length);
-      setView(initial[recipe] || 'quality');
-    } catch { setError('Evidence unavailable. Check the window, permissions and API availability.'); }
+      if (!cursor) setView(initial[recipe] || 'quality');
+    } catch {
+      setError(cursor ? 'Page unavailable. Run the investigation again to refresh access and history.'
+        : 'Evidence unavailable. Check the window, permissions and API availability.');
+    }
     finally { setBusy(false); }
   }
   const options = actors.map(a => <option key={a.id} value={a.id}>{a.label} · {a.kind} · {a.id}</option>);
@@ -97,9 +103,9 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
       <label>From <input className={input} type="datetime-local" value={since} onChange={e=>setSince(e.target.value)} /></label>
       <label>Through <input className={input} type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)} /></label>
       <label>Known by <input className={input} type="datetime-local" value={asOf} onChange={e=>setAsOf(e.target.value)} /></label>
-      <Button size="sm" disabled={!ready || busy} onClick={query}>{busy ? 'Reading…' : 'Run investigation'}</Button>
+      <Button size="sm" disabled={!ready || busy} onClick={() => query()}>{busy ? 'Reading…' : 'Run investigation'}</Button>
     </fieldset>
-    <p className="text-xs text-text-secondary">Dates use your local time. Up to 100 results from 500 recent source records. Receipt history follows up to 12 explicit links. Current consent applies.</p>
+    <p className="text-xs text-text-secondary">Dates use your local time. Up to 100 results per page. Each scan checks 500 source records, newest imports first. Receipt history follows up to 12 explicit links. Current consent applies.</p>
     {error && <p role="alert">{error}</p>}
     {result && <>
       <div role="status" className="flex items-center gap-3 flex-wrap">
@@ -110,6 +116,15 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
           {Object.entries(perspectives).map(([k,v])=><option key={k} value={k}>{v}</option>)}
         </select>}
       </div>
+      {(result.next_cursor || previous.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs">
+        <strong>Page {previous.length + 1}</strong>
+        {previous.length > 0 && <Button size="sm" variant="secondary" disabled={busy}
+          onClick={() => query(previous[previous.length - 1], previous.slice(0, -1))}>Previous page</Button>}
+        {result.next_cursor && result.page_cursor && <Button size="sm" disabled={busy}
+          onClick={() => query(result.next_cursor, [...previous, result.page_cursor!])}>Next page</Button>}
+        <p className="w-full">Totals and comparisons cover this page. Other scans may contain duplicates or reversals. Do not sum pages.</p>
+        {!history.length && result.next_cursor && <p>No matches here. Continue to older imports.</p>}
+      </div>}
       {result.groups?.some(g => g.costs.omitted.length) && <p className="text-xs">
         Excluded amounts are unknown for this actor. An empty total does not mean zero cost.
       </p>}
@@ -117,12 +132,12 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         <input type="range" min={1} max={history.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
         {frame} / {history.length} · {history[frame-1]?.observed_at}
       </label>}
-      {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full query.</p>}
+      {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full page.</p>}
       <div className="max-h-56 overflow-auto space-y-2 text-xs break-words">
         {result.outcome && <p>Reported outcome · {result.outcome.reported_stage || 'unknown'} · cause unknown · settlement unverified</p>}
         {result.shared && <p>Shared providers and instruments · {[...result.shared.providers,...result.shared.instruments].join(', ') || 'none observed'}</p>}
         {result.groups?.map(g => <div className="rounded border border-border-default p-2" key={g.subject.id}>
-          <strong>{g.subject.id} · {g.count} reports across the query</strong> · {[...g.providers, ...g.instruments].join(', ')}
+          <strong>{g.subject.id} · {g.count} reports on this page</strong> · {[...g.providers, ...g.instruments].join(', ')}
           <p>{g.dependencies.map(pair=>pair.join(' / ')).join(' · ')}</p>
           <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
           {!!g.costs.exclusions?.length && <details>

@@ -30,6 +30,7 @@ const evidence = z.object({
 });
 export const intelligence = z.object({
   reports: z.array(evidence), gaps: strings.optional(), state: z.string(), truncated: z.boolean(),
+  page_cursor: z.string().optional(), next_cursor: z.string().optional(),
   as_of: z.string().optional(), execution_by_aether: z.literal(false),
   groups: z.array(z.object({
     subject: actor, providers: strings, instruments: strings, count: z.number(),

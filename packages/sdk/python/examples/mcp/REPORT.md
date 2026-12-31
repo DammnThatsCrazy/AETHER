@@ -149,11 +149,28 @@ Custom network dimensions in a feed require no registry change.
   establish truth. Receipt integrity checks storage consistency. Review
   coverage, freshness, consent and unverified relationships separately.
 
-The recent scan covers up to 500 tenant feed receipts. Each query returns
+Each scan covers up to 500 tenant feed receipts. Continue through older
+imports with `next_cursor` or the graph page controls. A page can be empty
+and still have a continuation. Totals and matches apply to the page.
+Duplicate and reversal detection does not span scans. Never sum pages.
+Each query returns
 up to 100 reports and up to 100 pair comparisons. A historical cutoff
 checks event and receipt times with present-day access. Reported amounts
 may be approximate. No automatic currency conversion, portfolio valuation,
 profit attribution, causal inference or authorization decision is made.
+
+## Continuation and recovery
+
+- The PostgreSQL history check returns 505 same-time reports across six
+  result pages. The API tests include empty scans, scope changes, new imports
+  after the first page and revoked consent. Ten financial tools can continue
+  a search. Trace and outcome keep their 12-receipt limit.
+- Run `python examples/mcp/check_sync.py` for the offline recovery exercise.
+  Use `--checkpoint` with `--backfill` for a durable per-source position.
+  Send and preview use separate files. Accepted rows may replay after an
+  interruption. Scheduled collection requires a local process or scheduler.
+- Checkpoints do not supply missing provider history or renew credentials.
+  Reads still require the source to support the requested interval.
 
 ## Verification run
 

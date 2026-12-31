@@ -1154,7 +1154,8 @@ def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
     assert read("wallet", subject=wallet)["groups"][0]["instruments"] == ["ETH"]
     assert read("compare", subject=agent, compare_to=user)["shared"]["instruments"] == ["ETH"]
     assert "delegation_unconfirmed" in read("delegation", subject=user)["gaps"]
-    assert read("footprint", subject=agent, limit=1)["truncated"]
+    first = read("footprint", subject=agent, limit=1)
+    assert first["truncated"] and first["next_cursor"]
     costs = read("cost", subject=agent)["groups"][0]["costs"]
     assert costs["components"] == [{"unit": "USD", "metric": "gas_cost", "amount": "1.000000000000000001"}]
     assert {a, b} <= set(costs["omitted"])
@@ -1165,6 +1166,7 @@ def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
         "no", "tenant-a", "financial_activity", "denied", subject_id="owner", mode="opt_in",
     ))
     assert read("footprint", subject=user)["state"] == "withheld"
+    assert read("footprint", subject=agent, limit=1, cursor=first["next_cursor"])["reports"] == []
     assert read("footprint", subject=agent)["reports"] == []
     assert read("trace", receipt=c)["reports"] == []
     assert len(_outbox()) == 7
@@ -1290,3 +1292,96 @@ def test_costs_surface_unpriced_legacy_fees_and_reconcile_aliases(spine_off):
     assert {a, b, multi} <= set(costs["omitted"])
     assert costs["components"] == [{"metric": "trading_commission", "amount": "0.001", "unit": "ETH"}]
     assert "missing_event_reference" in result["gaps"]
+
+
+def test_financial_history_continues_across_empty_scans_ties_and_late_imports(spine_off, monkeypatch):
+    from actions.agentic_observability import intelligence
+    from shared.graph.graph import Vertex, VertexType
+
+    monkeypatch.setattr(intelligence, "RECENT_LIMIT", 3)
+    client = _client()
+    graph = get_graph_client()
+    _run(graph.connect())
+    _run(graph.add_vertex(Vertex(VertexType.AGENT, "a", {"tenantId": "tenant-a"})))
+    actor = {"kind": "agent", "id": "a"}
+    path = "/v1/observability/mcp/intelligence"
+
+    def post(i, **kwargs):
+        record = _feed_item(record_id=f"{i:064x}", subject=actor, **kwargs)
+        response = client.post(_FEED_PATH, json=record)
+        assert response.status_code == 201, response.text
+        return response.json()["observation_id"]
+
+    expected = {post(i) for i in range(1, 5)}
+    for row in _bronze().values():
+        row["created_at"] = "2026-05-02T00:00:00+00:00"
+    for i in range(5, 8):
+        post(i, provider="other")
+    request = {"recipe": "footprint", "subject": actor, "limit": 2, "provider": "unlisted-venue"}
+    first = client.post(path, json=request).json()
+    assert first["reports"] == [] and first["state"] == "partial"
+    cursor = first["next_cursor"]
+    assert "tenant-a" not in cursor
+    for override in ({"cursor": "bad"}, {"provider": "other"}, {"limit": 1},
+                     {"recipe": "compare", "compare_to": {"kind": "agent", "id": "b"}},
+                     {"recipe": "trace", "receipt": "1" * 32}):
+        assert client.post(path, json={**request, "cursor": cursor, **override}).status_code == 422
+    post(8)
+    seen = []
+    while cursor:
+        response = client.post(path, json={**request, "cursor": cursor})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["as_of"] == first["as_of"]
+        assert "continued_history" in data["gaps"]
+        seen.extend(r["id"] for r in data["reports"])
+        cursor = data.get("next_cursor")
+        assert len(seen) <= 4
+    assert len(seen) == 4 and set(seen) == expected
+
+
+@pytest.mark.skipif(not os.getenv("TEST_PG_DSN"), reason="requires a test PostgreSQL")
+def test_financial_history_pages_past_500_on_postgres(monkeypatch):
+    import json
+    import asyncpg
+    from actions.agentic_observability.intelligence import EvidenceQuery, investigate
+    from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash
+    from repositories.lake import BronzeRepository
+
+    async def exercise():
+        conn = await asyncpg.connect(os.environ["TEST_PG_DSN"])
+
+        async def pool(_repo):
+            return conn
+
+        async def ready(_repo):
+            pass
+
+        monkeypatch.setattr(BronzeRepository, "_ensure_pool", pool)
+        monkeypatch.setattr(BronzeRepository, "_ensure_table", ready)
+        try:
+            await conn.execute("CREATE TEMP TABLE bronze_sdk_events(id TEXT PRIMARY KEY, tenant_id TEXT, data JSONB)")
+            feed = _feed_item(public_sample=True)
+            payload = {"properties": {"mcpFeed": feed}}
+            stamp = "2026-05-01T13:00:00+00:00"
+            base = {"created_at": stamp, "received_at": stamp, "source": "agentic_observability",
+                    "source_tag": "mcp", "payload": payload, "payload_hash": _payload_bytes_and_hash(payload)[1]}
+            records = []
+            for i in range(506):
+                key = f"{i:032x}"
+                tenant = "tenant-a" if i < 505 else "other"
+                records.append((key, tenant, json.dumps(dict(base, id=key, tenant_id=tenant, event_id=key))))
+            await conn.executemany("INSERT INTO bronze_sdk_events VALUES ($1,$2,$3::jsonb)", records)
+            cursor, ids = None, []
+            for _ in range(6):
+                result = await investigate("tenant-a", EvidenceQuery(recipe="market", limit=100, cursor=cursor))
+                ids.extend(r["id"] for r in result["reports"])
+                cursor = result.get("next_cursor")
+                if not cursor:
+                    break
+            assert cursor is None
+            assert ids == [f"{i:032x}" for i in reversed(range(505))]
+        finally:
+            await conn.close()
+
+    _run(exercise())
