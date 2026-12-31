@@ -17,6 +17,8 @@ export interface FinancialFeed {
   public_sample?: boolean; approximate?: boolean; next_cursor?: string; cursor_arg?: string;
   correlation_namespace?: string; correlation_paths?: string[]; metric_units?: Fields;
   basis?: string; fills_only?: boolean; metric_unit_paths?: Fields; unit_aliases?: Fields;
+  /** Metrics a source may omit. A missing value stays missing and never becomes zero. */
+  optional_metrics?: string[];
 }
 export interface FinancialReport {
   provider: string; integration_id: string; server_name: string; tool_name: string;
@@ -25,6 +27,8 @@ export interface FinancialReport {
   channel: string; correlation_id?: string; stage?: string; subject?: FinancialActor;
   participants?: Record<string, FinancialActor>; prior_observation_id?: string;
   basis?: string; approximate?: boolean; max_age_seconds?: number;
+  /** The same connector's earlier record that this report corrects. */
+  supersedes_record_id?: string;
 }
 
 function check(condition: unknown, reason = 'Invalid financial mapping'): asserts condition {
@@ -50,6 +54,12 @@ function read(value: unknown, path: string): unknown {
     }
   }
   return value;
+}
+/** An omitted, null or empty source value is absent. */
+function absentAt(row: unknown, path: string) {
+  let value: unknown;
+  try { value = read(row,path); } catch { return true; }
+  return value == null || value === '';
 }
 function key(value: unknown) {
   check((typeof value === 'string' || Number.isSafeInteger(value)) && String(value).trim() && String(value).length <= 512);
@@ -92,7 +102,8 @@ function decimal(value: unknown, approximate: boolean) {
 }
 const roles = ['requester','approver','operator','payer','payee','wallet','principal'];
 const stages = ['requested','quoted','approved','denied','submitted','pending','partially_filled','filled',
-  'confirmed','settled','failed','expired','cancelled','reversed','removed'];
+  'confirmed','settled','failed','expired','cancelled','reversed','removed',
+  'authorized','captured','voided','refunded','disputed','dispute_won','charged_back'];
 const dimension = /^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]{0,63}$/;
 function validate(feed: FinancialFeed, scope: FinancialScope) {
   check(typeof scope.tenantId === 'string' && scope.tenantId.trim());
@@ -121,6 +132,8 @@ function validate(feed: FinancialFeed, scope: FinancialScope) {
   check(names.length <= 24 && (names.length || (feed.stage_path && Object.keys(feed.role_paths ?? {}).length)));
   check(names.every(n => /^[a-z][a-z0-9_]{0,39}$/.test(n) &&
     !/password|secret|private_key|api_key|seed_phrase|card_number|access_token|authorization|credential/.test(n)));
+  check(feed.optional_metrics === undefined || (Array.isArray(feed.optional_metrics) &&
+    new Set(feed.optional_metrics).size === feed.optional_metrics.length && feed.optional_metrics.every(n => names.includes(n))));
   check(Object.keys(feed.metric_units ?? {}).every(n => names.includes(n) && !own(feed.metric_unit_paths ?? {},n)));
   check(Object.keys(feed.metric_unit_paths ?? {}).every(n => names.includes(n)));
   check(!!Object.keys(feed.metric_unit_paths ?? {}).length === !!Object.keys(feed.unit_aliases ?? {}).length);
@@ -143,8 +156,12 @@ export function mapFinancialPage(feed: FinancialFeed, data: unknown, scope: Fina
     };
     const dimensions = {...feed.dimensions};
     if (feed.instrument_path) dimensions.instrument = lookup(feed.instruments,at(feed.instrument_path));
-    const units = {...feed.metric_units};
+    const absent = new Set((feed.optional_metrics ?? []).filter(name => absentAt(row,feed.metrics[name])));
+    const present = Object.entries(feed.metrics).filter(([name]) => !absent.has(name));
+    check(present.length || !Object.keys(feed.metrics).length,'no mapped metric is present');
+    const units = Object.fromEntries(Object.entries(feed.metric_units ?? {}).filter(([name]) => !absent.has(name)));
     for (const [name,path] of Object.entries(feed.metric_unit_paths ?? {})) {
+      if (absent.has(name)) continue;
       units[name] = lookup(feed.unit_aliases,at(path));
     }
     check([...Object.values(dimensions),...Object.values(units)].every(u => typeof u === 'string' && dimension.test(u)));
@@ -153,7 +170,7 @@ export function mapFinancialPage(feed: FinancialFeed, data: unknown, scope: Fina
       server_name: feed.server_name, tool_name: feed.tool_name, category: feed.category, activity: feed.activity,
       public_sample: feed.public_sample ?? false, channel, dimensions,
       record_id: digest(feed.id_paths.map(path => key(at(path)))), observed_at: timestamp(at(feed.timestamp)),
-      metrics: Object.fromEntries(Object.entries(feed.metrics).map(([name,path]) =>
+      metrics: Object.fromEntries(present.map(([name,path]) =>
         [name,decimal(at(path),!!feed.approximate)])),
     };
     if (Object.keys(units).length) report.metric_units = units;
@@ -258,9 +275,11 @@ export async function submitFinancialReports(reports: FinancialReport[], tenantI
 export interface FinancialWorkflow {
   /** Local, trusted SDK installation. No paths or flags come from upstream tools. */
   starterRoot: string; plan: string; python?: string;
-  mode?: 'preview'|'check'|'send'|'health'|'pause'|'resume';
+  mode?: 'preview'|'check'|'send'|'health'|'pause'|'resume'|'accept-schema';
   checkpoint?: string; source?: string;
-  history?: {start:string; stop:string; hours?:number; overlapSeconds?:number; lag?:number; recheck?:boolean};
+  history?: {start:string; stop:string; hours?:number; overlapSeconds?:number; lag?:number; recheck?:boolean;
+    /** Send changed or removed records as linked revisions. */
+    corrections?:boolean};
   signal?: AbortSignal;
 }
 
@@ -270,7 +289,7 @@ export function runFinancialWorkflow(config: FinancialWorkflow): Promise<{
 }> {
   const mode = config.mode ?? 'preview';
   const args = ['-I',resolve(config.starterRoot,'examples/mcp/workflow.py')];
-  const management = ['health','pause','resume'].includes(mode);
+  const management = ['health','pause','resume','accept-schema'].includes(mode);
   check(!(management || mode === 'check') || !config.history);
   check(!config.checkpoint || management || config.history);
   args.push(mode === 'check' ? '--check-plan' : '--plan',resolve(config.plan));
@@ -280,7 +299,7 @@ export function runFinancialWorkflow(config: FinancialWorkflow): Promise<{
     args.push('--health',resolve(config.checkpoint));
     if (mode !== 'health') {
       check(config.source && /^[a-zA-Z0-9_-]{1,48}$/.test(config.source));
-      args.push(mode === 'pause' ? '--pause' : '--resume',config.source);
+      args.push('--'+mode,config.source);
     }
   }
   if (config.history) {
@@ -291,6 +310,10 @@ export function runFinancialWorkflow(config: FinancialWorkflow): Promise<{
     if (config.history.recheck) {
       check(config.checkpoint && stop !== "now");
       args.push("--recheck");
+    }
+    if (config.history.corrections) {
+      check(config.checkpoint);
+      args.push('--corrections');
     }
     if (config.checkpoint) args.push('--checkpoint',resolve(config.checkpoint));
   }

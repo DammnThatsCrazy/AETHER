@@ -493,6 +493,80 @@
         "forta",
         "chainabuse"
       ]
+    },
+    "payment_lifecycle": {
+      "category": "payment",
+      "activity": "card_payment",
+      "metrics": {
+        "amount": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "stripe",
+        "adyen",
+        "braintree",
+        "checkout_com",
+        "square",
+        "paypal",
+        "worldpay",
+        "mollie",
+        "klarna"
+      ]
+    },
+    "margin": {
+      "category": "perpetuals",
+      "activity": "position",
+      "metrics": {
+        "account_value": "USD",
+        "margin_used": "USD",
+        "maintenance_margin": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "hyperliquid",
+        "binance",
+        "bybit",
+        "okx",
+        "deribit",
+        "dydx",
+        "alpaca"
+      ]
+    },
+    "warehouse": {
+      "category": "other",
+      "activity": "ledger_entry",
+      "metrics": {
+        "amount": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "postgresql",
+        "duckdb",
+        "sqlite",
+        "snowflake",
+        "bigquery",
+        "redshift",
+        "databricks",
+        "clickhouse",
+        "trino"
+      ]
+    },
+    "indexer": {
+      "category": "blockchain",
+      "activity": "indexed_transfer",
+      "metrics": {
+        "amount": "USDC"
+      },
+      "public_sample": false,
+      "providers": [
+        "the_graph",
+        "goldsky",
+        "subsquid",
+        "envio",
+        "ponder",
+        "bitquery",
+        "covalent"
+      ]
     }
   },
   "networks": [

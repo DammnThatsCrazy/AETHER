@@ -2,7 +2,7 @@ import { FinancialTimeline } from '@aether-app/features/graph/financial-timeline
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { InvestigationPanel } from '@aether-app/features/graph/investigation-panel';
-import { evidenceMap, intelligence, marker, type Evidence } from '@aether-app/features/graph/financial-evidence';
+import { analysisMap, evidenceMap, intelligence, marker, type Evidence } from '@aether-app/features/graph/financial-evidence';
 import { SourceLibrary } from '@aether-app/features/graph/source-library';
 
 const investigate = vi.hoisted(() => vi.fn());
@@ -167,4 +167,67 @@ it('generates history commands for a chain and an account', () => {
   fireEvent.change(screen.getByLabelText('Account history reader'),{target:{value:'hyperliquid'}});
   expect(screen.getByText(/--chain-plan solana WATCH/)).toBeInTheDocument();
   expect(screen.getByText(/--account-plan hyperliquid ETH/)).toBeInTheDocument();
+});
+
+const analysed = (kind: string, sections: object, extra: object = {}) => intelligence.parse({
+  reports: [row], truncated: false, state: 'available', execution_by_aether: false, gaps: [],
+  analysis: { kind, method: 'How it was computed.', reports_considered: 1, sections, excluded: [], ...extra },
+});
+
+it('models a bounded price shock and labels only the actors the scenario reached', async () => {
+  const onMap = vi.fn();
+  investigate.mockResolvedValueOnce(analysed('propagation', {
+    direct_exposure: [{ actor: 'agent:b', value_change: '-40', unit: 'USD', receipts: ['abc'] }],
+    paths: [{ hop: 1, from: 'agent:b', to: 'human:p', through: 'paid_by', dependence_percent: '75', receipts: ['abc'] }],
+  }, { excluded: [{ receipt: 'xyz', reasons: ['missing_unit'] }] }));
+  render(<InvestigationPanel nodes={[subject,person]} selected={subject} receipts={[]} onMap={onMap} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'), { target: { value: 'propagation' } });
+  expect(screen.getByText('Run investigation')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Instrument'), { target: { value: 'ETH' } });
+  fireEvent.change(screen.getByLabelText('Price change percent'), { target: { value: '-101' } });
+  expect(screen.getByText('Run investigation')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Price change percent'), { target: { value: '-20' } });
+  fireEvent.click(screen.getByText('Run investigation'));
+  expect(await screen.findByRole('columnheader', { name: 'dependence percent' })).toBeVisible();
+  expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ recipe: 'propagation', instrument: 'ETH', shock: '-20' }));
+  const map = onMap.mock.calls[onMap.mock.calls.length - 1]?.[0];
+  expect(map.get('b').label).toBe('-40 USD');
+  expect(map.get('p').label).toBe('Step 1 · 75%');
+  expect(screen.getByText('1 exclusions')).toBeInTheDocument();
+});
+
+it('replays graph frames and keeps later series unlabelled', async () => {
+  const onMap = vi.fn();
+  investigate.mockResolvedValueOnce(analysed('replay', { changes: [] }, { frames: [
+    { at: '2026-01-01T00:00:00Z', active: ['feed'], new: ['feed'], visible: ['feed'] },
+    { at: '2026-01-02T00:00:00Z', active: ['late'], new: ['late'], visible: ['feed', 'late'] },
+  ] }));
+  render(<InvestigationPanel nodes={[subject]} selected={subject} receipts={[]} onMap={onMap} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'), { target: { value: 'replay' } });
+  fireEvent.click(screen.getByText('Run investigation'));
+  const slider = await screen.findByLabelText(/Replay the graph/);
+  const latest = () => onMap.mock.calls[onMap.mock.calls.length - 1]?.[0];
+  expect([latest().get('feed').label, latest().get('late').label]).toEqual(['Earlier activity', 'New']);
+  fireEvent.change(slider, { target: { value: '1' } });
+  await waitFor(() => expect(latest().has('late')).toBe(false));
+  expect(latest().get('feed').label).toBe('New');
+});
+
+it('checks public sources without a subject and marks incomplete ones in the graph', async () => {
+  const result = analysed('completeness', { sources: [{ provider: 'privy', integration: 'i', tool: 't', activity: 'transfer',
+    issues: ['without_units', 'stale'], receipts: ['abc'] }] });
+  expect(analysisMap(result, 0).get('feed')?.label).toBe('without units, stale');
+  investigate.mockResolvedValueOnce(result);
+  render(<InvestigationPanel nodes={[]} selected={undefined} receipts={[]} onMap={vi.fn()} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'), { target: { value: 'completeness' } });
+  fireEvent.click(screen.getByText('Run investigation'));
+  await screen.findByRole('region', { name: 'sources table' });
+  expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ recipe: 'completeness', subject: undefined }));
+});
+
+it('offers a command for each connector type', () => {
+  render(<SourceLibrary/>);
+  fireEvent.change(screen.getByLabelText('Connector type'), { target: { value: 'positions' } });
+  expect(screen.getByText(/--position-plan hyperliquid positions/)).toBeInTheDocument();
+  expect(screen.getByText(/--plan positions.plan.json/)).toBeInTheDocument();
 });

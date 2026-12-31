@@ -1,0 +1,350 @@
+"""Analytic recipes: units, corrections, attribution, scenarios and access boundaries."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+
+from actions.agentic_observability.financial_analytics import ANALYTICS, analyse, superseded
+from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation
+from shared.graph.graph import Edge, EdgeType, Vertex, VertexType, get_graph_client
+from tests.unit.test_agent_access_canonical_spine import (  # noqa: F401
+    _FEED_PATH, _client, _feed_item, _run, setup_function, spine_off,
+)
+
+T0 = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
+BOT = {"kind": "agent", "id": "bot"}
+OWNER = {"kind": "human", "id": "owner"}
+SHOP = {"kind": "organization", "id": "shop"}
+VENDOR = {"kind": "organization", "id": "vendor"}
+
+
+class Book:
+    def __init__(self):
+        self.reports = []
+
+    def add(self, minutes=0, received=None, **fields):
+        n = len(self.reports) + 1
+        at = T0 + timedelta(minutes=minutes)
+        fields = {"record_id": f"{n:064x}", "subject": BOT, "metrics": {}, "observed_at": at.isoformat(),
+                  "activity": "transfer", "category": "payment", **fields}
+        feed = MCPFeedObservation.model_validate(_feed_item(**fields))
+        self.reports.append((f"{n:032x}", feed, (received or at).isoformat()))
+        return self.reports[-1][0]
+
+    def pay(self, amount, minutes=0, ref=None, payer=BOT, payee=SHOP, unit="USD", stage="settled", **fields):
+        ref = ref or f"{len(self.reports) + 1000:064x}"
+        fields.setdefault("participants", {"payer": payer, "payee": payee})
+        return self.add(minutes, subject=None, correlation_id=ref,
+                        metrics={"amount": amount}, metric_units={"amount": unit}, stage=stage, **fields)
+
+    def position(self, quantity, minutes=0, subject=BOT, instrument="ETH-PERP", unit="ETH", **metrics):
+        values = {"quantity": quantity, **metrics}
+        return self.add(minutes, subject=subject, activity="position", category="perpetuals",
+                        dimensions={"instrument": instrument}, metrics=values,
+                        metric_units={k: "ratio" if k == "leverage" else unit if k == "quantity" else "USD" for k in values})
+
+    def run(self, recipe, subject=BOT, cutoff=None, hidden=(), **kwargs):
+        async def allowed(actor):
+            return actor.id not in hidden
+
+        async def call():
+            return await analyse(recipe, tenant="tenant-a", subject=subject and FeedSubject(**subject),
+                                 reports=self.reports, cutoff=cutoff or T0 + timedelta(days=30), allowed=allowed, **kwargs)
+        analysis, gaps = _run(call())
+        return analysis["sections"], analysis, gaps
+
+
+def reasons(analysis):
+    return {x["receipt"]: x["reasons"] for x in analysis["excluded"]}
+
+
+def test_portfolio_uses_the_latest_snapshot_and_never_adds_units():
+    book = Book()
+    closed = book.position("5", instrument="SOL-PERP", unit="SOL", notional="500")
+    old = book.position("1", notional="100")
+    book.add(0, activity="position", category="perpetuals", dimensions={"instrument": "ACCOUNT"},
+             metrics={"open_positions": "2", "unlisted_positions": "0"})
+    new = book.position("-2", 10, notional="300", unrealized_pnl="-5")
+    book.add(10, activity="position", category="perpetuals", dimensions={"instrument": "ACCOUNT"},
+             metrics={"open_positions": "1", "unlisted_positions": "3"})
+    cash = book.add(10, activity="balance", category="wallet", dimensions={"instrument": "BTC"},
+                    metrics={"balance": "0.000000000000000001"}, metric_units={"balance": "BTC"})
+    book.add(10, activity="position", category="perpetuals", subject=SHOP, participants={"operator": BOT},
+             dimensions={"instrument": "ETH-PERP"}, metrics={"notional": "999"}, metric_units={"notional": "USD"})
+    sections, analysis, gaps = book.run("portfolio")
+    assert {r["receipts"][0] for r in sections["holdings"]} == {new, cash}
+    assert {(t["measure"], t["unit"]): t["amount"] for t in sections["totals"]} == {
+        ("gross_exposure", "USD"): "300", ("balance", "BTC"): "1E-18", ("unrealized_pnl", "USD"): "-5"}
+    assert reasons(analysis)[closed] == ["not_in_latest_snapshot"] and old not in reasons(analysis)
+    assert ["different_or_unknown_actor"] in reasons(analysis).values()
+    assert "unlisted_holdings" in gaps
+    assert {c["share_percent"] for c in sections["concentration"]} == {"100"}
+
+
+def test_liquidation_distance_scenarios_and_missing_prices():
+    book = Book()
+    long = book.position("2", mark_price="100", liquidation_price="80")
+    short = book.position("-1", instrument="BTC-PERP", unit="BTC", notional="200", liquidation_price="230")
+    unknown = book.position("3", instrument="SOL-PERP", unit="SOL", mark_price="10")
+    contracts = book.position("4", instrument="XRP-PERP", unit="contracts", mark_price="2", liquidation_price="1")
+    book.add(0, activity="protocol_position", category="defi", dimensions={"instrument": "ETH"},
+             metrics={"health_factor": "1.25", "collateral": "10", "debt": "8"}, metric_units={"collateral": "ETH", "debt": "ETH"})
+    sections, analysis, _ = book.run("liquidation")
+    rows = {r["receipts"][0]: r for r in sections["positions"]}
+    assert rows[long]["move_to_liquidation_percent"] == "-20" and rows[short]["move_to_liquidation_percent"] == "15"
+    assert rows[short]["mark_basis"] == "derived_from_notional" and rows[unknown]["state"] == "unknown"
+    assert reasons(analysis)[unknown] == ["missing_liquidation_price"]
+    assert sections["lending"][0]["collateral_drop_to_liquidation_percent"] == "20"
+    down, = book.run("liquidation", shock=Decimal("-20"))[0]["scenarios"]
+    assert down["receipts"] == [long] and down["positions_without_value"] == 1
+    # 2 × 100 − 1 × 200 + 3 × 10, each by −20%. The contract position has no known size.
+    assert down["value_change"] == ["-6.0 USD"] or down["value_change"] == ["-6 USD"]
+    up, = book.run("liquidation", shock=Decimal("20"))[0]["scenarios"]
+    assert up["receipts"] == [short]
+    assert book.run("liquidation", shock=Decimal("-50"))[0]["scenarios"][0]["receipts"] == [long, contracts]
+
+
+def test_payment_lifecycle_adds_parts_but_not_second_witnesses():
+    book, ref = Book(), "a" * 64
+    for minute, stage, amount in ((0, "authorized", "10"), (1, "captured", "6"), (2, "captured", "3"),
+                                  (3, "refunded", "2"), (4, "disputed", "7"), (5, "charged_back", "7")):
+        book.pay(amount, minute, ref, stage=stage)
+    book.pay("9", 6, ref, stage="captured", provider="bank")
+    book.pay("5", 0, "b" * 64, stage="authorized")
+    book.pay("5", 0, "c" * 64, stage="refunded")
+    book.pay("1", 0, "d" * 64, stage="captured")
+    book.pay("2", 0, "d" * 64, stage="captured", provider="bank")
+    lost = book.add(0, stage="captured", metrics={"amount": "3"}, metric_units={"amount": "USD"})
+    book.add(0, stage="settled", activity="task_outcome", metrics={"revenue": "1"}, correlation_id="7" * 64)
+    sections, analysis, gaps = book.run("lifecycle")
+    assert len(sections["payments"]) == 4
+    main, opened, orphan, split = (next(r for r in sections["payments"] if r["receipts"][0] == f"{n:032x}")
+                                   for n in (1, 8, 9, 10))
+    assert (main["captured"], main["refunded"], main["net"], main["settlement"]) == ("9", "2", "0", "not_reported")
+    assert main["issues"] == [] and opened["issues"] == ["authorization_still_open"]
+    assert orphan["issues"] == ["returned_without_capture"]
+    assert split["issues"] == ["sources_disagree"] and split["captured"] is None
+    assert reasons(analysis)[lost] == ["missing_event_reference"] and "lifecycle_issues" in gaps
+
+
+def test_profitability_keeps_savings_and_trading_profit_apart():
+    book = Book()
+
+    def result(metrics, minutes=0, unit="USD", **fields):
+        return book.add(minutes, metrics=metrics, metric_units=dict.fromkeys(metrics, unit), stage="settled", **fields)
+
+    result({"revenue": "10", "inference_cost": "2.5"}, activity="task")
+    result({"savings": "100"}, activity="task")
+    result({"revenue": "1"}, unit="EUR", activity="task")
+    result({"realized_pnl": "7", "fee": "1"}, activity="fill", category="exchange", dimensions={"instrument": "ETH"})
+    refunded = result({"revenue": "50"}, correlation_id="f" * 64, activity="sale")
+    book.add(1, metrics={"amount": "50"}, stage="refunded", correlation_id="f" * 64, activity="sale")
+    sections, analysis, _ = book.run("profitability")
+    usd = next(r for r in sections["totals"] if r["unit"] == "USD")
+    assert (usd["revenue"], usd["costs"], usd["net"]) == ("10", "3.5", "6.5")
+    assert (usd["estimated_savings"], usd["realized_pnl"], usd["margin_percent"]) == ("100", "7", "65")
+    assert next(r for r in sections["totals"] if r["unit"] == "EUR")["net"] == "1"
+    assert reasons(analysis)[refunded] == ["reversed_or_removed"]
+    assert [d["cost"] for d in sections["cost_drivers"]] == ["inference_cost", "trading_commission"]
+
+
+def test_capital_needs_named_parties_and_one_claim():
+    book = Book()
+    book.pay("5", participants={"payer": BOT, "payee": SHOP, "principal": OWNER})
+    book.pay("2", payer=SHOP, payee=BOT)
+    book.pay("4", unit="EUR")
+    twice = [book.pay("9", ref="e" * 64), book.pay("9", ref="e" * 64, provider="bank")]
+    waiting = book.pay("9", stage="requested")
+    fill = book.add(0, metrics={"amount": "3"}, metric_units={"amount": "USD"}, stage="filled", correlation_id="1" * 64)
+    sections, analysis, _ = book.run("capital")
+    assert {(r["unit"], r["net"]) for r in sections["subject_net"]} == {("USD", "-3"), ("EUR", "-4")}
+    assert sections["attribution"][0]["actor"] == "human:owner" and sections["attribution"][0]["amount"] == "5"
+    out = reasons(analysis)
+    assert all(out[r] == ["repeated_claim"] for r in twice) and out[waiting] == ["unconfirmed_stage"]
+    assert out[fill] == ["missing_payer_or_payee"]
+
+
+def test_partial_refunds_reduce_a_transfer_and_unclear_ones_remove_it():
+    book = Book()
+    for ref, back in (("a", ["20", "5"]), ("b", ["100"]), ("c", [])):
+        book.pay("100", ref=ref * 64)
+        for i, amount in enumerate(back):
+            book.pay(amount, i + 1, ref * 64, stage="refunded")
+    unclear = book.pay("100", ref="d" * 64)
+    book.pay("10", 1, "d" * 64, stage="refunded")
+    book.pay("11", 1, "d" * 64, stage="refunded", provider="bank")
+    void = book.pay("100", ref="e" * 64)
+    book.pay("100", 1, "e" * 64, stage="reversed")
+    sections, analysis, _ = book.run("capital")
+    assert sections["movements"][0]["amount"] == "175" and sections["movements"][0]["transfers"] == 2
+    assert reasons(analysis)[unclear] == reasons(analysis)[void] == ["reversed_or_removed"]
+
+
+def test_a_correction_replaces_only_its_own_connectors_record():
+    book = Book()
+    first = book.pay("5", ref="a" * 64)
+    fields = dict(ref="a" * 64, supersedes_record_id=f"{1:064x}")
+    other = book.pay("500", integration_id="other", **fields)
+    stranger = book.pay("500", payer=VENDOR, payee={"kind": "wallet", "id": "w"}, **fields)
+    assert superseded(book.reports) == set()
+    book.reports = [r for r in book.reports if r[0] not in {other, stranger}]
+    fixed = book.pay("7", 2, **fields)
+    sections, analysis, gaps = book.run("capital")
+    assert sections["movements"][0]["amount"] == "7" and sections["movements"][0]["receipts"] == [fixed]
+    assert reasons(analysis)[first] == ["corrected"] and "corrected_reports" in gaps
+    with pytest.raises(ValueError):
+        book.add(metrics={"amount": "1"}, record_id="1" * 64, supersedes_record_id="1" * 64)
+
+
+def _link(kind, source, target, **props):
+    return Edge(kind, source, target, {"tenant_id": "tenant-a", "tenantId": "tenant-a", **props})
+
+
+async def _seed(*edges):
+    from governance.consent.authority import ConsentReceiptRepository
+
+    graph = get_graph_client()
+    await graph.connect()
+    for kind, name in ((VertexType.AGENT, "bot"), (VertexType.USER, "owner"), (VertexType.ORGANIZATION, "shop"),
+                       (VertexType.ORGANIZATION, "vendor"), (VertexType.WALLET, "purse")):
+        await graph.add_vertex(Vertex(kind, name, {"tenantId": "tenant-a", "tenant_id": "tenant-a"}))
+    for edge in edges:
+        await graph.add_edge(edge)
+    for purpose in ("financial_activity", "agent"):
+        await ConsentReceiptRepository().record(purpose, "tenant-a", purpose, "granted", subject_id="owner", mode="opt_in")
+
+
+def test_control_separates_recorded_links_from_shared_reports():
+    past = (T0 - timedelta(days=9)).isoformat()
+    _run(_seed(_link(EdgeType.OWNS_AGENT, "owner", "bot", valid_from=past),
+               _link(EdgeType.OWNS_WALLET, "bot", "purse"),
+               _link(EdgeType.OWNS, "vendor", "bot", valid_to=past),
+               _link(EdgeType.ENRICHED_BY, "bot", "shop")))
+    book = Book()
+    book.pay("1", participants={"payer": BOT, "payee": SHOP, "principal": OWNER})
+    sections, _, _ = book.run("control")
+    assert {(r["from"], r["relationship"], r["to"]) for r in sections["recorded"]} == {
+        ("human:owner", "OWNS_AGENT", "agent:bot"), ("agent:bot", "OWNS_WALLET", "wallet:purse")}
+    assert {r["actor"]: r["relationship"] for r in sections["reported_together"]} == {
+        "organization:shop": "none_recorded", "human:owner": "recorded"}
+    assert "human:owner" not in str(book.run("control", hidden={"owner"})[0]["recorded"])
+    sections, _, _ = book.run("control", cutoff=T0 - timedelta(days=10))
+    assert {r["from"] for r in sections["recorded"]} == {"organization:vendor", "agent:bot"}
+
+
+def test_replay_separates_what_happened_from_what_was_known():
+    book = Book()
+    for i in range(40):
+        book.pay("1", i * 60, received=T0 + timedelta(days=9) if i == 0 else None,
+                 dimensions={"network": f"n{i % 3}"})
+    sections, analysis, _ = book.run("replay")
+    frames = analysis["frames"]
+    assert len(frames) == 24 == len(sections["changes"]) and sum(len(f["new"]) for f in frames) == 3
+    last = sections["changes"][-1]
+    assert (last["total_reports"], last["received_by_then"], last["net_transfers"]) == (40, 39, ["-40 USD"])
+    assert sections["changes"][0]["received_by_then"] == 0
+    assert Book().run("replay")[1]["frames"] == []
+
+
+def test_anomaly_signals_need_history_and_name_their_evidence():
+    book = Book()
+    for i in range(10):
+        book.pay(str(10 + i % 3), i * 60)
+    quiet, _, _ = book.run("anomalies", cutoff=T0 + timedelta(hours=10))
+    assert quiet["signals"] == []
+    big = book.pay("500", 600, payee=VENDOR)
+    again = book.pay("500", 605, payee=VENDOR)
+    ref = "9" * 64
+    book.pay("11", 660, ref)
+    book.pay("11", 661, ref, stage="failed")
+    sections, _, _ = book.run("anomalies", cutoff=T0 + timedelta(days=5))
+    found = {}
+    for row in sections["signals"]:
+        found.setdefault(row["signal"], []).append(row)
+    assert found.keys() == {"unusual_value", "new_counterparty", "possible_duplicate_transfer", "stage_regression",
+                            "reporting_gap"}
+    assert found["unusual_value"][-1]["receipts"] == [big] and found["unusual_value"][0]["typical"]
+    assert found["possible_duplicate_transfer"][0]["receipts"] == [big, again]
+    assert found["new_counterparty"][0]["value"] == "organization:vendor"
+
+
+def test_propagation_follows_booked_dependence_up_to_three_steps():
+    purse = {"kind": "wallet", "id": "purse"}
+    _run(_seed(_link(EdgeType.OWNS_WALLET, "bot", "purse")))
+    book = Book()
+    book.position("2", subject=purse, notional="400", mark_price="200", liquidation_price="190")
+    book.position("-2", subject=VENDOR, notional="400")
+    book.pay("30", payer=BOT, payee=SHOP)
+    book.pay("10", payer=VENDOR, payee=SHOP)
+    sections, _, _ = book.run("propagation", subject=SHOP, instrument="ETH", shock=Decimal("-10"))
+    summary, = sections["scenario"]
+    assert summary["subject_reached"] and summary["steps_from_exposure"] == 2
+    assert summary["dependence_percent"] == "75"
+    assert [(p["hop"], p["from"], p["to"], p["through"]) for p in sections["paths"]] == [
+        (1, "wallet:purse", "agent:bot", "owns"), (2, "agent:bot", "organization:shop", "paid_by")]
+    direct = {d["actor"]: d for d in sections["direct_exposure"]}
+    assert Decimal(direct["wallet:purse"]["value_change"]) == -40
+    assert direct["wallet:purse"]["past_reported_liquidation"] is True
+    # A short gains from the fall, so nothing spreads from it.
+    assert Decimal(direct["organization:vendor"]["value_change"]) == 40
+    _, _, gaps = book.run("propagation", subject=SHOP, instrument="DOGE")
+    assert "no_reported_exposure" in gaps
+
+
+def test_completeness_measures_each_source():
+    book = Book()
+    for i in (0, 10, 20, 90):
+        book.add(i, metrics={"amount": "1"}, received=T0 + timedelta(minutes=i + 1), max_age_seconds=60)
+    row, = book.run("completeness")[0]["sources"]
+    assert (row["reports"], row["typical_interval_seconds"], row["longest_gap_seconds"]) == (4, 600, 4200)
+    assert row["typical_receipt_delay_seconds"] == 60 and row["freshness"] == "stale"
+    assert row["issues"] == ["without_units", "without_stage", "without_reference", "stale"]
+
+
+def test_analytics_through_the_api_respect_consent_corrections_and_scope(spine_off):  # noqa: F811
+    from governance.consent.authority import ConsentReceiptRepository
+
+    _run(_seed())
+    client = _client()
+    path = "/v1/observability/mcp/intelligence"
+
+    def post(n, **fields):
+        item = _feed_item(record_id=f"{n:064x}", stage="settled", activity="transfer", category="payment",
+                          correlation_id=f"{n:064x}", metric_units={"amount": "USD"}, **fields)
+        response = client.post(_FEED_PATH, json=item)
+        assert response.status_code == 201, response.text
+        return response.json()["observation_id"]
+
+    parties = {"participants": {"payer": BOT, "payee": SHOP}}
+    first = post(1, metrics={"amount": "5"}, **parties)
+    second = post(2, metrics={"amount": "6"}, supersedes_record_id=f"{1:064x}", **parties)
+    hidden = post(3, metrics={"amount": "7"}, participants={"payer": BOT, "payee": OWNER})
+
+    def read(recipe, **kwargs):
+        response = client.post(path, json={"recipe": recipe, "subject": BOT, **kwargs})
+        assert response.status_code == 200, response.text
+        assert "tenant-a" not in response.text and response.json()["execution_by_aether"] is False
+        return response.json()
+
+    for recipe in ANALYTICS:
+        data = read(recipe, **({"instrument": "ETH"} if recipe == "propagation" else {}))
+        assert data["analysis"]["kind"] == recipe and data["analysis"]["method"]
+        for rows in data["analysis"]["sections"].values():
+            assert all(isinstance(row["receipts"], list) for row in rows)
+    data = read("capital", limit=1)
+    assert {m["amount"] for m in data["analysis"]["sections"]["movements"]} == {"6", "7"}
+    rows = {r["id"]: r for r in read("footprint")["reports"]}
+    assert rows[first]["corrected"] and rows[second]["is_correction"] and "corrected" not in rows[second]
+    assert {(x["first"], x["second"], x["kind"]) for x in read("footprint")["lineage"]} == {(first, second, "correction")}
+    assert read("reconcile")["matches"] == []
+    _run(ConsentReceiptRepository().record(
+        "no", "tenant-a", "financial_activity", "denied", subject_id="owner", mode="opt_in"))
+    assert hidden not in str(read("capital")) and "owner" not in str(read("completeness"))
+    assert client.post(path, json={"recipe": "completeness"}).json()["analysis"]["reports_considered"] == 0
+    for bad in ({"recipe": "capital"}, {"recipe": "propagation", "subject": BOT},
+                {"recipe": "capital", "subject": BOT, "shock": "-5"},
+                {"recipe": "liquidation", "subject": BOT, "shock": "-101"},
+                {"recipe": "liquidation", "subject": BOT, "shock": "NaN"}):
+        assert client.post(path, json=bad).status_code == 422, bad

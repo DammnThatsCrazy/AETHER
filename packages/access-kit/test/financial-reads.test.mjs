@@ -15,7 +15,7 @@ test('all financial recipes validate before dispatch and stay off delegated OAut
     return Response.json({ state: 'unknown', reports: [] });
   };
   const subject = { kind: 'agent', id: 'agent-1' };
-  assert.equal(financialReads.length, 12);
+  assert.equal(financialReads.length, 22);
   for (const { id, mcp } of financialReads) {
     assert.equal(getAccessOperation(id).mcp, mcp);
     assert.ok(!delegated.some(op => op.id === id));
@@ -25,6 +25,7 @@ test('all financial recipes validate before dispatch and stay off delegated OAut
       subject: recipe === 'wallet' ? { kind: 'wallet', id: 'wallet-1' } : subject,
       ...(['trace', 'outcome'].includes(recipe) && { receipt: 'a'.repeat(32) }),
       ...(recipe === 'compare' && { compare_to: { kind: 'human', id: 'person' } }),
+      ...(recipe === 'propagation' && { instrument: 'ETH', shock: '-12.5' }),
     };
     const result = await invokeAccessOperation(id, input, env);
     assert.equal(result.data.state, 'unknown');
@@ -37,10 +38,24 @@ test('history cursors are bounded and separate from explicit lineage', () => {
   const subject = { kind: 'agent', id: 'agent-1' };
   for (const { id, input } of financialReads) {
     const value = { subject: id === 'financial.wallet' ? { kind: 'wallet', id: 'w' } : subject,
+      ...(id === 'financial.propagation' && { instrument: 'ETH' }),
       ...(id === 'financial.compare' && { compare_to: { kind: 'human', id: 'u' } }),
       ...(['financial.trace', 'financial.outcome'].includes(id) && { receipt: 'a'.repeat(32) }) };
     assert.equal(input.safeParse({ ...value, cursor: 'next' }).success,
       !['financial.trace', 'financial.outcome'].includes(id));
     assert.equal(input.safeParse({ ...value, cursor: 'x'.repeat(1025) }).success, false);
   }
+});
+
+test('price changes are bounded and limited to the scenario reads', () => {
+  const read = name => financialReads.find(op => op.id === 'financial.' + name).input;
+  const subject = { kind: 'agent', id: 'agent-1' };
+  assert.ok(read('liquidation').safeParse({ subject, shock: '-20' }).success);
+  for (const shock of ['-101', '1001', '1e3', 'NaN', -20]) {
+    assert.equal(read('liquidation').safeParse({ subject, shock }).success, false);
+  }
+  assert.equal(read('portfolio').safeParse({ subject, shock: '-20' }).success, false);
+  assert.equal(read('propagation').safeParse({ subject }).success, false);
+  assert.ok(read('completeness').safeParse({}).success);
+  assert.equal(read('capital').safeParse({}).success, false);
 });

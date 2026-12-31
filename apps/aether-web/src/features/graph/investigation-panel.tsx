@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { api } from '@aether-app/lib/api/endpoints';
-import { compareEvents, evidenceMap, graphActors, perspectives, recipes, type EvidenceMap, type Investigation,
+import { AnalysisView } from './analysis-view';
+import { analysisMap, compareEvents, evidenceMap, graphActors, perspectives, recipes, type EvidenceMap, type Investigation,
   type Perspective, type Recipe } from './financial-evidence';
 
 const input = 'max-w-full text-xs bg-surface-base border border-border-default rounded-md p-2';
@@ -36,20 +37,32 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [frame, setFrame] = useState(0);
+  const [shock, setShock] = useState('-10');
   const [focus, setFocus] = useState('');
   const actor = (key: string) => {
     const found = actors.find(a => a.id === key);
     return found ? { kind: found.kind, id: found.id } : undefined;
   };
+  const frames = result?.analysis?.frames;
   const history = useMemo(() => [...(result?.reports ?? [])].sort(compareEvents), [result]);
-  const visible = useMemo(() => history.slice(0,frame).reverse().filter(r => !focus || focus === r.id), [frame,history,focus]);
-  const marks = useMemo(() => result ? evidenceMap(visible, view) : undefined, [visible,view,result]);
+  const visible = useMemo(() => {
+    const at = frames?.[frame - 1]?.at;
+    const shown = frames ? history.filter(r => at && Date.parse(r.observed_at) <= Date.parse(at)) : history.slice(0,frame);
+    return shown.reverse().filter(r => !focus || focus === r.id);
+  }, [frame,frames,history,focus]);
+  const marks = useMemo(() => !result ? undefined : view === 'analysis' ? analysisMap(result, frame)
+    : evidenceMap(visible, view), [visible,view,result,frame]);
   const markedSeries = new Set(visible.filter(r => marks?.has(r.series_id)).map(r => r.series_id)).size;
   useEffect(() => { onMap(marks); return () => onMap(undefined); }, [marks,onMap]);
   const anchored = recipe === 'trace' || recipe === 'outcome';
   const needsSubject = !anchored && recipe !== 'market';
   const needsReceipt = anchored || recipe === 'market';
-  const ready = (!needsSubject || actor(subject)) && (!anchored || receipt)
+  const models = recipe === 'liquidation' || recipe === 'propagation';
+  const percent = shock.trim();
+  const validShock = percent === '' || (/^-?\d{1,4}(\.\d{1,4})?$/.test(percent) && Number(percent) >= -100 && Number(percent) <= 1000);
+  // Without a subject, completeness covers the public sources.
+  const ready = (!needsSubject || actor(subject) || recipe === 'completeness')
+    && (!models || validShock) && (recipe !== 'propagation' || instrument) && (!anchored || receipt)
     && (recipe !== 'compare' || (actor(compare) && compare !== subject))
     && (recipe !== 'wallet' || actor(subject)?.kind === 'wallet');
   function reset() {
@@ -66,12 +79,12 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         recipe, subject: needsSubject ? actor(subject) : undefined, compare_to: recipe === 'compare' ? actor(compare) : undefined,
         receipt: needsReceipt && receipt ? receipt : undefined, instrument: instrument || undefined,
         provider: provider || undefined, since: asInstant(since), until: asInstant(until), as_of: asInstant(asOf),
-        limit: 100, ...(cursor && { cursor }),
+        limit: 100, ...(models && percent && { shock: percent }), ...(cursor && { cursor }),
       });
       setResult(data);
       setPrevious(data.state === 'withheld' ? [] : trail);
-      setFrame(data.reports.length);
-      if (!cursor) setView(initial[recipe] || 'quality');
+      setFrame(data.analysis?.frames ? data.analysis.frames.length : data.reports.length);
+      if (!cursor) setView(data.analysis ? 'analysis' : initial[recipe] || 'quality');
     } catch {
       setError(cursor ? 'Page unavailable. Run the investigation again to refresh access and history.'
         : 'Evidence unavailable. Check the window, permissions and API availability.');
@@ -91,7 +104,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         {Object.entries(recipes).map(([k,v]) => <option key={k} value={k}>{v}</option>)}
       </select>
       {needsSubject && <select aria-label="Investigate subject" className={input} value={subject} onChange={e=>setSubject(e.target.value)}>
-        <option value="">Choose {recipe === 'wallet' ? 'a wallet' : 'a subject'}</option>{options}
+        <option value="">Choose {recipe === 'wallet' ? 'a wallet' : recipe === 'completeness' ? 'a subject, or all public sources' : 'a subject'}</option>{options}
       </select>}
       {recipe === 'compare' && <select aria-label="Compare with" className={input} value={compare} onChange={e=>setCompare(e.target.value)}>
         <option value="">Compare with…</option>{options}
@@ -100,8 +113,10 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         <input aria-label="Receipt" className={input} list="financial-receipts" placeholder={anchored ? 'Receipt ID' : 'Optional execution receipt'} value={receipt} onChange={e=>setReceipt(e.target.value)} />
         <datalist id="financial-receipts">{ids.map(v=><option key={v}>{v}</option>)}</datalist>
       </>}
-      <input aria-label="Instrument" className={input} placeholder="Exact instrument" value={instrument} onChange={e=>setInstrument(e.target.value)} />
+      <input aria-label="Instrument" className={input} placeholder={recipe === 'propagation' ? 'Instrument to shock' : 'Exact instrument'} value={instrument} onChange={e=>setInstrument(e.target.value)} />
       <input aria-label="Provider" className={input} placeholder="Provider" value={provider} onChange={e=>setProvider(e.target.value)} />
+      {models && <label>Price change % <input aria-label="Price change percent" inputMode="decimal"
+        className={input + ' w-20'} value={shock} onChange={e=>setShock(e.target.value)} /></label>}
       <label>From <input className={input} type="datetime-local" value={since} onChange={e=>setSince(e.target.value)} /></label>
       <label>Through <input className={input} type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)} /></label>
       <label>Known by <input className={input} type="datetime-local" value={asOf} onChange={e=>setAsOf(e.target.value)} /></label>
@@ -114,8 +129,8 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         <strong>{result.state} · {history.length} reports</strong>
         <span>{result.gaps?.map(g=>g.replace(/_/g,' ')).join(' · ')}</span>
         {result.as_of && <span>Known by {new Date(result.as_of).toLocaleString()}</span>}
-        {history.length > 0 && <select aria-label="Graph perspective" className={input} value={view} onChange={e=>setView(e.target.value as Perspective)}>
-          {Object.entries(perspectives).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+        {(history.length > 0 || result.analysis) && <select aria-label="Graph perspective" className={input} value={view} onChange={e=>setView(e.target.value as Perspective)}>
+          {Object.entries(perspectives).filter(([k]) => k !== 'analysis' || result.analysis).map(([k,v])=><option key={k} value={k}>{v}</option>)}
         </select>}
       </div>
       {(result.next_cursor || previous.length > 0) && <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -130,11 +145,16 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
       {result.groups?.some(g => g.costs.omitted.length) && <p className="text-xs">
         Excluded amounts are unknown for this actor. An empty total does not mean zero cost.
       </p>}
-      {history.length > 1 && <label className="flex gap-2 text-xs items-center">Replay by event time
+      {frames && frames.length > 1 && <label className="flex gap-2 text-xs items-center">Replay the graph
+        <input type="range" min={1} max={frames.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
+        {frame} / {frames.length} · {frames[frame-1]?.at}
+      </label>}
+      {result.analysis && <AnalysisView analysis={result.analysis} select={setFocus}/>}
+      {!frames && history.length > 1 && <label className="flex gap-2 text-xs items-center">Replay by event time
         <input type="range" min={1} max={history.length} value={frame} onChange={e=>{setFocus('');setFrame(Number(e.target.value));}}/>
         {frame} / {history.length} · {history[frame-1]?.observed_at}
       </label>}
-      {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full page.</p>}
+      {!frames && history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full page.</p>}
       <FinancialTimeline rows={visible} links={result.lineage} select={setFocus}/>
       <div className="max-h-56 overflow-auto space-y-2 text-xs break-words">
         {result.outcome && <p>Reported outcome · {result.outcome.reported_stage || 'unknown'} · cause unknown · settlement unverified</p>}
@@ -161,7 +181,8 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         {focus && <button className="underline" onClick={()=>setFocus('')}>Show all receipts</button>}
         {visible.map(r => <article className="border-t border-border-default py-2 space-y-1" key={r.id}>
           <strong>{r.provider} · {r.activity} {r.stage} · {Object.values(r.dimensions).join(' · ')}</strong>
-          <p>{r.observed_at} · received {r.received_at} · {r.receipt_integrity && 'receipt integrity verified · '}{r.basis} · {r.freshness} {r.conflicting && '· conflicting'}</p>
+          <p>{r.observed_at} · received {r.received_at} · {r.receipt_integrity && 'receipt integrity verified · '}{r.basis} · {r.freshness} {r.conflicting && '· conflicting'}
+            {r.corrected && ' · replaced by a correction'}{r.is_correction && ' · corrects an earlier report'}</p>
           <p>{r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v])=>k+' '+v+' '+measurementUnit(r,k)).join(' · ')}</p>
           <p>{r.participants.map(p=>p.role+' '+p.kind+' '+p.id).join(' · ')}</p>
           {r.delegation?.map(d=><p key={d.human+d.agent}>{d.human} → {d.agent} · {d.status} · action scope unchecked</p>)}

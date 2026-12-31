@@ -12,7 +12,37 @@ const accounts = [
   { name: 'binance', label: 'Binance spot trades', symbols: ['BTCUSDT', 'ETHUSDT'] },
   { name: 'bybit', label: 'Bybit linear executions', symbols: ['ETHUSDT', 'BTCUSDT'] },
   { name: 'hyperliquid', label: 'Hyperliquid perpetual fills', symbols: ['ETH', 'BTC', 'SOL'] },
+  { name: 'gemini', label: 'Gemini spot trades', symbols: ['ETHUSD', 'BTCUSD'] },
+  { name: 'bitget', label: 'Bitget spot fills', symbols: ['ETHUSDT', 'BTCUSDT'] },
+  { name: 'kucoin', label: 'KuCoin spot fills', symbols: ['ETH-USDT', 'BTC-USDT'] },
+  { name: 'gateio', label: 'Gate spot trades', symbols: ['ETH_USDT', 'BTC_USDT'] },
+  { name: 'deribit', label: 'Deribit perpetual trades', symbols: ['ETH_USDC-PERPETUAL', 'BTC_USDC-PERPETUAL'] },
+  { name: 'dydx', label: 'dYdX perpetual fills', symbols: ['ETH-USD', 'BTC-USD'] },
   { name: 'robinhood', label: 'Robinhood Crypto filled orders', symbols: ['ETH-USD', 'BTC-USD'] },
+];
+const workflow = 'python examples/mcp/workflow.py';
+const connectors = [
+  { id: 'openapi', label: 'REST API with an OpenAPI document',
+    note: 'Lists read operations, then drafts a mapping. Confirm every item the draft leaves open, above all units.',
+    steps: [`${workflow} --openapi api.json`, `${workflow} --openapi api.json --operation listTransfers --provider acme --env ACME`] },
+  { id: 'graphql', label: 'GraphQL API or indexer',
+    note: 'Set INDEXER_URL first. The draft requests only the fields it maps and never sends a mutation.',
+    steps: [`${workflow} --graphql-schema INDEXER > schema.json`, `${workflow} --graphql schema.json --operation transfers --provider the_graph --env INDEXER`] },
+  { id: 'stream', label: 'Live trade stream',
+    note: 'Public trades over WebSocket. A sequence gap or disconnect fails the sample instead of hiding missing trades.',
+    steps: [`${workflow} --stream-plan coinbase BTC-USD > stream.plan.json`], plan: 'stream' },
+  { id: 'positions', label: 'Positions and margin',
+    note: 'A snapshot of Hyperliquid, Binance, Bybit, OKX, Deribit, dYdX or Alpaca. Tested with simulated accounts.',
+    steps: [`${workflow} --position-plan hyperliquid positions > positions.plan.json`], plan: 'positions' },
+  { id: 'balances', label: 'Account balances',
+    note: 'A snapshot of Coinbase, Kraken, Binance, Bybit, OKX or Alpaca. Tested with simulated accounts.',
+    steps: [`${workflow} --position-plan kraken balances > balances.plan.json`], plan: 'balances' },
+  { id: 'payments', label: 'Payment lifecycle',
+    note: 'Stripe authorizations, captures, refunds and disputes. Use a restricted read key. Tested with simulated events.',
+    steps: [`${workflow} --payment-plan stripe > payments.plan.json`], plan: 'payments' },
+  { id: 'sql', label: 'Database or warehouse',
+    note: 'One SELECT over SQLite, PostgreSQL or DuckDB. Register other drivers in Python. Set LEDGER_DSN locally and use a read-only login.',
+    steps: [`${workflow} --check-plan ledger.plan.json`], plan: 'ledger' },
 ];
 const names = new Set(sources.map(s => s.provider));
 const input = 'p-2 rounded-md text-xs border border-border-default bg-surface-base';
@@ -22,12 +52,23 @@ export const SourceLibrary = memo(function SourceLibrary() {
   const [account, setAccount] = useState(accounts[0]!);
   const [symbol, setSymbol] = useState(account.symbols[0]!);
   const [chain,setChain] = useState('ethereum');
+  const [connector, setConnector] = useState(connectors[0]!);
   const [search,setSearch] = useState('');
   const [network,setNetwork] = useState('');
   const filtered = sources.filter(s => [s.provider,s.profile,s.category,s.activity,...Object.keys(s.metrics)]
     .join(' ').replace(/_/g,' ').includes(search.toLowerCase().trim().replace(/_/g,' ')));
   return <>
     <FeedMapping />
+    <details className="text-xs">
+      <summary className="cursor-pointer font-semibold">Connect an API, stream, database or account snapshot</summary>
+      <select className={input + ' my-2'} aria-label="Connector type" value={connector.id}
+        onChange={e => setConnector(connectors.find(c => c.id === e.target.value)!)}>
+        {connectors.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+      </select>
+      <p className="mb-2">{connector.note}</p>
+      {connector.steps.map(step => <code key={step} className="block break-words select-all">{step}</code>)}
+      {connector.plan && <code className="block break-words select-all">python examples/mcp/graph_server.py --origin {window.location.origin} --plan {connector.plan}.plan.json</code>}
+    </details>
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold">Read blockchain history</summary>
       <p className="my-2">Use your own trusted node. Set WATCH_URL and WATCH_WALLET in the local terminal. A monitored address does not prove ownership.</p>

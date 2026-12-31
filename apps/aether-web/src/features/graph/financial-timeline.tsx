@@ -24,7 +24,7 @@ export function FinancialTimeline({rows,links,select}: {
     </div>
     <div className="overflow-auto max-h-60 space-y-2">
       {tab==='Timeline' && <>
-        <p>Oldest to newest by event order. Select a dot to focus the graph. Solid lines link prior receipts. Dashes mark a shared reference.</p>
+        <p>Oldest to newest by event order. Select a dot to focus the graph. Solid lines link prior receipts and corrections. Dashes mark a shared reference.</p>
         <svg width={width} height={height} role="group" aria-label="Receipt timeline by provider">
           {providers.map((provider,i)=><g key={provider}>
             <text x="4" y={30+i*36} fill="currentColor" fontSize="11">{provider.slice(0,19)}<title>{provider}</title></text>
@@ -54,7 +54,7 @@ export function FinancialTimeline({rows,links,select}: {
           <div className="flex flex-wrap gap-2 items-center">
             {[l.first,l.second].map((id,i)=>{
               const row=positions.get(id)!.row;
-              return <span key={id}>{i===1 && (l.kind==='prior_receipt'?' → ':' ↔ ')}
+              return <span key={id}>{i===1 && (l.kind==='shared_reference'?' ↔ ':' → ')}
                 <button type="button" className="underline" onClick={()=>select(id)}>{row.provider} · {row.stage || row.activity} · {id.slice(0,8)}</button>
               </span>;
             })}

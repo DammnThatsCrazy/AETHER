@@ -3,7 +3,7 @@
 The Access Kit package provides a Node CLI, local MCP stdio bridge, and hosted
 stateless MCP HTTP service for bounded customer operations:
 
-- Inspect financial evidence in a tenant using the twelve `financial.*`
+- Inspect financial evidence in a tenant using the 22 `financial.*`
   operations. For example, run
   `aether access invoke financial.footprint --input-json '{"subject":{"kind":"agent","id":"agent-17"}}' --json`.
   For all financial reads except trace and outcome, pass `next_cursor` as

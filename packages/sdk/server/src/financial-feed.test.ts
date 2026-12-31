@@ -11,7 +11,7 @@ const data = sample.result;
 const tools = [{name:feed.tool_name,annotations:{readOnlyHint:true,destructiveHint:false}}];
 
 it('maps all bundled base, account and relationship fixtures',()=>{
-  for(const file of ['feeds','accounts','relationship','fixture.plan']) {
+  for(const file of ['feeds','accounts','relationship','fixture.plan','story.plan']) {
     for(const item of Object.values(fixtures(file)) as any[]) {
       const rows = mapFinancialPage(item.feed,item.result,{tenantId:'test',subjects:item.subjects,priorIds:item.prior_ids});
       expect(rows.length).toBeGreaterThan(0);
@@ -49,4 +49,19 @@ it('preflights every tenant and checks duplicate receipts',async()=>{
   expect(post).not.toHaveBeenCalled();
   expect((await submitFinancialReports([row],'test',post))[0].queued).toBe(false);
   await expect(submitFinancialReports([row],'test',async()=>({}))).rejects.toThrow();
+});
+
+it('keeps an absent optional metric absent and maps payment phases',()=>{
+  const optional={...feed,optional_metrics:['tokens'],stages:{paid:'charged_back'}};
+  for(const row of [{...data.rows[0],tokens:null},{...data.rows[0],tokens:''},(({tokens:_,...rest})=>rest)(data.rows[0])]) {
+    const [mapped]=mapFinancialPage(optional,{rows:[row]},scope);
+    expect(mapped.stage).toBe('charged_back');
+    expect(mapped.metrics).toEqual({inference_cost:'0.00123'});
+    expect(mapped.metric_units).toEqual({inference_cost:'USD'});
+  }
+  expect(mapFinancialPage(optional,{rows:[{...data.rows[0],tokens:'0'}]},scope)[0].metrics.tokens).toBe('0');
+  expect(()=>mapFinancialPage(feed,{rows:[{...data.rows[0],tokens:null}]},scope)).toThrow();
+  expect(()=>mapFinancialPage({...feed,optional_metrics:['other']},data,scope)).toThrow();
+  expect(()=>mapFinancialPage({...feed,optional_metrics:['tokens','inference_cost']},
+    {rows:[{...data.rows[0],tokens:null,cost:null}]},scope)).toThrow('no mapped metric');
 });

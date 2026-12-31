@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 export const categories = ['wallet','payment','x402','perpetuals','exchange','blockchain','defi','market','other'] as const;
 export const stages = ['requested','quoted','approved','denied','submitted','pending','partially_filled',
-  'filled','confirmed','settled','failed','expired','cancelled','reversed','removed'] as const;
+  'filled','confirmed','settled','failed','expired','cancelled','reversed','removed',
+  'authorized','captured','voided','refunded','disputed','dispute_won','charged_back'] as const;
 export const dimensions = ['network', 'instrument', 'rail', 'currency'] as const;
 
 const name = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$/;

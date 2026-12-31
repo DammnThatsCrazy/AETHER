@@ -1,0 +1,41 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Example payments API", "version": "1"},
+  "servers": [{"url": "https://payments.example.com/v1"}],
+  "security": [{"token": []}],
+  "components": {
+    "securitySchemes": {"token": {"type": "http", "scheme": "bearer"}},
+    "schemas": {
+      "Transfer": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "status": {"type": "string", "enum": ["authorized", "captured", "refunded"]},
+          "amount": {"type": "string"},
+          "currency": {"type": "string"}
+        }
+      }
+    }
+  },
+  "paths": {
+    "/transfers": {
+      "get": {
+        "operationId": "listTransfers",
+        "parameters": [
+          {"name": "cursor", "in": "query", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "maximum": 100}},
+          {"name": "start_time", "in": "query", "schema": {"type": "string"}},
+          {"name": "end_time", "in": "query", "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "Transfers", "content": {"application/json": {"schema": {
+          "type": "object",
+          "properties": {
+            "data": {"type": "array", "items": {"$ref": "#/components/schemas/Transfer"}},
+            "next_cursor": {"type": ["string", "null"]}
+          }
+        }}}}}
+      }
+    }
+  }
+}

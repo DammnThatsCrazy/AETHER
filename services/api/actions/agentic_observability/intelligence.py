@@ -17,6 +17,9 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from actions.agentic_observability.financial_analytics import (
+    ANALYTICS, BOOKED, REVERSED, analyse, booked_claims, canonical_metric, cost_fields, superseded,
+)
 from actions.agentic_observability.mcp_feed import (
     FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, payload_intact, read_report,
 )
@@ -25,16 +28,13 @@ from repositories.lake import BronzeRepository
 
 RECENT_LIMIT = 500
 TRACE_LIMIT = 12
-COSTS = frozenset({
-    "inference_cost", "tool_cost", "x402_cost", "infrastructure_cost", "gas_cost",
-    "trading_commission", "funding_cost", "subscription_cost", "revenue", "savings",
-})
-
 
 class EvidenceQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recipe: Literal["footprint", "relationships", "wallet", "trace", "compare", "delegation",
-                    "market", "gaps", "outcome", "cost", "exposure", "reconcile"]
+                    "market", "gaps", "outcome", "cost", "exposure", "reconcile",
+                    "portfolio", "liquidation", "lifecycle", "profitability", "capital", "control",
+                    "replay", "anomalies", "propagation", "completeness"]
     subject: FeedSubject | None = None
     compare_to: FeedSubject | None = None
     receipt: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
@@ -43,6 +43,8 @@ class EvidenceQuery(BaseModel):
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
     as_of: AwareDatetime | None = None
+    # A what-if price change in percent, for the liquidation and propagation scenarios.
+    shock: Decimal | None = Field(None, ge=-100, le=1000, max_digits=8, decimal_places=4)
     cursor: str | None = Field(None, min_length=1, max_length=1024)
     limit: int = Field(40, strict=True, ge=1, le=100)
 
@@ -63,7 +65,11 @@ class EvidenceQuery(BaseModel):
             raise ValueError("comparison requires compare recipe")
         if self.recipe == "wallet" and (not self.subject or self.subject.kind != "wallet"):
             raise ValueError("choose a wallet")
-        if self.recipe not in ("market", "trace", "outcome") and not self.subject:
+        if self.shock is not None and self.recipe not in ("liquidation", "propagation"):
+            raise ValueError("this recipe does not model a price change")
+        if self.recipe == "propagation" and not self.instrument:
+            raise ValueError("choose an instrument")
+        if self.recipe not in ("market", "trace", "outcome", "completeness") and not self.subject:
             raise ValueError("choose a subject")
         return self
 
@@ -110,7 +116,8 @@ def _within(q: EvidenceQuery, feed: MCPFeedObservation, received: str, cutoff: d
         and (not q.since or feed.observed_at >= q.since)
         and (not q.until or feed.observed_at <= q.until)
         and (not q.provider or feed.provider == q.provider)
-        and (not q.instrument or feed.dimensions.get("instrument") == q.instrument)
+        # A propagation scenario starts from this instrument but follows every kind of link.
+        and (not q.instrument or q.recipe == "propagation" or feed.dimensions.get("instrument") == q.instrument)
     )
 
 
@@ -130,23 +137,10 @@ def _item(event_id: str, report: MCPFeedObservation, at: str, cutoff: datetime) 
     }
 
 
-def _canonical(report: MCPFeedObservation, key: str) -> str:
-    # A rail, bridge or card fee is not a trading commission.
-    if (key in {"fee", "commission"} and report.activity == "fill"
-            and report.category in {"exchange", "perpetuals"}):
-        return "trading_commission"
-    return key
-
-
-def _cost_fields(report: MCPFeedObservation) -> dict[str, str]:
-    return {key: _canonical(report, key) for key in report.metrics
-            if key in COSTS or key in {"fee", "commission", "fee_atomic"}}
-
-
 def _comparable(report: MCPFeedObservation) -> dict[str, tuple[str, Decimal]]:
-    names = Counter(_canonical(report, k) for k in report.metrics)
-    return {_canonical(report, key): (unit, Decimal(report.metrics[key]))
-            for key, unit in report.metric_units.items() if names[_canonical(report, key)] == 1}
+    names = Counter(canonical_metric(report, k) for k in report.metrics)
+    return {canonical_metric(report, key): (unit, Decimal(report.metrics[key]))
+            for key, unit in report.metric_units.items() if names[canonical_metric(report, key)] == 1}
 
 
 def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set]:
@@ -177,68 +171,23 @@ def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set
     return results, conflicts
 
 
-_BOOKED = {"settled", "confirmed", "filled"}
-
-
-def _beneficiary(report: MCPFeedObservation, metric: str) -> FeedSubject | None:
-    # A co-reported operator, requester or approver need not be the account holder.
-    if metric == "savings":
-        return report.subject
-    role = "payee" if metric == "revenue" else "payer"
-    return report.participants.get(role, report.subject)
-
-
 def _costs(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservation]],
            accessible: list[MCPFeedObservation]) -> dict:
     """Aggregate only unambiguous claims, checking the whole accessible window before display limits."""
-    def reference(report):
-        return report.correlation_id, report.activity, tuple(sorted(report.dimensions.items()))
-
-    claims, reversed_events = Counter(), set()
-    for report in accessible:
-        if not report.correlation_id or report.basis != "source_reported" or subject not in report.roles().values():
-            continue
-        ref = reference(report)
-        if report.stage in ("removed", "reversed"):
-            reversed_events.add(ref)
-        elif report.stage in _BOOKED:
-            for metric in _cost_fields(report).values():
-                if _beneficiary(report, metric) == subject:
-                    claims[ref, metric] += 1
-
+    accepted, exclusions = booked_claims(subject, reports, accessible)
     amounts = defaultdict(Decimal)
-    exclusions = []
     with localcontext() as ctx:
         ctx.prec = 2200  # preserve the full accepted decimal exponent range
-        for event_id, report in reports:
-            ref = reference(report)
-            fields = _cost_fields(report)
-            counts = Counter(fields.values())
-            for key, metric in fields.items():
-                unit = report.metric_units.get(key)
-                reasons = []
-                if not unit:
-                    reasons.append("missing_unit")
-                if report.basis != "source_reported":
-                    reasons.append("unverified_basis")
-                if report.stage not in _BOOKED:
-                    reasons.append("unconfirmed_stage")
-                if _beneficiary(report, metric) != subject:
-                    reasons.append("different_or_unknown_actor")
-                if counts[metric] > 1:
-                    reasons.append("ambiguous_alias")
-                elif claims[ref, metric] > 1:
-                    reasons.append("repeated_claim")
-                if ref in reversed_events:
-                    reasons.append("reversed_or_removed")
-                if reasons:
-                    exclusions.append({"receipt": event_id, "metric": key, "reasons": reasons})
-                    continue
-                amounts[(unit, metric)] += Decimal(report.metrics[key])
+        for _, _, metric, unit, amount in accepted:
+            amounts[(unit, metric)] += amount
     return {"components": [{"unit": u, "metric": m, "amount": str(n)}
                            for (u, m), n in sorted(amounts.items())],
             "omitted": sorted({x["receipt"] for x in exclusions}), "exclusions": exclusions}
 
+
+def _same_source(a: MCPFeedObservation, b: MCPFeedObservation) -> bool:
+    return all(getattr(a, name) == getattr(b, name)
+               for name in ("provider", "integration_id", "server_name", "tool_name", "activity"))
 
 
 def _lineage(selected: list[tuple[str, MCPFeedObservation]]) -> list[dict]:
@@ -251,6 +200,10 @@ def _lineage(selected: list[tuple[str, MCPFeedObservation]]) -> list[dict]:
             parent, child, kind = first, second, "prior_receipt"
         elif a.prior_observation_id == second:
             parent, child, kind = second, first, "prior_receipt"
+        elif a.supersedes_record_id == b.record_id and _same_source(a, b):
+            parent, child, kind = second, first, "correction"
+        elif b.supersedes_record_id == a.record_id and _same_source(a, b):
+            parent, child, kind = first, second, "correction"
         elif a.correlation_id and a.correlation_id == b.correlation_id:
             parent, child = (first, second) if a.observed_at <= b.observed_at else (second, first)
             kind = "shared_reference"
@@ -258,7 +211,7 @@ def _lineage(selected: list[tuple[str, MCPFeedObservation]]) -> list[dict]:
             continue
         links.append({"first": parent, "second": child, "kind": kind,
                       "across_sources": a.provider != b.provider,
-                      "reversal": a.stage in {"removed", "reversed"} or b.stage in {"removed", "reversed"},
+                      "reversal": a.stage in REVERSED or b.stage in REVERSED,
                       "basis": "source_reported" if a.basis == b.basis == "source_reported" else "review"})
     return sorted(links, key=lambda link: link["kind"] != "prior_receipt")
 
@@ -268,7 +221,7 @@ def _flows(subject, group, accessible):
     references = Counter(feed.correlation_id for feed in accessible if feed.correlation_id
                          and subject == feed.subject and "net_flow" in feed.metrics)
     reversed_refs = {feed.correlation_id for feed in accessible if feed.correlation_id
-                     and feed.stage in {"reversed", "removed"} and subject in feed.roles().values()}
+                     and feed.stage in REVERSED and subject in feed.roles().values()}
     totals, excluded = defaultdict(Decimal), []
     with localcontext() as ctx:
         ctx.prec = 2200
@@ -276,7 +229,7 @@ def _flows(subject, group, accessible):
             if "net_flow" not in feed.metrics:
                 continue
             unit = feed.metric_units.get("net_flow")
-            if (subject != feed.subject or feed.stage not in _BOOKED or feed.basis != "source_reported"
+            if (subject != feed.subject or feed.stage not in BOOKED or feed.basis != "source_reported"
                     or not unit or not feed.correlation_id or references[feed.correlation_id] != 1
                     or feed.correlation_id in reversed_refs):
                 excluded.append(receipt)
@@ -375,25 +328,36 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         if feed.tenant_id != tenant:
             continue
         parties = list(feed.roles().values())
-        if query.recipe == "market":
+        if query.recipe == "market" or not subjects:
             if not feed.public_sample or (instrument and feed.dimensions.get("instrument") != instrument):
                 continue
             if any(feed.dimensions.get(k) != v for k, v in market_scope.items()):
                 continue
-        elif not any(s in parties for s in subjects):
+        elif query.recipe != "propagation" and not any(s in parties for s in subjects):
             continue
         if not _within(query, feed, row["received_at"], cutoff):
             continue
         if query.recipe in ("relationships", "delegation") and len(feed.subjects()) < 2:
             continue
         candidates.append((feed.observed_at, row["event_id"], feed, row["received_at"]))
-    selected, rows, accessible = [], [], []
-    for _, event_id, feed, received in sorted(candidates, reverse=True):
+    selected, rows, evidence = [], [], []
+    for _, event_id, feed, received in sorted(candidates, key=lambda c: c[:2], reverse=True):
         # Never let a hidden co-participant's record affect counts or truncation.
-        if not all([await allowed(p) for p in feed.subjects().values()]):
+        if all([await allowed(p) for p in feed.subjects().values()]):
+            evidence.append((event_id, feed, received))
+    replaced = superseded(evidence)
+    accessible = [feed for event_id, feed, _ in evidence if event_id not in replaced]
+    analysis = None
+    if query.recipe in ANALYTICS:
+        analysis, found = await analyse(
+            query.recipe, tenant=tenant, subject=query.subject, reports=evidence, cutoff=cutoff, allowed=allowed,
+            instrument=query.instrument, shock=query.shock,
+        )
+        gaps |= found
+    for event_id, feed, received in evidence:
+        if query.recipe == "propagation" and query.subject not in feed.roles().values():
             continue
-        accessible.append(feed)
-        if query.recipe == "cost" and not _cost_fields(feed):
+        if query.recipe == "cost" and not cost_fields(feed):
             continue
         if position.resume and (feed.observed_at, event_id) >= position.resume:
             continue
@@ -401,6 +365,9 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             gaps.add("result_limit")
             continue
         item = _item(event_id, feed, received, cutoff)
+        if event_id in replaced:
+            item["corrected"] = True
+            gaps.add("corrected_reports")
         if item["freshness"] != "within_window":
             gaps.add(item["freshness"] + "_freshness")
         if feed.basis != "source_reported":
@@ -409,11 +376,11 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             item["delegation"] = await delegation_context(feed)
             if not item["delegation"] or any(d["status"] != "recorded" for d in item["delegation"]):
                 gaps.add("delegation_unconfirmed")
-        if not feed.correlation_id and (query.recipe == "reconcile" or (not feed.public_sample and _cost_fields(feed))):
+        if not feed.correlation_id and (query.recipe == "reconcile" or (not feed.public_sample and cost_fields(feed))):
             gaps.add("missing_event_reference")
         rows.append(item)
         selected.append((event_id, feed))
-    matches, conflicts = _reconcile(selected)
+    matches, conflicts = _reconcile([pair for pair in selected if pair[0] not in replaced])
     lineage = _lineage(selected)
     if len(lineage) > 100:
         gaps.add("lineage_limit")
@@ -435,13 +402,14 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     groups = []
     for subject in subjects if query.recipe != "market" else []:
         group = [(key, feed) for key, feed in selected if subject in feed.roles().values()]
+        standing = [pair for pair in group if pair[0] not in replaced]
         groups.append({
             "subject": subject.model_dump(), "count": len(group),
             "providers": sorted({feed.provider for _, feed in group}),
             "instruments": sorted({feed.dimensions["instrument"] for _, feed in group if "instrument" in feed.dimensions}),
             "dependencies": sorted({(feed.server_name, feed.tool_name) for _, feed in group}),
-            "costs": _costs(subject, group, accessible),
-            "flows": _flows(subject, group, accessible),
+            "costs": _costs(subject, standing, accessible),
+            "flows": _flows(subject, standing, accessible),
         })
     if any(group["flows"]["excluded"] for group in groups):
         gaps.add("excluded_movements")
@@ -460,9 +428,12 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         last = records[RECENT_LIMIT - 1]
         next_cursor = HistoryPosition(before=(last["created_at"], last["id"]),
                                       known_by=position.known_by).token(tenant, query)
-    partial = bool(gaps & {"continued_history", "recent_scan_limit", "result_limit", "invalid_record", "match_limit", "lineage_limit"})
+    partial = bool(gaps & {"continued_history", "recent_scan_limit", "result_limit", "invalid_record", "match_limit", "lineage_limit",
+                           "analysis_limit", "relationship_limit"})
     result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100], "lineage": lineage[:100],
               "gaps": sorted(gaps), "as_of": cutoff.isoformat(), "scan_limit": RECENT_LIMIT}
+    if analysis:
+        result["analysis"] = analysis
     if next_cursor or query.cursor:
         result["page_cursor"] = position.token(tenant, query)
     if next_cursor:
