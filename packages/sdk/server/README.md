@@ -189,3 +189,20 @@ never granted implicitly; set them only after you have collected that consent.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Read financial evidence from MCP
+
+Use `mapFinancialPage(feed, data, scope)` for a reviewed JSON mapping or
+`pullFinancialMcp(session, feed, scope, args)` for an authorized read-only
+MCP tool. The scope contains `tenantId` and approved actor aliases under
+`subjects`. Send decimal strings for private values. Map public data without
+actors. Review the returned records before calling
+`submitFinancialReports(records, tenantId, authenticatedPost)`.
+
+Run `node ../python/examples/mcp/node-feed.mjs` from this package with
+Node 24+ for an offline round trip. To use the fixed history adapters or
+manage a checkpoint from Node, install the Python starter and use
+`runFinancialWorkflow({ starterRoot, plan, python, mode: 'check' })`.
+Provide trusted paths. The helper launches the local driver without a shell.
+Use the [integration guide](../../../docs/product/public/developers/mcp-feeds.md)
+for history, monitoring and explicit submission. Provider access stays local.

@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import sample from '../../../../../packages/sdk/python/examples/mcp/sample.plan.json';
 import { FeedMapping } from '@aether-app/features/graph/feed-mapping';
-import { buildPlan, example, rowFields } from '@aether-app/features/graph/feed-plan';
+import { buildPlan, example, rowFields, suggestFields } from '@aether-app/features/graph/feed-plan';
 
 const download = () => JSON.parse(decodeURIComponent(screen.getByText('Download source plan')
   .getAttribute('href')!.split(',')[1]!)).custom;
@@ -80,4 +80,25 @@ it.each([
   {metrics:[{name:'password',path:'/value',unit:'USD',unitPath:''}]},
 ])('withholds an invalid mapping %j', change => {
   expect(buildPlan({...example,...change}).json).toBeUndefined();
+});
+
+it('suggests unambiguous schema fields without inferring units, actors or authentication', () => {
+  const tool = {name:'read',fields:['start','end','after'],required:[],output_examples:[
+    '/data/fills/0/tradeId','/data/fills/0/time','/data/fills/0/price','/data/fills/0/api_key','/next',
+  ]};
+  const suggestion = suggestFields(tool);
+  expect(suggestion).toEqual({rows:'/data/fills',shape:'list',ids:'/tradeId',timestamp:'/time',
+    metrics:[{name:'price',path:'/price',unit:'',unitPath:''}],cursor:'/next',cursorArg:'after',start:'start',end:'end'});
+  expect(suggestFields({...tool,output_examples:[...tool.output_examples,'/other/0/id']})).toBeUndefined();
+  expect(suggestFields({...tool,output_examples:[...tool.output_examples,'/data/fills/0/id']})?.ids).toBe('');
+});
+
+it('keeps HTTPS URLs and credentials outside a downloadable plan', () => {
+  render(<FeedMapping/>);
+  fireEvent.click(screen.getByText('Map another MCP tool or JSON export'));
+  fill('Reader','rest');
+  expect(screen.getByLabelText('Local environment prefix')).toHaveValue('SOURCE');
+  const plan = {...example,reader:'rest',env:'TICKER'};
+  expect(JSON.parse(buildPlan(plan).json!).custom).toMatchObject({reader:'rest',env:'TICKER',arguments:{}});
+  expect(buildPlan({...plan,env:'https://example.org'}).json).toBeUndefined();
 });

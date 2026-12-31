@@ -1,0 +1,17 @@
+[Unit]
+Description=Aether local financial feed preview
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/.local/share/aether-feeds
+EnvironmentFile=%h/.config/aether-feeds/reader.env
+ExecStart=%h/.local/share/aether-feeds/.venv-mcp/bin/python examples/mcp/workflow.py --plan local.plan.json --checkpoint state.sqlite3 --backfill ${FEED_START} now --lag 1200 --hours 1 --overlap-seconds 300 --watch 300
+Restart=on-failure
+RestartSec=60
+UMask=0077
+StandardOutput=null
+StandardError=journal
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

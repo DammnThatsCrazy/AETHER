@@ -36,13 +36,21 @@ export const intelligence = z.object({
   groups: z.array(z.object({
     subject: actor, providers: strings, instruments: strings, count: z.number(),
     dependencies: z.array(z.tuple([z.string(),z.string()])),
+    flows: z.object({excluded:strings, net:z.array(z.object({
+      provider:z.string(),network:z.string().nullable(),instrument:z.string().nullable(),unit:z.string(),amount:z.string(),
+    }))}).optional(),
     costs: z.object({
       omitted: strings,
       exclusions: z.array(z.object({ receipt: z.string(), metric: z.string(), reasons: strings })).optional(),
       components: z.array(z.object({ metric: z.string(), amount: z.string(), unit: z.string() })),
     }),
   })).optional(),
+  lineage: z.array(z.object({
+    first:z.string(),second:z.string(),kind:z.enum(['prior_receipt','shared_reference']),
+    across_sources:z.boolean(),reversal:z.boolean(),basis:z.string(),
+  })).optional(),
   matches: z.array(z.object({
+    role_mismatches:strings.optional(),unit_mismatches:strings.optional(),
     first: z.string(), second: z.string(), state: z.string(), differences: strings, compared: strings,
   })).optional(),
   shared: z.object({ providers: strings, instruments: strings }).optional(),

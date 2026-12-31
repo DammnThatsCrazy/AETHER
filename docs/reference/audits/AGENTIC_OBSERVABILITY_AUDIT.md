@@ -37,7 +37,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:d29d998b8b9749f67fd1fd7088fe11b39c855b560efcde3f5d04b28634f62ac4"
+  "services/api/actions/agentic_observability/": "sha256:55330d964691537f906e5b5ba168714e84c4b026afc1c6f09d0ca4f0cb5fff3f"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -705,6 +705,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | AgentMail-style message/attachment observation | `services/api/actions/agent_comm_observability/message_models.py` — observe messages, attachments, extractions |
 | AgentMail-style entity extraction observation | `services/api/actions/agent_comm_observability/extraction_models.py` — OTP, invoice, receipt, calendar intent, support routing |
 | x402 protocol observation (from observer perspective) | `services/api/graph/protocol_observability/` — observe challenges, requirements, signatures, verifications, settlements, resource access as seen by an external observer |
+| MCP receipt links and movements | Investigation reads expose explicit links only between visible receipts with a common actor. Unit and role mismatches limit corroboration. Primary-subject net flow excludes repeated or reversed references within the scan. |
 | MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Cost attribution distinguishes a payer and a payee from other participants. History cursors pin a cutoff and recheck access. Cost summaries cannot reconcile across scans. Fill commission aliases normalize at read time. Excluded amounts retain the field, reason and receipt. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement |
 | MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject. The receipt endpoint exposes declared reader aliases for public samples to support display hints. No unit is added to stored evidence |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |

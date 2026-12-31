@@ -1150,7 +1150,12 @@ def test_financial_reads_costs_conflicts_lineage_and_consent(spine_off):
     assert read("market", as_of=observed.isoformat())["reports"] == []
     assert [row["id"] for row in read("trace", receipt=c)["reports"]] == [c, a]
     assert read("outcome", receipt=c)["outcome"]["settlement_verified"] is False
-    assert read("reconcile", subject=agent)["matches"][0]["state"] == "conflicting"
+    reconciliation = read("reconcile", subject=agent)
+    assert reconciliation["matches"][0]["state"] == "conflicting"
+    assert any(link["kind"] == "prior_receipt" and link["first"] == a and link["second"] == c
+               for link in reconciliation["lineage"])
+    assert any(link["across_sources"] and link["kind"] == "shared_reference"
+               for link in reconciliation["lineage"])
     assert "conflicting_reports" in read("gaps", subject=agent)["gaps"]
     assert read("exposure", subject=user)["groups"][0]["count"] == 6
     assert read("relationships", subject=agent)["reports"][0]["participants"]
@@ -1388,3 +1393,30 @@ def test_financial_history_pages_past_500_on_postgres(monkeypatch):
             await conn.close()
 
     _run(exercise())
+
+
+def test_flow_scope_mismatches_and_explicit_references():
+    from actions.agentic_observability.intelligence import _flows, _lineage, _reconcile
+    from actions.agentic_observability.mcp_feed import MCPFeedObservation
+
+    def report(**fields):
+        return MCPFeedObservation.model_validate(_feed_item(**{
+            "subject": {"kind": "agent", "id": "trader"}, "correlation_id": "a"*64,
+            "metrics": {"net_flow": "1.0000000000000000001"}, "metric_units": {"net_flow": "ETH"},
+            "participants": {"payer": {"kind": "wallet", "id": "one"}}, "stage": "confirmed",
+            "activity": "transfer", "dimensions": {"network": "base"}, **fields,
+        }))
+
+    a = report()
+    b = report(provider="second", metric_units={"net_flow": "USDC"})
+    c = report(provider="third", participants={"payer": {"kind": "wallet", "id": "other"}})
+    items = [("a", a), ("b", b), ("c", c)]
+    matches, conflicts = _reconcile(items)
+    assert matches[0]["state"] == "unresolved" and matches[0]["unit_mismatches"] == ["net_flow"]
+    assert matches[1]["role_mismatches"] == ["payer"] and {"a", "c"} <= conflicts
+    assert not _lineage([("a", a), ("d", report(correlation_id="b"*64))])
+    assert not _lineage([("a", a), ("d", report(subject={"kind": "agent", "id": "other"}, participants={}))])
+    assert _flows(a.subject, items[:1], [a])["net"][0]["amount"] == "1.0000000000000000001"
+    assert _flows(a.subject, items[:1], [a,b])["excluded"] == ["a"]
+    assert not _flows(a.subject, items[:1], [a,report(stage="removed")])["net"]
+    assert not _flows(a.participants["payer"], items[:1], [a])["net"]

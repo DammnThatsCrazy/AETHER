@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { blankMetric, blankPlan, buildPlan, categories, dimensions, discovery, example, rowFields, stages, type PlanDraft } from './feed-plan';
+import { blankMetric, blankPlan, buildPlan, categories, dimensions, discovery, example, rowFields, stages, suggestFields, type PlanDraft } from './feed-plan';
 
 const input = 'mt-1 block w-full min-w-0 rounded-md bg-surface-base p-2 border border-border-default';
 const group = 'grid gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]';
@@ -17,6 +17,7 @@ export function FeedMapping() {
   const id = useId();
   const tool = parseTool(line);
   const mcp = draft.reader === 'mcp';
+  const suggested = tool && suggestFields(tool);
   const hints = rowFields(tool?.output_examples ?? [], draft.rows, draft.shape);
   const result = buildPlan(draft);
   const field = (key: Key, label: string, placeholder = '', suggest = false) =>
@@ -38,9 +39,9 @@ export function FeedMapping() {
       <div className={group}>
         <label>Reader<select className={input} value={draft.reader} onChange={e => {
           const reader = e.target.value;
-          reset({...blankPlan, reader, tool: reader === 'mcp' ? '' : 'read_export'});
+          reset({...blankPlan, reader, tool: reader === 'mcp' ? '' : reader === 'rest' ? 'read_resource' : 'read_export'});
         }}>
-          <option value="export">Local JSON export</option><option value="mcp">Read-only MCP tool</option>
+          <option value="export">Local JSON export</option><option value="mcp">Read-only MCP tool</option><option value="rest">HTTPS GET resource</option>
         </select></label>
         <label>Attribution<select className={input} value={draft.scope} onChange={e => set({...draft,scope:e.target.value,namespace:'',references:''})}>
           <option value="private">Private · one actor</option><option value="public">Public · context only</option>
@@ -58,7 +59,15 @@ export function FeedMapping() {
         {line && !tool && <p role="alert">Use one discovery line with tool and field names only.</p>}
         {tool && <p className="break-words">Required inputs to set locally in arguments · {tool.required.join(', ') || 'None'}
           <br/>Output paths · {tool.output_examples.join(' · ') || 'Check the provider schema'}</p>}
+        {suggested && <div className="space-y-1">
+          <button type="button" className={action} onClick={() => set({...draft,...suggested})}>Suggest fields from schema</button>
+          <p>Replaces row, metric and pagination inputs. Verify keys and times, then supply units. No identities are inferred.</p>
+        </div>}
         <div className={group}>{field('server','Server alias')}{field('tool','Read tool')}</div>
+      </> : draft.reader === 'rest' ? <>
+        {field('env','Local environment prefix','SOURCE')}
+        <p>Set the approved HTTPS resource locally in PREFIX_URL. Optional PREFIX_TOKEN and PREFIX_API_KEY stay local. Replace PREFIX with the alias above.</p>
+        <div className={group}>{field('server','Server alias')}{field('tool','Resource alias')}</div>
       </> : field('file','JSON file beside the plan','export.json')}
       <div className={group}>
         {field('provider','Provider','my_venue')}{field('integration','Stable stream alias','desk-01')}
@@ -102,7 +111,7 @@ export function FeedMapping() {
         <p className="my-2">Only use an agreed namespace and shared event reference. Never match on price or time alone.</p>
         <div className={group}>{field('namespace','Event namespace','payment-v1')}{field('references','Reference paths, comma separated','/payment_id',true)}</div>
       </details>}
-      {mcp && <details>
+      {draft.reader !== 'export' && <details>
         <summary className={action}>Pagination and history</summary>
         <p>Use a response-level cursor and its input name. Time arguments apply only to SDK backfills.</p>
         <div className={group}>{field('cursor','Next cursor path','/next')}{field('cursorArg','Cursor argument','cursor')}
@@ -111,7 +120,7 @@ export function FeedMapping() {
       {result.json && (!line || tool?.name === draft.tool) ? <>
         <details><summary className={action}>Review mapping</summary><pre className="max-h-52 overflow-auto">{result.json}</pre></details>
         <a className={action} download="custom.plan.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(result.json)}>Download source plan</a>
-        <p>Save in the extracted starter folder. {mcp && 'Add any required tool arguments in the local file. '}Check the read before starting the bridge. Each command can read your source.</p>
+        <p>Save in the extracted starter folder. {draft.reader !== 'export' && 'Add any required read arguments in the local file. '}Check the read before starting the bridge. Each command can read your source.</p>
         <code className="block break-all select-all">python examples/mcp/workflow.py --check-plan custom.plan.json</code>
         <code className="block break-all select-all">python examples/mcp/graph_server.py --origin {window.location.origin} --plan custom.plan.json</code>
         <p>Connect the bridge below and choose the custom source. Keep synthetic data out of real graphs.</p>

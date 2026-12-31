@@ -12,7 +12,7 @@ const report = z.object({
   correlation_id: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   metric_units: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),dimension).optional(),
   basis: z.enum(['source_reported','user_declared','inferred']).optional(),
-  channel: z.enum(['import', 'mcp', 'rest']), max_age_seconds: z.number().int().positive().optional(),
+  channel: z.enum(['import', 'mcp', 'rest', 'rpc']), max_age_seconds: z.number().int().positive().optional(),
   dimensions: z.object({ network: dimension, rail: dimension, instrument: dimension, currency: dimension }).strict(),
   metrics: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
     z.string().max(96).regex(/^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$/))

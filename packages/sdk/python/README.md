@@ -82,7 +82,8 @@ python examples/mcp/workflow.py --replay history.jsonl
 
 Generate a local history plan without connecting an account using
 `python examples/mcp/workflow.py --account-plan coinbase ETH-USD`.
-Kraken and Robinhood Crypto are also supported. The three history
+Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit and Hyperliquid
+are also supported. The eight history
 readers are experimental and tested against simulated responses.
 See the integration guide for read-only access, fee units, graph roles
 and window limits. Check excluded costs before comparing actors.
@@ -92,3 +93,20 @@ The SDK exposes `sync_windows` for bounded per-source progress. The CLI
 uses `--checkpoint` with `--backfill START END` or `--backfill START now`.
 Keep a separate private checkpoint for each destination and account.
 See the guide for late arrivals, retries and local scheduling.
+
+### Local wallet, HTTPS and history examples
+
+Use `python examples/mcp/workflow.py --catalog` for supported account
+instruments, chain arguments, public readers and template profiles.
+`--chain-plan base WATCH` generates a USDC transfer plan using a local
+`WATCH_URL` and `WATCH_WALLET`. Bitcoin and Solana plans report balance
+changes in native units. For a public HTTPS example, set `TICKER_URL` to
+`https://api.exchange.coinbase.com/products/ETH-USD/ticker` and run
+`python examples/mcp/workflow.py --check-plan examples/mcp/rest.plan.json`.
+
+For a checkpointed preview use the documented backfill command. Inspect
+progress using `--plan PLAN --health STATE` and pause or resume a named
+source with `--pause NAME` or `--resume NAME`. See the
+[integration guide](../../../docs/product/public/developers/mcp-feeds.md)
+for overlap controls, late reports, finality, independent window counts,
+the optional local user service and the Node 24 example.

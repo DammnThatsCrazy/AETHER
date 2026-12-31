@@ -7,6 +7,11 @@ const sources = Object.entries(library.profiles).flatMap(([profile,spec]) =>
 const accounts = [
   { name: 'coinbase', label: 'Coinbase Advanced Trade fills', symbols: ['ETH-USD', 'BTC-USD'] },
   { name: 'kraken', label: 'Kraken spot trades', symbols: ['XETHZUSD', 'XXBTZUSD'] },
+  { name: 'alpaca', label: 'Alpaca equity fills', symbols: ['AAPL', 'MSFT', 'SPY'] },
+  { name: 'okx', label: 'OKX spot fills', symbols: ['BTC-USDT', 'ETH-USDT'] },
+  { name: 'binance', label: 'Binance spot trades', symbols: ['BTCUSDT', 'ETHUSDT'] },
+  { name: 'bybit', label: 'Bybit linear executions', symbols: ['ETHUSDT', 'BTCUSDT'] },
+  { name: 'hyperliquid', label: 'Hyperliquid perpetual fills', symbols: ['ETH', 'BTC', 'SOL'] },
   { name: 'robinhood', label: 'Robinhood Crypto filled orders', symbols: ['ETH-USD', 'BTC-USD'] },
 ];
 const names = new Set(sources.map(s => s.provider));
@@ -16,12 +21,26 @@ export const SourceLibrary = memo(function SourceLibrary() {
   const [browsing, setBrowsing] = useState(false);
   const [account, setAccount] = useState(accounts[0]!);
   const [symbol, setSymbol] = useState(account.symbols[0]!);
+  const [chain,setChain] = useState('ethereum');
   const [search,setSearch] = useState('');
   const [network,setNetwork] = useState('');
   const filtered = sources.filter(s => [s.provider,s.profile,s.category,s.activity,...Object.keys(s.metrics)]
     .join(' ').replace(/_/g,' ').includes(search.toLowerCase().trim().replace(/_/g,' ')));
   return <>
     <FeedMapping />
+    <details className="text-xs">
+      <summary className="cursor-pointer font-semibold">Read blockchain history</summary>
+      <p className="my-2">Use your own trusted node. Set WATCH_URL and WATCH_WALLET in the local terminal. A monitored address does not prove ownership.</p>
+      <select className={input} aria-label="History network" value={chain} onChange={e => setChain(e.target.value)}>
+        {['ethereum','base','arbitrum','optimism','polygon','bitcoin','solana'].map(n =>
+          <option key={n} value={n}>{n} · {n === 'bitcoin' ? 'BTC' : n === 'solana' ? 'SOL' : 'USDC'}</option>)}
+      </select>
+      <p className="my-2">{chain === 'bitcoin' ? 'Latest confirmed page, six confirmations minimum. Net satoshis.' :
+        chain === 'solana' ? 'Latest 100 finalized signatures. Net lamports include transaction costs.' :
+        'Last 50 finalized blocks. Signed USDC transfers for the monitored address.'}</p>
+      <code className="block break-words select-all">python examples/mcp/workflow.py --chain-plan {chain} WATCH &gt; chain.plan.json</code>
+      <code className="block break-words select-all">python examples/mcp/graph_server.py --origin {window.location.origin} --plan chain.plan.json</code>
+    </details>
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold">Connect private account history</summary>
       <p className="my-2">Generate a local read plan for the last 24 hours. These experimental readers were tested with simulated accounts. Keep credentials on this device.</p>

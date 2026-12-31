@@ -19,10 +19,17 @@ authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
 The example pack includes 28 public reads, 233 starter mappings across 203 source names,
-three experimental account history readers, 23 detailed fixture mappings
+eight experimental account history readers, seven blockchain readers,
+23 detailed fixture mappings
 and a two-report relationship example. The MCP tool names and fixture
 shapes are illustrative. Check the actual server's tool
 schema, credentials and data license before using a live source.
+
+Use the graph for interactive imports, an installed SDK for application events,
+and the local reader for scheduled history. Keep the same account-specific
+integration ID and source record keys across these paths. An unlisted platform
+can supply a read-only MCP tool, authorized HTTPS resource or JSON export.
+Each path still needs a reviewed schema and permission to use the data.
 
 ## Pull from your graph
 
@@ -58,6 +65,32 @@ and **Coverage report** to check which sources have live readers.
 5. Close the panel and stop the bridge with Ctrl+C to end access. If
    localhost access is blocked, use the CLI below on an approved machine.
 
+### Read a wallet on a supported network
+
+Choose **Read blockchain history**. Use a different environment prefix
+for each monitored wallet. Supply `WATCH_URL` and `WATCH_WALLET` to the
+local process. Choose a trusted HTTPS mainnet node or Esplora API base.
+The node sees the requested address. Aether receives opaque event references,
+amounts, units, network, asset, stage, time and block height or slot. No signing
+key is required. Verify the wallet and your authority before assigning a
+subject. A public address alone establishes no ownership.
+
+```bash
+python examples/mcp/workflow.py --chain-plan ethereum WATCH > chain.plan.json
+python examples/mcp/workflow.py --check-plan chain.plan.json
+python examples/mcp/graph_server.py --origin http://localhost:5175 --plan chain.plan.json
+```
+
+| Network argument | Preview and history boundaries |
+|---|---|
+| `ethereum`, `base`, `arbitrum`, `optimism`, `polygon` | Signed native USDC Transfer logs only. The reader checks chain ID, token, finalized height and log block hash. It defaults to 50 blocks. Set integer `from_block` and `to_block` beside `reader` for up to 2,000 inclusive finalized blocks, or use a time window. Self-transfers contribute zero. |
+| `bitcoin` | Esplora address history. Net satoshis from inputs and outputs with at least six confirmations. Preview the latest confirmed page of up to 25 transactions. A time-window scan must exhaust history within ten pages. |
+| `solana` | Finalized signature and transaction reads. Net lamports include fees and other balance changes, including fees on failed transactions. Preview up to 100 signatures. A window scans at most ten pages. SPL token transfers need a separate mapping. |
+
+Choose small windows and a finality delay for active accounts. An upstream
+history limit or missing archive data can restrict coverage. A balance delta
+does not prove a counterparty, payment purpose or successful execution.
+
 ### Read private account history locally
 
 Open **Pull from MCP → Connect private account history**. Select a venue
@@ -70,6 +103,11 @@ The following are independent examples.
 python examples/mcp/workflow.py --account-plan coinbase ETH-USD > coinbase.plan.json
 python examples/mcp/workflow.py --account-plan kraken XETHZUSD > kraken.plan.json
 python examples/mcp/workflow.py --account-plan robinhood BTC-USD > robinhood.plan.json
+python examples/mcp/workflow.py --account-plan alpaca AAPL > alpaca.plan.json
+python examples/mcp/workflow.py --account-plan binance ETHUSDT > binance.plan.json
+python examples/mcp/workflow.py --account-plan okx ETH-USDT > okx.plan.json
+python examples/mcp/workflow.py --account-plan bybit ETHUSDT > bybit.plan.json
+python examples/mcp/workflow.py --account-plan hyperliquid ETH > hyperliquid.plan.json
 ```
 
 These readers are experimental. Their HTTP tests use simulated responses.
@@ -82,6 +120,11 @@ to the local process through your secret manager. Run one account per process.
 | Coinbase Advanced Trade | ETH-USD, BTC-USD | `COINBASE_VIEW_JWT` with view permission for [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills). Supply a fresh short-lived token before reading. The reader does not refresh it. |
 | Kraken Spot | XETHZUSD, XXBTZUSD | `KRAKEN_API_KEY` and base64 `KRAKEN_API_SECRET` with query closed orders and trades permission for [TradesHistory](https://docs.kraken.com/api/docs/rest-api/get-trade-history/). The provider defines this read as POST. Use a dedicated key with a millisecond nonce. |
 | Robinhood Crypto | ETH-USD, BTC-USD | `ROBINHOOD_API_KEY` and `ROBINHOOD_PRIVATE_KEY` with the base64 32-byte Ed25519 seed for [v1 order history](https://docs.robinhood.com/crypto/trading/). Only filled crypto orders are requested. This excludes securities and pending orders. |
+| Alpaca | AAPL, MSFT, SPY | `ALPACA_API_KEY` and `ALPACA_API_SECRET` for account FILL activity. The connector filters the account page to one symbol. |
+| Binance Spot | ETHUSDT, BTCUSDT | `BINANCE_API_KEY` and `BINANCE_API_SECRET` for signed trade history. Keep each window within 24 hours. |
+| OKX Spot | ETH-USDT, BTC-USDT | `OKX_API_KEY`, `OKX_API_SECRET` and `OKX_PASSPHRASE` for fills history. A fee charge becomes a positive cost, a rebate a negative cost. |
+| Bybit linear | ETHUSDT, BTCUSDT | `BYBIT_API_KEY` and `BYBIT_API_SECRET` for trade executions. The mapping leaves the fee currency unknown. |
+| Hyperliquid | ETH, BTC, SOL | `HYPERLIQUID_USER` is the public account address for user fills by time. Includes fees and closed P&L on these USDC-settled perpetuals. No signing key. |
 
 Review the plan before use. Change `integration_id` and, for fills,
 `correlation_namespace` to opaque account-specific labels. Keep them
@@ -246,6 +289,36 @@ within one plan reader. A successful read cannot prove complete history,
 correct attribution, consent, or API acceptance. The bridge reads again
 when you preview. Use the SDK for larger batches and per-row identities.
 
+### Suggest fields or connect an HTTPS reader
+
+In **Map another MCP tool or JSON export**, select the MCP reader and
+load the discovery output. If **Suggest fields from schema** appears,
+review the proposed row list, event ID, time, metrics and paging inputs.
+Ambiguous keys stay blank. Supply units, roles and any required arguments
+yourself. Keep an upstream transaction reference separate from the receipt
+ID Aether returns. For a rail, map authorization, capture, settlement and
+refund as distinct records. Only share a reference when the source guarantees
+it describes the same event. Preserve prior receipts for lifecycle changes.
+
+For an API without a suitable tool, select **HTTPS GET resource**.
+Try the included public Coinbase ticker plan first.
+
+```bash
+export TICKER_URL=https://api.exchange.coinbase.com/products/ETH-USD/ticker
+python examples/mcp/workflow.py --check-plan examples/mcp/rest.plan.json
+python examples/mcp/graph_server.py --origin http://localhost:5175 --plan examples/mcp/rest.plan.json
+```
+
+Set a query-free HTTPS URL in the local prefix's `_URL` variable.
+Optional `_TOKEN` and `_API_KEY` values supply a bearer token and
+X-API-Key. Use a dedicated prefix and review the target before adding
+credentials. Put non-secret filters in `arguments`. A cursor is passed
+as a parameter to the same URL. Redirects, repeated cursors, more than
+ten pages or a page over 8 MiB stop the read. Only enable
+`AETHER_REST_TRUST_ENV=1` or `AETHER_CHAIN_TRUST_ENV=1` for a trusted local
+proxy and certificate environment. Use a specific adapter or a reviewed
+MCP server for custom authentication, streaming or other protocols.
+
 ## Investigate a person, agent or wallet
 
 On the advanced graph select an existing actor and choose **Investigate
@@ -262,6 +335,19 @@ and earlier reports. **Check market at event** requires a matching
 instrument and public data already received by that time. A receipt
 that specifies currency or network also requires those dimensions to match. A backfill saved
 today cannot tell you what Aether knew yesterday.
+
+Open **Explore activity across sources** after an investigation.
+Select a receipt dot in **Timeline** to focus the graph. **Flow links**
+shows explicit prior receipts or shared references among visible reports
+with a common actor. **Exposure** counts reports per source. It cannot
+estimate portfolio value. Compare discrepancies in roles, amounts and
+units before relying on matching reports.
+
+Net flow uses signed `net_flow` values for the primary subject. Totals
+stay separate by provider, network, instrument and unit. Only booked
+source reports with a unit and a unique reference qualify. Reversals
+and repeated claims in the scanned evidence can exclude values. Check
+the reported gaps and time range. Never add paginated totals together.
 
 Choose a graph perspective to label matching series already on screen.
 Capital flow, exposure, delegation, agent economics, liquidity, risk
@@ -308,6 +394,8 @@ or query a unique integration ID and set the reader in its plan entry.
 
 | Reader | How to connect |
 |---|---|
+| `rest` | Supply the approved HTTPS GET resource locally. For history, use two distinct ISO time argument names in `window_args`. |
+| `chain` | Generate a network plan and supply a monitored address and node through the local environment. |
 | `account` | Generate a private account plan using the commands above. The provider determines the fixed history endpoint. |
 | `export` | Set `file` to a JSON file relative to the plan. Split files larger than 16 MiB. Use one account per graph tool. |
 | `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. When the server publishes an output schema, `output_examples` shows up to 80 example JSON Pointers through six levels. Local `$defs` and `definitions` references and bounded schema alternatives can suggest nested fields. External references are ignored. Array index 0 illustrates a row. Inspect actual shapes before mapping. |
@@ -326,7 +414,7 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --plan exampl
 ```
 
 Stop the earlier bridge first. A bridge plan can expose 1–50 reviewed
-export, MCP, Dune or CoinMarketCap readers, up to 100 records each.
+export, MCP, HTTPS, account, chain, Dune or CoinMarketCap readers, up to 100 records each.
 Assign participants in the graph. Use the workflow CLI for per-row
 identity aliases or prior receipts.
 
@@ -379,7 +467,7 @@ tenant, destination or configured MCP endpoint requires a separate file.
 Keep the same account for each plan. Rotating an environment credential
 does not identify an account change. Changing the window size is allowed.
 
-Use a windowed MCP tool, an account reader or a reviewed export.
+Use a windowed MCP or HTTPS reader, chain or account history, or a reviewed export.
 Fixture plans are preview-only. A checkpoint advances after all mapped
 rows receive valid acknowledgements in send mode. A restart may resend
 accepted rows from an unfinished window. Stable record IDs let Aether
@@ -387,6 +475,53 @@ acknowledge identical replays. For late arrivals, choose an overlap shorter
 than a window. The first read in each advancing cycle rechecks that many
 seconds. Data arriving later needs an explicit backfill. Choose a fresh
 snapshot file for each run if also using `--snapshot`.
+
+### Monitor progress and detect corrections
+
+Checkpointed CLI reads audit each complete window before delivery.
+Python callers can enable `audit=True` and receive the checked batch as
+the fourth callback argument. The file also holds opaque record IDs,
+times, fingerprints, pause state and health counters. Protect it as
+sensitive metadata. Earlier checkpoints only gain coverage for windows
+audited after the upgrade.
+
+```bash
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health demo.sqlite3 --stale-after 3600
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health demo.sqlite3 --pause openai_agents_sdk
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health demo.sqlite3 --resume openai_agents_sdk
+python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --checkpoint demo.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --hours 12 --recheck
+```
+
+Health reads the local file. A nonzero exit flags failed, stale or
+behind-schedule active sources. Pause applies between windows. Read
+`rows` for the last check and `late` and `empty_windows` for cumulative
+counts. Use `--lag 1200` with a checkpoint ending at `now` for a 20-minute
+delay. Adjust the lag for each chain. A completed fixed interval can
+replay its trailing step with `--recheck`. Replayed records keep their IDs.
+
+Use `require_nonempty: true` only for streams known to have activity.
+For independent control totals, add an `expected_counts` object beside
+`reader` with a count for every exact UTC window, for example
+`{"2026-06-01T00:00:00+00:00/2026-06-02T00:00:00+00:00": 25}`.
+Use fixed intervals without overlaps for this check. A mismatch, duplicate
+identity, changed or missing previously observed record, failed read or
+window above 10,000 records stops that source. Inspect the source and
+resolve errors before retrying. For an actual reversal preserve the old
+receipt and submit a separately identified correction referencing it.
+A journal cannot detect omissions outside checked windows or prove
+completeness without independent counts.
+
+For an optional Linux user service, extract the starter to
+`~/.local/share/aether-feeds`, install its `.venv-mcp` as above and
+place your reviewed windowed plan there as `local.plan.json`. Create
+a mode 0600 `~/.config/aether-feeds/reader.env` containing
+`FEED_START=2026-06-01T00:00:00Z` adjusted to your range and the required
+local variables. Review `examples/mcp/aether-feed.service` before copying it
+into `~/.config/systemd/user/`. Run `systemctl --user daemon-reload` and
+`systemctl --user enable --now aether-feed.service` in a running user
+manager. The example previews only, discards report output and logs counts.
+Use `systemctl --user disable --now aether-feed.service` to stop it.
+Across reboots the service needs the user manager to start again.
 
 ### Watch, backfill, subscribe and replay
 
@@ -511,6 +646,35 @@ component can still count. A matching reported reversal or removal excludes
 that event. Check omitted receipts. Unlinked duplicates and reports outside
 the scan or filters can still affect interpretation. Components stay
 separate by unit and metric.
+
+## Use the server SDK from Node
+
+With Node 24 or newer, run `node examples/mcp/node-feed.mjs` from
+the starter. It maps a synthetic agent request, reads an in-process MCP
+tool and verifies a simulated receipt without contacting an account.
+
+The server SDK exports `mapFinancialPage`, `pullFinancialMcp`,
+`submitFinancialReports` and `runFinancialWorkflow`. Use decimal strings
+for private measurements. Supply your own authenticated session and
+submission callback. For the fixed provider readers and checkpoint
+operations, activate the installed Python environment and run this
+from the extracted starter.
+
+```bash
+node --input-type=module <<'JS'
+import {runFinancialWorkflow} from './examples/mcp/financial-feed.ts'
+const result = await runFinancialWorkflow({
+  starterRoot: process.cwd(), plan: 'sample.plan.json', mode: 'check'
+})
+console.log(result.results)
+if (!result.ok) process.exitCode = 1
+JS
+```
+
+Only pass trusted local paths. This helper starts an isolated Python
+process and limits each output stream to 8 MiB. Use the streaming Python
+CLI for larger batches. Sending requires an explicit `mode: 'send'`,
+authorized subjects and the Aether credentials described below.
 
 ## Run the examples
 

@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:3f21be1a9a84edf878cca84bd5626edcfd6ac59a597f212cdfcbcb98b9b6b3bc"
+  "services/api/actions/": "sha256:cbdf6a7197e0d147de9c9e83c99be981f18a0d2bace7eabcc15fe3ffc9f4e704"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6061,6 +6061,14 @@ Agent events require `tenant_id`, `event_name`, `actor.actor_type`,
 **Event names (agentic family):** `agentic_account_observed`, `agentic_account_connected_observed`, `agentic_account_disconnected_observed`, `agent_budget_observed`, `agent_budget_changed_observed`, `agent_permission_observed`, `agent_mcp_connection_observed`, `agent_tool_observed`, `agent_tool_invocation_observed`, `agent_activity_observed`, `agent_risk_signal_observed`, `agent_notification_observed`
 
 #### Provider-independent MCP feeds
+
+Intelligence responses include `lineage` between visible receipts with
+a shared actor and explicit reference. Reconciliation lists
+`unit_mismatches` and `role_mismatches`. Group `flows.net` separates
+signed booked movements by provider, network, instrument and unit.
+`flows.excluded` identifies receipts omitted from that calculation.
+These values reflect bounded authorized evidence. Check gaps before
+interpreting a partial page.
 
 The [integration guide and runnable examples](../product/public/developers/mcp-feeds.md) cover
 market quotes, custom queries, perpetuals, wallets, payments and arbitrary

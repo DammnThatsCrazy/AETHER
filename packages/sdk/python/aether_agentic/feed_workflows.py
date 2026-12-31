@@ -248,7 +248,13 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
         for row in await account_history(feed, case["arguments"], scope, window):
             yield row
         return
-    elif reader == "mcp":
+    elif reader == "chain":
+        from aether_agentic.chain_reads import chain_history
+        for row in await chain_history(case, scope, window):
+            if inside(row):
+                yield row
+        return
+    elif reader in {"mcp", "rest"}:
         args = dict(case.get("arguments", {}))
         if window:
             names = case["window_args"]
@@ -256,6 +262,12 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
                     or any(not isinstance(k, str) or not k.strip() or k in args or k == feed.cursor_arg for k in names)):
                 raise ValueError("expected two distinct unbound time arguments")
             args.update(zip(names, (at.isoformat() for at in window)))
+        if reader == "rest":
+            from aether_agentic.rest_reads import read_rest
+            async for row in read_rest(case, feed, args, scope):
+                if inside(row):
+                    yield row
+            return
         async with session_for(case.get("env", "MCP")) as session:
             async for row in pull_mcp(session, feed, arguments=args, **scope):
                 if inside(row):
@@ -280,7 +292,7 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
 def graph_feed(name: str, case: dict) -> MCPFeed:
     """Validate the graph reader boundary before any provider access."""
     if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
-            or case["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account"}):
+            or case["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account", "rest", "chain"}):
         raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
     feed = MCPFeed(**case["feed"])
     if feed.subject_path is not None or feed.subject_alias is not None or feed.role_paths or feed.prior_path is not None:
