@@ -118,6 +118,7 @@ jobs:
           .venv/bin/python scripts/suite_worker.py \
             --worker-id "${{ matrix.worker.id }}" --worker-class pooled \
             --suite-ids '${{ toJson(matrix.worker.suite_ids) }}' \
+            --shards '${{ toJson(matrix.worker.shards) }}' \
             --dependency-profile "${{ matrix.worker.dependency_profile }}" \
             --runtime-class "${{ matrix.worker.runtime_class }}" \
             --output "$RUNNER_TEMP/suite-${{ matrix.worker.id }}.json"

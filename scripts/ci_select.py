@@ -68,6 +68,9 @@ def _validate(rules: dict, suites: dict) -> None:
     for c in rules.get("checks", []):
         if not (c.get("id") and (c.get("include") or c.get("always")) and c.get("run")):
             raise ValueError(f"ownership.yaml check needs id, run and include (or always): {c}")
+    named.update(rules.get("shards") or {})
+    if any(not isinstance(n, int) or n < 2 for n in (rules.get("shards") or {}).values()):
+        raise ValueError("ownership.yaml shards must be whole numbers of at least 2")
     unknown = sorted(named - set(suites))
     if unknown or DOCS_SUITE not in suites:
         raise ValueError(f"ownership.yaml names unknown suites: {unknown or [DOCS_SUITE]}")
@@ -149,27 +152,42 @@ def _result(mode, paths, selected, reasons, suites, checks=None, rules=None) -> 
     }
 
 
-SHARD_TARGET_SECONDS = 450  # registry `expected_runtime_seconds` budget per worker
+SHARD_TARGET_SECONDS = 95  # registry `expected_runtime_seconds` budget per worker
+NODE_SETUP_SECONDS = 45  # how much longer npm ci and the shared builds take than a Python install
 
 
-def _shard(ids: list[str], suites: dict, target: int) -> list[list[str]]:
-    """Balance suites into the fewest bins under `target` expected seconds (LPT)."""
-    cost = {i: int(suites[i].get("expected_runtime_seconds") or 0) for i in ids}
-    k = max(1, -(-sum(cost.values()) // target))
-    bins: list[list[str]] = [[] for _ in range(k)]
+Unit = tuple[str, int, int]  # suite id, shard number (from 1), shard count
+
+
+def _shard(ids: list[str], suites: dict, target: int, split: dict[str, int]) -> list[tuple[int, list[Unit]]]:
+    """Balance suites into the fewest bins under `target` expected seconds (LPT).
+
+    A suite in `split` is first cut into that many equal parts, which always land
+    in different bins. Returns (expected seconds, units) per bin.
+    """
+    cost: dict[Unit, int] = {}
+    for i in ids:
+        parts = split.get(i, 1)
+        seconds = int(suites[i].get("expected_runtime_seconds") or 0)
+        cost.update({(i, n, parts): -(-seconds // parts) for n in range(1, parts + 1)})
+    k = max(1, -(-sum(cost.values()) // target), *(split.get(i, 1) for i in ids))
+    bins: list[list[Unit]] = [[] for _ in range(k)]
     load = [0] * k
-    for i in sorted(ids, key=lambda x: (-cost[x], x)):
-        j = load.index(min(load))
-        bins[j].append(i)
-        load[j] += cost[i]
-    return [sorted(b) for b in bins if b]
+    for unit in sorted(cost, key=lambda u: (-cost[u], u)):
+        free = [j for j in range(k) if all(other[0] != unit[0] for other in bins[j])]
+        j = min(free, key=load.__getitem__)
+        bins[j].append(unit)
+        load[j] += cost[unit]
+    return [(seconds, sorted(b)) for seconds, b in zip(load, bins) if b]
 
 
-def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS) -> list[dict]:
+def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS,
+            split: dict[str, int] | None = None) -> list[dict]:
     """Group selected suites by (dependency_profile, runtime_class), sharded for parallelism.
 
     suite_worker.py requires every suite in a worker to share its profile and
-    runtime class, so shards never mix them.
+    runtime class, so shards never mix them. The longest worker, setup included, comes first: jobs
+    beyond the account's concurrency limit wait in this order.
     """
     sys.path.insert(0, str(ROOT))
     from scripts.lib.test_suites import load_dependency_profiles  # noqa: E402
@@ -182,15 +200,17 @@ def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS) -> l
     out = []
     for (profile, rc), ids in sorted(groups.items()):
         p = profiles[profile]
-        shards = _shard(ids, suites, target)
-        for n, shard in enumerate(shards, 1):
+        shards = _shard(ids, suites, target, split or {})
+        for n, (seconds, units) in enumerate(shards, 1):
             out.append({
                 "id": f"{profile}-{rc}" + (f"-{n}" if len(shards) > 1 else ""),
-                "suite_ids": shard, "dependency_profile": profile, "runtime_class": rc,
+                "suite_ids": [sid for sid, _, _ in units],
+                "shards": {sid: f"{part}/{parts}" for sid, part, parts in units if parts > 1},
+                "expected_seconds": seconds + (NODE_SETUP_SECONDS if profile.startswith("node-") else 0), "dependency_profile": profile, "runtime_class": rc,
                 "node_required": bool(p.get("node")),
                 "python_extra": p.get("python_extra") if profile != "ci-control" else None,
             })
-    return out
+    return sorted(out, key=lambda w: (-w["expected_seconds"], w["id"]))
 
 
 def main(argv=None) -> int:
@@ -205,7 +225,7 @@ def main(argv=None) -> int:
         rules, suites = load()
         paths = sorted(set(args.files)) if args.files is not None else changed_paths(args.base or "HEAD^", args.head)
         result = select(paths, rules, suites)
-        result["workers"] = workers(result, suites)
+        result["workers"] = workers(result, suites, split=rules.get("shards"))
     except Exception as exc:  # selector failure must fail the verdict, never pass silently
         print(f"ci_select: FAILED: {exc}", file=sys.stderr)
         return 2

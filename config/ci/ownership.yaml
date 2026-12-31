@@ -11,6 +11,14 @@ critical:
   - compliance
   - root-unit-security
 
+# Suites long enough to hold up the verdict alone: each is cut into this many
+# parts, which run on different workers. The runner must support it (vitest, or
+# scripts/run_pytest_files.py); scripts/suite_worker.py refuses any other.
+shards:
+  backend-unit: 2
+  experience360-journeys: 2  # one file is most of a part, so its expected time is twice the longer part
+  frontend-aether: 3
+
 # Text-only paths: selected suite is `docs` (static consistency) and nothing else.
 text_only:
   - "**/*.md"
