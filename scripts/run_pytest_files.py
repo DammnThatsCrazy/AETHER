@@ -43,9 +43,10 @@ def run_file(path: Path) -> tuple[Path, int, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--shard", default="1/1", help="run only shard n of count, as 'n/count'")
     parser.add_argument("--workers", type=int, default=min(16, os.cpu_count() or 1))
     args = parser.parse_args()
-    files = discover_test_files(args.paths)
+    files = select_shard(discover_test_files(args.paths), args.shard)
     if not files:
         print(f"no test files found below {', '.join(map(str, args.paths))}", file=sys.stderr)
         return 2
@@ -66,6 +67,14 @@ def main() -> int:
         print(f"\n{'=' * 72}\nFAILED FILE: {path}\n{'=' * 72}\n{output}")
     print(f"isolated pytest files: {len(files) - len(failures)} passed, {len(failures)} failed")
     return 1 if failures else 0
+
+
+def select_shard(files: list[Path], shard: str) -> list[Path]:
+    """Every count-th file from the n-th on: together the shards are exactly `files`."""
+    n, count = (int(part) for part in shard.split("/"))
+    if not 1 <= n <= count:
+        raise ValueError(f"shard {shard!r} is out of range")
+    return files[n - 1::count]
 
 
 if __name__ == "__main__":

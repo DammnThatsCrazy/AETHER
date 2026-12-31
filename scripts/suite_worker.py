@@ -34,11 +34,25 @@ def _resolve_command(command: list[str]) -> list[str]:
     return command
 
 
+def _shard_command(command: list[str], shard: str | None) -> list[str]:
+    """Limit a suite's command to one shard; refuse a runner that cannot be split."""
+    if shard is None:
+        return command
+    if command[:3] == ["npm", "run", "test"]:  # every npm `test` script here is vitest
+        return [*command, "--", f"--shard={shard}"]
+    if "scripts/run_pytest_files.py" in command:
+        return [*command, "--shard", shard]
+    raise ValueError(f"runner cannot be sharded: {command}")
+
+
 def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     suites = {suite.id: suite for suite in load_suites(ROOT / "config/test_suites.yaml")}
     suite_ids = json.loads(args.suite_ids)
     if not isinstance(suite_ids, list) or not suite_ids or not all(isinstance(item, str) for item in suite_ids):
         raise ValueError("--suite-ids must be a non-empty JSON array of strings")
+    shards = json.loads(args.shards)
+    if not isinstance(shards, dict) or not set(shards) <= set(suite_ids):
+        raise ValueError("--shards must map this worker's suite ids to 'n/count'")
     records: list[dict[str, Any]] = []
     worker_started = time.monotonic()
     overall_return = 0
@@ -55,7 +69,7 @@ def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         returncode = 0
         try:
             process = run_with_timeout(
-                _resolve_command(build_command(suite)),
+                _shard_command(_resolve_command(build_command(suite)), shards.get(suite_id)),
                 cwd=ROOT,
                 env={**os.environ, "CI": os.environ.get("CI", "true")},
                 timeout=int(suite.hard_runtime_budget_seconds),
@@ -74,6 +88,7 @@ def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         setup = _number(args.setup_seconds) if len(suite_ids) == 1 else (_number(args.setup_seconds) / len(suite_ids))
         record = {
             "suite": suite.id,
+            "shard": shards.get(suite_id),
             "status": "PASS" if returncode == 0 else "FAILED",
             "blocking": suite.release_class != "advisory",
             "dependency_profile": suite.dependency_profile,
@@ -96,6 +111,7 @@ def run_worker(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         }
         records.append(record)
         print(output, end="")
+        print(f"suite {suite.id} {record['status']} in {execution:.0f}s", flush=True)
     payload = {
         "schema_version": 1,
         "worker_id": args.worker_id,
@@ -113,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-id", required=True)
     parser.add_argument("--worker-class", choices=("pooled", "isolated"), required=True)
     parser.add_argument("--suite-ids", required=True, help="JSON array from the execution plan")
+    parser.add_argument("--shards", default="{}", help="JSON object: suite id -> 'n/count'")
     parser.add_argument("--dependency-profile", required=True)
     parser.add_argument("--runtime-class", choices=("tiny", "small", "medium", "heavy"), required=True)
     parser.add_argument("--setup-seconds", default="0")
