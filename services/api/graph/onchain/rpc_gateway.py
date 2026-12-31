@@ -257,7 +257,8 @@ class RPCGateway:
         payload = {
             "jsonrpc": "2.0",
             "id": self._request_count,
-            "method": method,
+            # ``sol_`` only marks Solana methods in the allowlist. Nodes do not know the prefix.
+            "method": method.removeprefix("sol_"),
             "params": params,
         }
         headers = {"content-type": "application/json"}

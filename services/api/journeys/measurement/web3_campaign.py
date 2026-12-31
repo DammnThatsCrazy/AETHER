@@ -15,7 +15,8 @@ from graph.web3.registries import Web3ObservationRepository
 from graph.web3.seed import CHAIN_SEED
 from journeys.measurement.engine.attribution_engine import _touchpoint_exclusion_reason
 from journeys.measurement.repositories import activity_repo, touchpoint_repo
-from journeys.measurement.web3_receipts import ADDRESS, HASH, evidence_id
+from journeys.measurement.web3_actions import SOLANA, is_solana, tx_key, wallet_key
+from journeys.measurement.web3_receipts import evidence_id
 from shared.common.common import parse_event_time, utc_now
 from shared.measurement.context import in_window
 
@@ -47,6 +48,8 @@ def eligible(row, tenant):
 
 
 def chain_id(value):
+    if is_solana(value):
+        return SOLANA
     text = str(value or "").lower().removeprefix("eip155:")
     if text in EVM_NETWORKS:
         return EVM_NETWORKS[text]
@@ -78,9 +81,9 @@ def _connection_history(tenant, rows):
         kind = row.get("activity_type")
         if kind not in WALLET_ACTIONS or not eligible(row, tenant) or not row.get("session_id"):
             continue
-        address = str(row.get("wallet_address") or "").lower()
+        address = wallet_key(row.get("wallet_address"))
         at = parse_event_time(row.get("occurred_at"))
-        if at and re.fullmatch(ADDRESS, address):
+        if at and address:
             changes[_connection_key(row, address)].append((at, kind, chain_id(row.get("chain_id"))))
 
     # The SDK reports the new chain only. Track one active network per wallet
@@ -115,9 +118,9 @@ def _connected_at(changes, row, sender):
 
 
 def receipt_key(row):
-    tx = str(row.get("tx_hash") or "").lower()
     chain = chain_id(row.get("chain_id"))
-    if chain and re.fullmatch(HASH, tx):
+    tx = tx_key(row.get("tx_hash"), chain)
+    if chain and tx:
         return evidence_id(row["tenant_id"], chain, tx)
     return None
 
@@ -283,6 +286,11 @@ def _owner(event, touches, hours):
     return None
 
 
+def action_kind(proof):
+    """Evidence stored before actions had kinds was a bridge or a direct transfer."""
+    return proof.get("kind") or ("bridge" if proof.get("message") else "transfer")
+
+
 def money(value):
     return format(value, ".2f") if value is not None else None
 
@@ -354,19 +362,20 @@ def summarize(
         if not clicks:
             continue
         owner = _owner(row, clicks, hours)
-        address = str(row.get("wallet_address") or "").lower()
+        address = wallet_key(row.get("wallet_address"))
         app = str(row.get("dapp_id") or row.get("app_id") or "unknown")
         chain = chain_id(row.get("chain_id"))
         if not chain:
             continue
         if not owner and any(campaign in (None, str(t["campaign_id"])) for t in clicks):
-            if re.fullmatch(ADDRESS, address):
+            if address:
                 ambiguous.add(address)
         if (
             row["activity_type"] in CONNECT
             and owner
             and campaign in (None, owner)
-            and re.fullmatch(ADDRESS, address)
+            and address
+            and address.startswith("0x") == (chain != SOLANA)
         ):
             connected.add((address, session, chain, app))
         elif row["activity_type"] in TX and owner:
@@ -439,12 +448,14 @@ def summarize(
         by_app = defaultdict(list)
         connections = defaultdict(list)
         routes = defaultdict(list)
+        kinds = defaultdict(list)
         for connection in connected:
             connections[connection[2:]].append(connection)
         for action in clean:
             by_app[action["chain"], action["app"]].append(action)
             if action.get("message"):
                 routes[action["chain"], action["destination_chain"]].append(action)
+            kinds[action_kind(action)].append(action)
         result["breakdown"] = [
             {"chain": chain, "app": app, **metrics(connections[chain, app], by_app[chain, app])}
             for chain, app in sorted(connections.keys() | by_app.keys())
@@ -453,6 +464,7 @@ def summarize(
             {"source": src, "destination": dst, "provider": "debridge", **metrics([], transfers)}
             for (src, dst), transfers in sorted(routes.items())
         ]
+        result["kinds"] = [{"kind": kind, **metrics([], group)} for kind, group in sorted(kinds.items())]
     return {
         **result,
         "state": "partial"
@@ -582,14 +594,14 @@ async def wallet_history(tenant, profile, items, include_campaigns):
 
     connections_by_actor = _connection_history(tenant, rows)
     for item in items:
-        address = str(item.get("address") or "").lower()
-        if not re.fullmatch(ADDRESS, address) or item["metadata"].get("tenant_id") != tenant:
+        address = wallet_key(item.get("address"))
+        if not address or item["metadata"].get("tenant_id") != tenant:
             continue
         history, events, seen = [], [], set()
         for row in rows:
             if not eligible(row, tenant):
                 continue
-            claimed = str(row.get("wallet_address") or "").lower()
+            claimed = wallet_key(row.get("wallet_address"))
             if claimed and claimed != address:
                 continue
             key = receipt_key(row)
@@ -604,7 +616,9 @@ async def wallet_history(tenant, profile, items, include_campaigns):
                 continue
             chain = chain_id(row.get("chain_id"))
             linked_chain = str(item["chain"] or "").lower()
-            if not chain or (linked_chain != "evm" and chain_id(linked_chain) != chain):
+            if not chain or (
+                linked_chain != ("svm" if chain == SOLANA else "evm") and chain_id(linked_chain) != chain
+            ):
                 continue
             kind = row["activity_type"]
             if kind in WALLET_ACTIONS and len(events) < 10:
@@ -625,7 +639,7 @@ async def wallet_history(tenant, profile, items, include_campaigns):
                 "chain": chain,
                 "timestamp": row["occurred_at"],
                 "status": proof.get("status", "observed"),
-                "transaction_type": "bridge" if proof.get("message") else "transaction",
+                "transaction_type": action_kind(proof) if proof.get("status") == "finalized" else "transaction",
             }
             if proof.get("usd") is not None and proof["status"] == "finalized":
                 tx["value_usd"] = proof["usd"]
@@ -677,7 +691,8 @@ async def ownership(tenant, profile, items):
                 verified[key] = max(instant, verified.get(key, instant))
     for item in items:
         chain = str(item.get("chain") or "").lower()
-        namespace = "eip155:" + chain_id(chain) if chain_id(chain) else chain
+        network = chain_id(chain)
+        namespace = "eip155:" + network if network and network != SOLANA else chain
         if (
             not namespace.startswith(("eip155:", "solana:"))
             or item["metadata"].get("tenant_id") != tenant

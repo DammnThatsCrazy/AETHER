@@ -1,4 +1,4 @@
-"""Recheck an explicit tenant/window of SDK observations with a trusted route policy."""
+"""Recheck an explicit tenant/window of SDK observations with a trusted policy."""
 
 from collections import Counter
 
@@ -11,6 +11,7 @@ from journeys.measurement.web3_campaign import (
     eligible,
     receipt_key,
 )
+from journeys.measurement.web3_actions import tx_key
 from journeys.measurement.web3_receipts import ReceiptWorker
 
 
@@ -21,17 +22,17 @@ async def refresh_window(worker: ReceiptWorker, start, end) -> dict:
         rows = await activity_rows(worker.tenant, start, end, snapshot)
     if len(rows) > LIMIT:
         raise ValueError("narrow the interval before processing")
-    hashes = {
-        r["tx_hash"].lower()
+    found = {
+        (chain, tx_key(r["tx_hash"], chain))
         for r in rows
         if eligible(r, worker.tenant)
         and r.get("activity_type") in TX
         and receipt_key(r)
-        and chain_id(r.get("chain_id")) == str(worker.route.source.chain)
+        and (chain := chain_id(r.get("chain_id"))) in worker.policy.chains
     }
     counts = Counter()
-    for tx in sorted(hashes):
-        proof = await worker.refresh(tx)
+    for chain, tx in sorted(found):
+        proof = await worker.refresh(tx, chain)
         counts[proof["status"]] += 1
         if proof["status"] == "finalized" and "usd" not in proof:
             counts["unpriced"] += 1
