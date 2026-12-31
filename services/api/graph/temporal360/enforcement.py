@@ -33,7 +33,8 @@ class GatewayPromotionRepository(BaseRepository):
         super().__init__("graph_gateway_promotions")
 
 
-_cache: dict[str, Any] = {"loaded_at": 0.0, "tenants": frozenset()}
+# -inf, not 0.0: the monotonic clock counts from boot, so 0.0 looks fresh on a machine just started.
+_cache: dict[str, Any] = {"loaded_at": float("-inf"), "tenants": frozenset()}
 
 
 def _now() -> str:
@@ -90,7 +91,7 @@ async def promoted_tenants(*, repo: Optional[GatewayPromotionRepository] = None,
 
 
 def invalidate_cache() -> None:
-    _cache["loaded_at"] = 0.0
+    _cache["loaded_at"] = float("-inf")
 
 
 async def effective_mode(global_mode: str, tenant_id: Optional[str], *, auto_enforce: bool) -> str:
