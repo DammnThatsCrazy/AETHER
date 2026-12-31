@@ -459,14 +459,14 @@ def test_control_finds_what_connects_agents():
 def test_crossings_need_a_shared_reference_and_comparable_amounts():
     book, ref = Book(), "c" * 64
 
-    def leg(network, amount, minutes, stage="settled", ref=ref, unit="USDC"):
-        return book.add(minutes, activity="bridge_leg", category="blockchain", dimensions={"network": network},
-                        metrics={"amount": amount}, metric_units={"amount": unit}, stage=stage, correlation_id=ref)
+    def leg(network, amount, minutes, stage="settled", ref=ref, unit="USDC", **roles):
+        return book.add(minutes, activity="bridge_leg", category="blockchain", dimensions={"network": network}, stage=stage,
+                        metrics={"amount": amount}, metric_units={"amount": unit}, correlation_id=ref, participants=roles)
 
-    out, into = leg("base", "100", 0, "confirmed"), leg("solana", "99.5", 4)
-    leg("base", "7", 1, ref="d" * 64)
+    out, into = leg("base", "-100", 0, "confirmed"), leg("solana", "99.5", 4)
+    leg("base", "-7", 1, ref="d" * 64)
     leg("base", "8", 1, ref=None)
-    leg("base", "9", 1, ref="e" * 64)
+    leg("base", "-9", 1, ref="e" * 64)
     leg("arbitrum", "0.003", 2, ref="e" * 64, unit="ETH")
     rows = {r["sent"]: r for r in book.run("capital")[0]["crossings"]}
     assert len(rows) == 3
@@ -476,6 +476,23 @@ def test_crossings_need_a_shared_reference_and_comparable_amounts():
     assert done["receipts"] == [out, into]
     assert rows["7"]["state"] == "open" and rows["7"]["issues"] == ["other_side_not_reported"]
     assert rows["9"]["difference"] is None and rows["9"]["issues"] == ["amounts_not_comparable"]
+
+    def crossing(first, second):
+        book.reports.clear()
+        leg("base", "100", 2, **first)
+        leg("solana", "99.5", 0, **second)
+        row, = book.run("capital")[0]["crossings"]
+        return row
+
+    # Each network keeps its own time, so the earlier leg is not the sending one.
+    row = crossing({"payer": BOT, "payee": VENDOR}, {"payer": VENDOR, "payee": BOT})
+    assert (row["from_network"], row["to_network"], row["seconds"], row["issues"]) == ("base", "solana", -120, [])
+    purse = {"kind": "wallet", "id": "purse"}
+    for sides in (({}, {}), ({"payer": BOT, "payee": purse}, {"payer": purse, "payee": BOT})):
+        row = crossing(*sides)
+        assert row["from_network"] is row["to_network"] is row["sent"] is None and row["state"] == "complete"
+        assert row["issues"] == ["direction_not_reported"] and row["networks"] == ["base", "solana"]
+        assert (row["amounts"], row["difference"], row["seconds"]) == (["100 USDC", "99.5 USDC"], "0.5", 120)
 
 
 def test_provider_failure_separates_reliance_from_alternatives():
@@ -615,3 +632,155 @@ def test_history_does_not_depend_on_arrival_order(spine_off):  # noqa: F811
         spent = sum(amount for at, amount in truth if at <= datetime.fromisoformat(change["at"]))
         assert Decimal(change["net_transfers"][0].split()[0]) == -spent
     assert read("replay")["frames"] == replay["frames"]
+
+
+def test_replay_keeps_a_payment_until_its_refund():
+    book, ref = Book(), "a" * 64
+    book.pay("100", 0, ref)
+    book.position("1", 60)
+    book.pay("100", 120, ref, stage="refunded")
+    changes = book.run("replay")[0]["changes"]
+    assert [c["net_transfers"] for c in changes] == [["-100 USD"], ["-100 USD"], []]
+
+
+def test_a_past_window_does_not_end_reporting():
+    book = Book()
+    for i in range(12):
+        book.add(i * 60, metrics={"requests": "1"}, activity="task")
+    book.pay("5", 660, "b" * 64, stage="authorized")
+    until = T0 + timedelta(hours=11)
+
+    def found(**kwargs):
+        signals = book.run("anomalies", **kwargs)[0]["signals"]
+        payment, = book.run("lifecycle", **kwargs)[0]["payments"]
+        return [s["signal"] for s in signals], payment["issues"]
+
+    assert found() == (["reporting_gap"], ["authorization_still_open"])
+    assert found(until=until) == found(continued=True) == ([], [])
+
+
+def test_the_newest_payments_stay_in_the_lifecycle_table():
+    book = Book()
+    paid = [book.pay("1", i) for i in range(60)]
+    open_ = book.pay("1", -1, stage="authorized")
+    rows = book.run("lifecycle")[0]["payments"]
+    assert [r["receipts"][0] for r in rows] == [open_, *paid[:-50:-1]]
+
+
+def _api():
+    async def seed():
+        await get_graph_client().connect()
+        for kind, item in ((VertexType.AGENT, BOT), (VertexType.AGENT, PEER), (VertexType.ORGANIZATION, SHOP),
+                           (VertexType.USER, OWNER)):
+            await get_graph_client().add_vertex(Vertex(kind, item["id"], {"tenantId": "tenant-a", "tenant_id": "tenant-a"}))
+
+    _run(seed())
+    client, count = _client(), iter(range(1, 1000))
+
+    def post(minutes=0, amount=None, stage="settled", **fields):
+        n = next(count)
+        money = {"metrics": {"amount": amount}, "metric_units": {"amount": "USD"}, "stage": stage} if amount else {}
+        item = _feed_item(**{"record_id": f"{n:064x}", "activity": "purchase", "category": "payment",
+                             "correlation_id": f"{n:064x}" if amount else None,
+                             "observed_at": (T0 + timedelta(minutes=minutes)).isoformat(), **money, **fields})
+        response = client.post(_FEED_PATH, json=item)
+        assert response.status_code == 201, response.text
+        return response.json()["observation_id"], item["record_id"]
+
+    def read(recipe, subject=BOT, **query):
+        response = client.post("/v1/observability/mcp/intelligence", json={"recipe": recipe, "subject": subject, **query})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return post, read
+
+
+PEER = {"kind": "agent", "id": "peer"}
+PAID = {"payer": BOT, "payee": SHOP}
+
+
+def _limit(agent="bot", **scope):
+    from repositories.repos import DelegationRepository
+
+    _run(DelegationRepository().grant(
+        "g-" + agent, "tenant-a", "shop", agent, starts_at=(T0 - timedelta(days=1)).isoformat(),
+        scope={"actions": ["purchase"], "limit_currency": "USD", **scope}))
+
+
+def test_a_daily_limit_counts_spending_outside_the_filters(spine_off):  # noqa: F811
+    post, read = _api()
+    _limit(daily_limit="100")
+    post(0, "90", subject=BOT)
+    paid, _ = post(5, "50", participants=PAID)
+    for query in ({}, {"since": (T0 + timedelta(minutes=2)).isoformat()}):
+        row, = read("delegation", **query)["reports"]
+        assert row["id"] == paid and row["authority"][0]["reasons"] == ["daily_limit_exceeded"]
+    # The same agent, seen from the shop. Its other purchase does not name the shop.
+    row, = read("delegation", SHOP)["reports"]
+    assert row["authority"][0]["reasons"] == ["daily_limit_exceeded"]
+
+
+def test_received_funds_are_not_spending(spine_off):  # noqa: F811
+    post, read = _api()
+    _limit(max_amount="100", daily_limit="100")
+    for payer in ({"payer": SHOP}, {}):
+        post(0, "5000", subject=BOT, participants={**payer, "payee": BOT, "approver": SHOP})
+    post(5, "10", participants=PAID)
+    data = read("delegation")
+    assert [a["status"] for row in data["reports"] for a in row["authority"]] == ["inside"]
+
+
+def test_a_corrected_report_is_not_checked_against_a_limit(spine_off):  # noqa: F811
+    post, read = _api()
+    _limit(max_amount="100", daily_limit="100")
+    wrong, record = post(0, "1000", participants=PAID)
+    post(1, "10", participants=PAID, supersedes_record_id=record)
+    data = read("delegation")
+    assert "outside_recorded_authority" not in data["gaps"]
+    assert next(r for r in data["reports"] if r["id"] == wrong)["authority"] == []
+
+
+def test_a_correction_that_names_another_payer_still_applies(spine_off, monkeypatch):  # noqa: F811
+    from actions.agentic_observability import intelligence
+    from governance.consent.authority import ConsentReceiptRepository
+
+    post, read = _api()
+    wrong, record = post(0, "500", participants=PAID)
+    data = read("capital")
+    assert data["analysis"]["sections"]["movements"][0]["amount"] == "500"
+    fixed, _ = post(1, "500", participants={"payer": PEER, "payee": SHOP}, supersedes_record_id=record)
+    data = read("capital")
+    assert data["analysis"]["sections"]["movements"] == [] and "corrected_reports" in data["gaps"]
+    assert reasons(data["analysis"]) == {wrong: ["corrected"]} and fixed not in str(data)
+    # A person who does not share this data stays hidden. The answer says only that a correction exists.
+    consent = ConsentReceiptRepository()
+    _run(consent.record("yes", "tenant-a", "financial_activity", "granted", subject_id="owner", mode="opt_in"))
+    _, record = post(2, "7", participants=PAID)
+    post(3, "7", participants={"payer": OWNER, "payee": SHOP}, supersedes_record_id=record)
+    _run(consent.record("no", "tenant-a", "financial_activity", "denied", subject_id="owner", mode="opt_in"))
+    data = read("capital")
+    assert "correction_withheld" in data["gaps"] and "owner" not in str(data)
+    # A correction on a newer page still applies to an older one.
+    monkeypatch.setattr(intelligence, "RECENT_LIMIT", 1)
+    page, seen = read("footprint"), {}
+    while True:
+        seen |= {r["id"]: r.get("corrected") for r in page["reports"]}
+        if "next_cursor" not in page:
+            break
+        page = read("footprint", cursor=page["next_cursor"])
+    assert seen[wrong] is True
+
+
+def test_an_instrument_filter_does_not_reopen_a_closed_position(spine_off):  # noqa: F811
+    post, read = _api()
+    held = dict(subject=BOT, activity="position", category="perpetuals")
+    gone, _ = post(0, dimensions={"instrument": "ETH-PERP"}, metrics={"quantity": "1", "notional": "100"},
+                   metric_units={"quantity": "ETH", "notional": "USD"}, **held)
+    account, _ = post(10, dimensions={"instrument": "ACCOUNT"}, metrics={"open_positions": "0"}, **held)
+    for recipe, section in (("portfolio", "holdings"), ("liquidation", "positions")):
+        analysis = read(recipe, instrument="ETH-PERP")["analysis"]
+        assert analysis["sections"][section] == [] and reasons(analysis) == {gone: ["not_in_latest_snapshot"]}
+        assert account not in str(analysis)
+    # The summary is still outside the chosen time.
+    earlier = read("portfolio", instrument="ETH-PERP", until=T0.isoformat())["analysis"]
+    assert len(earlier["sections"]["holdings"]) == 1

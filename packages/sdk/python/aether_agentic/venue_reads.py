@@ -59,7 +59,15 @@ def venue_plan(provider, symbol):
     return {provider: {"reader": "account", "arguments": {"symbol": symbol}, "feed": feed}}
 
 
-def venue_request(provider, symbol, start, end, cursor):
+def venue_parts(provider, start, now):
+    """The separate reads that one window needs, each with its own pages."""
+    if provider != "deribit":
+        return (None,)
+    # Deribit moves trades to a second set after 24 hours, with a short delay. An older window needs both.
+    return ("false",) if start >= now - timedelta(hours=23) else ("true", "false")
+
+
+def venue_request(provider, symbol, start, end, cursor, part=None):
     import httpx
 
     def iso(at):
@@ -119,7 +127,7 @@ def venue_request(provider, symbol, start, end, cursor):
         })
     if provider == "gemini":
         payload = base64.b64encode(json.dumps({
-            "request": "/v1/mytrades", "nonce": stamp, "symbol": symbol.lower(), "limit_trades": 500,
+            "request": "/v1/mytrades", "nonce": stamp, "symbol": symbol.lower(), "limit_trades": 1 if cursor else 500,
             "timestamp": left // 1000}).encode())
         sig = hmac.new(os.environ["GEMINI_API_SECRET"].encode(), payload, hashlib.sha384).hexdigest()
         # A POST by Gemini convention. This endpoint only reads past trades.
@@ -157,14 +165,14 @@ def venue_request(provider, symbol, start, end, cursor):
         pair = os.environ["DERIBIT_CLIENT_ID"] + ":" + os.environ["DERIBIT_CLIENT_SECRET"]
         return httpx.Request("GET", "https://www.deribit.com/api/v2/private/get_user_trades_by_instrument_and_time",
                              params={"instrument_name": symbol, "start_timestamp": left, "end_timestamp": right-1,
-                                     "count": 100, "sorting": "asc"},
+                                     "count": 100, "sorting": "asc", "historical": part},
                              headers={"Authorization": "Basic " + base64.b64encode(pair.encode()).decode()})
     if provider == "dydx":
         address = os.environ["DYDX_ADDRESS"]
         if not re.fullmatch(r"dydx1[02-9ac-hj-np-z]{38}", address):
             raise ValueError("expected a public account address")
         return httpx.Request("GET", "https://indexer.dydx.trade/v4/fills", params={
-            "address": address, "subaccountNumber": 0, "market": symbol, "marketType": "PERPETUAL", "limit": 100,
+            "address": address, "subaccountNumber": part, "market": symbol, "marketType": "PERPETUAL", "limit": 100,
             "page": cursor or "1", "createdBeforeOrAt": iso(end)})
     raise ValueError("unsupported venue")
 
@@ -179,7 +187,22 @@ def _negated(value) -> str:
     return text[1:] if text.startswith("-") else "-" + text
 
 
-def venue_page(provider, data, symbol, page=None, start=None):
+def _gemini_page(data, page, end):
+    """Check that a full page starts at the window, because the request cannot state an end."""
+    times = [int(trade["timestampms"]) for trade in data]
+    if page:
+        # The same request for one trade. It must return the oldest one, not the newest.
+        if times != [int(page)]:
+            raise ValueError("Gemini returned only newer trades, so this window cannot be read")
+        return [], None
+    if len(data) < 500:
+        return data, None
+    if end is None or max(times) < end.timestamp() * 1000:
+        raise ValueError("narrow the window")
+    return data, str(min(times))
+
+
+def venue_page(provider, data, symbol, page=None, start=None, end=None):
     """Normalize only completed trades. Keep the original decimal text and fee denomination."""
     cursor = None
     if provider == "bybit":
@@ -215,12 +238,13 @@ def venue_page(provider, data, symbol, page=None, start=None):
         cursor = _full_page(data, page)
     if not isinstance(data, list):
         raise ValueError("expected a trade page")
+    if provider == "gemini":
+        data, cursor = _gemini_page(data, page, end)
     if len(data) >= 100 and provider in {"okx", "alpaca"}:
         cursor = data[-1]["billId" if provider == "okx" else "id"]
         if not cursor:
             raise ValueError("missing continuation")
-    if provider == "hyperliquid" and len(data) >= 2000 or provider == "binance" and len(data) >= 101 or (
-            provider == "gemini" and len(data) >= 500):
+    if provider == "hyperliquid" and len(data) >= 2000 or provider == "binance" and len(data) >= 101:
         raise ValueError("narrow the window")
     rows = []
     for trade in data:
@@ -275,7 +299,8 @@ def venue_page(provider, data, symbol, page=None, start=None):
                       trade["side"])
             extra = dict(fee=trade["fee"], fee_asset=trade["fee_currency"])
         elif provider == "deribit":
-            if trade["instrument_name"] != symbol or trade["state"] != "filled":
+            # This is the state of the order. Every row is a completed trade, also when the order stayed open.
+            if trade["instrument_name"] != symbol or trade["state"] not in {"open", "filled", "cancelled", "archive"}:
                 raise ValueError("unexpected trade")
             values = trade["trade_id"], trade["timestamp"], trade["amount"], trade["price"], trade["direction"]
             extra = dict(fee=trade["fee"], fee_asset=trade["fee_currency"])

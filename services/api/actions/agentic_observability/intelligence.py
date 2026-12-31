@@ -18,9 +18,9 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from actions.agentic_observability.financial_analytics import (
-    ANALYTICS, BOOKED, REVERSED, analyse, booked_claims, canonical_metric, cost_fields, superseded,
+    ACCOUNT, ANALYTICS, BOOKED, REVERSED, analyse, booked_claims, canonical_metric, cost_fields, superseded,
 )
-from actions.agentic_observability.financial_authority import AuthorityReview
+from actions.agentic_observability.financial_authority import AuthorityReview, acting
 from actions.agentic_observability.mcp_feed import (
     FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, payload_intact, read_report,
 )
@@ -118,9 +118,13 @@ def _instant(at: str) -> datetime:
     return datetime.fromisoformat(at.replace("Z", "+00:00"))
 
 
+def _known(feed: MCPFeedObservation, received: str, cutoff: datetime) -> bool:
+    return _instant(received) <= cutoff and feed.observed_at <= cutoff
+
+
 def _within(q: EvidenceQuery, feed: MCPFeedObservation, received: str, cutoff: datetime) -> bool:
     return bool(
-        _instant(received) <= cutoff and feed.observed_at <= cutoff
+        _known(feed, received, cutoff)
         and (not q.since or feed.observed_at >= q.since)
         and (not q.until or feed.observed_at <= q.until)
         and (not q.provider or feed.provider == q.provider)
@@ -317,9 +321,6 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     gaps, candidates = set(), []
     if query.cursor:
         gaps.add("continued_history")
-        if position.before[1]:
-            # A newer scan can hold the correction of a record on this page.
-            gaps.add("newer_corrections_not_checked")
     if len(records) > RECENT_LIMIT:
         gaps.add("recent_scan_limit")
     scanned, beyond = records[:RECENT_LIMIT], set()
@@ -331,21 +332,29 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         older = [row for row in own if row["id"] not in held]
         beyond = {row["event_id"] for row in older}
         scanned += older
-    for row in scanned:
+
+    def read(row: dict) -> MCPFeedObservation | None:
         if row.get("tenant_id") != tenant or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp":
-            continue
+            return None
         if not payload_intact(row):
             gaps.add("invalid_record")
-            continue
+            return None
         raw = row["payload"]["properties"].get("mcpFeed")
         if not raw:
-            continue
+            return None
         try:
             feed = MCPFeedObservation.model_validate(raw)
         except ValidationError:
             gaps.add("invalid_record")
-            continue
-        if feed.tenant_id != tenant:
+            return None
+        return feed if feed.tenant_id == tenant and _known(feed, row["received_at"], cutoff) else None
+
+    # Reports outside the filters that still decide how the ones inside them read.
+    unfiltered = query.model_copy(update={"instrument": None})
+    aside = []
+    for row in scanned:
+        feed = read(row)
+        if feed is None:
             continue
         parties = list(feed.roles().values())
         if query.recipe == "market" or not subjects:
@@ -355,26 +364,55 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
                 continue
         elif query.recipe not in TENANT_WIDE and not any(s in parties for s in subjects):
             continue
-        if not _within(query, feed, row["received_at"], cutoff):
-            continue
-        if query.recipe in ("relationships", "delegation") and len(feed.subjects()) < 2:
+        if not _within(query, feed, row["received_at"], cutoff) or (
+                query.recipe in ("relationships", "delegation") and len(feed.subjects()) < 2):
+            if query.recipe == "delegation" or (
+                    query.recipe in ("portfolio", "liquidation") and feed.dimensions.get("instrument") == ACCOUNT
+                    and _within(unfiltered, feed, row["received_at"], cutoff)):
+                aside.append((row["event_id"], feed, row["received_at"]))
             continue
         candidates.append((feed.observed_at, row["event_id"], feed, row["received_at"]))
-    selected, rows, evidence = [], [], []
-    for _, event_id, feed, received in sorted(candidates, key=lambda c: c[:2], reverse=True):
-        # Never let a hidden co-participant's record affect counts or truncation.
-        if all([await allowed(p) for p in feed.subjects().values()]):
-            evidence.append((event_id, feed, received))
-    replaced = superseded(evidence)
+    selected, rows = [], []
+
+    async def accessible_to_caller(feed: MCPFeedObservation) -> bool:
+        return all([await allowed(p) for p in feed.subjects().values()])
+
+    # Never let a hidden co-participant's record affect counts or truncation.
+    evidence = [(event_id, feed, received)
+                for _, event_id, feed, received in sorted(candidates, key=lambda c: c[:2], reverse=True)
+                if await accessible_to_caller(feed)]
+    if query.recipe == "delegation":
+        # A daily limit counts everything the agent spent, also in reports that do not name the subject.
+        agents = set().union(*(acting(feed) for _, feed, _ in evidence)) - {s.id for s in subjects}
+        held = {row["id"] for row in scanned}
+        others = await BronzeRepository("sdk_events").find_feed_page(
+            tenant, before=position.before, limit=RECENT_LIMIT, parties=sorted(agents)) if agents else []
+        aside += [(row["event_id"], feed, row["received_at"]) for row in others
+                  if row["id"] not in held and (feed := read(row))]
+    context = [item for item in aside if await accessible_to_caller(item[1])]
+    replaced = superseded([*evidence, *context])
+    if evidence:
+        # A correction can name other actors, fall outside the filters or sit on a newer page.
+        held = {event_id for event_id, *_ in (*evidence, *context)}
+        corrections, withheld = [], []
+        for row in await BronzeRepository("sdk_events").find_feed_page(
+                tenant, limit=1000, corrects=sorted({feed.record_id for _, feed, _ in (*evidence, *context)})):
+            if row["event_id"] not in held and (feed := read(row)):
+                (corrections if await accessible_to_caller(feed) else withheld).append(
+                    (row["event_id"], feed, row["received_at"]))
+        replaced = superseded([*evidence, *context, *corrections])
+        if (superseded([*evidence, *withheld]) - replaced) & {event_id for event_id, *_ in evidence}:
+            gaps.add("correction_withheld")
     accessible = [feed for event_id, feed, _ in evidence if event_id not in replaced]
     analysis = None
     if query.recipe in ANALYTICS:
         analysis, found = await analyse(
             query.recipe, tenant=tenant, subject=query.subject, reports=evidence, cutoff=cutoff, allowed=allowed,
             instrument=query.instrument, shock=query.shock, outage=query.outage,
+            until=query.until, continued=bool(position.before[1]), replaced=replaced, context=context,
         )
         gaps |= found
-    authority = AuthorityReview(tenant, [r for r in evidence if r[0] not in replaced])
+    authority = AuthorityReview(tenant, [r for r in (*evidence, *context) if r[0] not in replaced])
     for event_id, feed, received in evidence:
         if query.recipe in TENANT_WIDE and query.subject not in feed.roles().values():
             continue
@@ -399,7 +437,8 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             item["delegation"] = await delegation_context(feed)
             if not item["delegation"] or any(d["status"] != "recorded" for d in item["delegation"]):
                 gaps.add("delegation_unconfirmed")
-            item["authority"] = await authority.check(event_id, feed)
+            # The source withdrew a replaced report, so it is not an action to check.
+            item["authority"] = [] if event_id in replaced else await authority.check(event_id, feed)
             for state, gap in (("outside", "outside_recorded_authority"), ("unknown", "authority_unknown")):
                 if any(a["status"] == state for a in item["authority"]):
                     gaps.add(gap)

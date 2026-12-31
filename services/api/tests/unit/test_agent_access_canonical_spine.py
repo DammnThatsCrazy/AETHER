@@ -1342,7 +1342,6 @@ def test_financial_history_continues_across_empty_scans_ties_and_late_imports(sp
         data = response.json()
         assert data["as_of"] == first["as_of"]
         assert "continued_history" in data["gaps"]
-        assert "newer_corrections_not_checked" in data["gaps"]
         seen.extend(r["id"] for r in data["reports"])
         cursor = data.get("next_cursor")
         assert len(seen) <= 4
@@ -1408,6 +1407,19 @@ def test_financial_history_pages_past_500_on_postgres(monkeypatch):
                     # The page keeps its order; the analysis still knows about the older report.
                     assert found["reports"] == [] and found["analysis"]["reports_considered"] == 501
                     assert found["next_cursor"]
+
+            # A correction applies to the actor it no longer names.
+            await graph.add_vertex(Vertex(VertexType.AGENT, "peer", {"tenantId": "tenant-a"}))
+            await graph.add_vertex(Vertex(VertexType.ORGANIZATION, "shop", {"tenantId": "tenant-a"}))
+            for i, payer in enumerate(("bot", "peer")):
+                fields = {"supersedes_record_id": "3" * 64} if i else {}
+                payload = {"properties": {"mcpFeed": _feed_item(record_id=f"{i + 3}" * 64, **fields, participants={
+                    "payer": {"kind": "agent", "id": payer}, "payee": {"kind": "organization", "id": "shop"}})}}
+                row = dict(base, payload=payload, payload_hash=_payload_bytes_and_hash(payload)[1], id=payer + "-paid",
+                           tenant_id="tenant-a", event_id=f"{i + 3}" * 32)
+                await conn.execute("INSERT INTO bronze_sdk_events VALUES ($1,'tenant-a',$2::jsonb)", row["id"], json.dumps(row))
+            found = await investigate("tenant-a", EvidenceQuery(recipe="footprint", subject={"kind": "agent", "id": "bot"}))
+            assert {r["id"]: r.get("corrected") for r in found["reports"]} == {"b" * 32: None, "3" * 32: True}
         finally:
             await conn.close()
 

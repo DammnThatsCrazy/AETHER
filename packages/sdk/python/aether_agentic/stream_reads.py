@@ -9,7 +9,7 @@ from collections import OrderedDict
 from decimal import Decimal
 
 from aether_agentic.assets import resolve_market
-from aether_agentic.http_reads import auth_headers, authorize, https_target
+from aether_agentic.http_reads import RateLimited, auth_headers, authorize, https_target
 from aether_agentic.mcp_feed import MCPFeed, _key, _read
 
 MAX_MESSAGE = 1_048_576
@@ -214,19 +214,39 @@ async def capture_stream(case, scope, *, connect=_connect) -> list[dict]:
     return rows[:reader.limit]
 
 
+async def _token(reader) -> None:
+    """Report a token endpoint that is briefly unavailable as a lost connection. A refusal stays an error."""
+    if not reader.env or not os.getenv(reader.env + "_OAUTH_URL"):
+        return
+    import httpx
+
+    try:
+        await reader.prepare()
+    except (httpx.TransportError, RateLimited) as error:
+        raise ConnectionError("token endpoint unavailable") from error
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code < 500:
+            raise
+        raise ConnectionError("token endpoint unavailable") from error
+
+
 async def follow_stream(case, scope, *, on_event=lambda event: None, connect=_connect, flush: float = 2.0,
-                        max_reconnects: int = 20, sleep=asyncio.sleep):
-    """Yield batches and reconnect with backoff. Gaps are reported, never filled in."""
+                        max_reconnects: int = 20, sleep=asyncio.sleep, stable: float = 60.0):
+    """Yield batches and reconnect with backoff. Gaps are reported, never filled in.
+
+    A connection that stayed up for ``stable`` seconds starts the count of failures again.
+    """
     from websockets.exceptions import WebSocketException
 
     reader, failures = _Reader(case, scope), 0
     loop = asyncio.get_running_loop()
     while True:
-        batch, missing = [], 0
+        batch, missing, opened = [], 0, None
         try:
-            await reader.prepare()
+            await _token(reader)
             async with connect(reader.url, reader.headers) as socket:
                 await reader.open(socket)
+                opened = loop.time()
                 due = loop.time() + flush
                 while True:
                     try:
@@ -249,6 +269,8 @@ async def follow_stream(case, scope, *, on_event=lambda event: None, connect=_co
                 on_event({"event": "sequence_gap", "missing": missing})
             if batch:
                 yield batch
+            if opened is not None and loop.time() - opened >= stable:
+                failures = 0
             failures += 1
             on_event({"event": "disconnected", "error": type(error).__name__, "attempt": failures})
             if failures > max_reconnects:

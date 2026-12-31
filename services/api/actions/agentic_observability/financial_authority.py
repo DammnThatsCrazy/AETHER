@@ -13,7 +13,7 @@ _NOT_DONE = REVERSED | {"denied", "failed", "expired", "cancelled", "quoted"}
 _SPENT = BOOKED | {"captured"}
 _HELD = frozenset({"position", "balance", "holding", "protocol_position", "prediction_position"})
 # A payee, principal or approver did not take the action.
-_ACTING = ("subject", "requester", "operator", "payer")
+_ACTING = ("requester", "operator", "payer")
 
 
 def _actions(feed: MCPFeedObservation) -> tuple[str, ...]:
@@ -31,6 +31,14 @@ def _actions(feed: MCPFeedObservation) -> tuple[str, ...]:
     if feed.category in {"blockchain", "wallet", "defi"} and feed.metrics.keys() & {"amount", "amount_atomic"}:
         return ("transfer_asset",)
     return ()
+
+
+def acting(feed: MCPFeedObservation) -> set[str]:
+    """Agents that took the reported action. The subject did only when nobody else paid and it was not paid."""
+    parties = [feed.participants[role] for role in _ACTING if role in feed.participants]
+    if feed.subject and "payer" not in feed.participants and feed.subject != feed.participants.get("payee"):
+        parties.append(feed.subject)
+    return {party.id for party in parties if party.kind == "agent"}
 
 
 def _spend(feed: MCPFeedObservation) -> tuple[str | None, str | None]:
@@ -95,16 +103,14 @@ class AuthorityReview:
             self.spent[agent] = [
                 self._observed(receipt, feed, agent, grants) for receipt, feed, _ in self.reports
                 if feed.stage in _SPENT and feed.basis == "source_reported" and _actions(feed)
-                and any(role in _ACTING and party.id == agent for role, party in feed.roles().items())
+                and agent in acting(feed)
             ]
         return self.spent[agent]
 
     async def check(self, receipt: str, feed: MCPFeedObservation) -> list[dict]:
         possible = _actions(feed)
-        parties = feed.roles()
-        agents = {parties[role].id for role in _ACTING if role in parties and parties[role].kind == "agent"}
         results = []
-        for agent in sorted(agents) if possible else []:
+        for agent in sorted(acting(feed)) if possible else []:
             grants, withheld = await self._recorded(agent)
             act = self._observed(receipt, feed, agent, grants)
             earlier = [prior for prior in self._spending(agent, grants)

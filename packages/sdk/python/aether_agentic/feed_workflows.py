@@ -74,9 +74,19 @@ async def session_for(prefix: str, *, handler=None):
         raise ValueError("use HTTPS for MCP")
     from aether_agentic.http_reads import authorize
 
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-        headers = await authorize(client, prefix, {})
-    async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=False) as client:
+    async def current() -> dict[str, str]:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as tokens:
+            return await authorize(tokens, prefix, {})
+
+    class CurrentToken(httpx.Auth):
+        """A followed resource outlives one token, so each request asks for the usable one."""
+
+        async def async_auth_flow(self, request):
+            request.headers.update(await current())
+            yield request
+
+    await current()  # refuse a wrong configuration before opening a session
+    async with httpx.AsyncClient(auth=CurrentToken(), timeout=30, follow_redirects=False) as client:
         async with streamable_http_client(url, http_client=client) as streams:
             async with ClientSession(*streams[:2], message_handler=handler) as session:
                 await session.initialize()

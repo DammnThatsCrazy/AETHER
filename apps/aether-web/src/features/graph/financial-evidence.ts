@@ -224,7 +224,10 @@ export function analysisMap(result: Investigation, frame: number): EvidenceMap {
     put(actor(row.actor), join('Relies on this provider', share && share + '%'),
       Array.isArray(row.alternatives) && row.alternatives.length ? '#fbbf24' : '#fb7185');
   }
-  for (const row of rows('crossings')) receipts(row, join(row.from_network, '→', row.to_network ?? 'unknown', row.state),
+  // Without a reported direction, name the networks and draw no arrow.
+  for (const row of rows('crossings')) receipts(row, row.from_network
+    ? join(row.from_network, '→', row.to_network ?? 'unknown', row.state)
+    : join(Array.isArray(row.networks) ? row.networks.join(' and ') : '', '· direction not reported ·', row.state),
     row.state === 'complete' ? '#34d399' : '#fbbf24');
   for (const row of rows('paths')) put(actor(row.to), 'Step ' + show(row.hop) + ' · ' + show(row.dependence_percent) + '%', '#fbbf24');
   for (const row of rows('movements')) {

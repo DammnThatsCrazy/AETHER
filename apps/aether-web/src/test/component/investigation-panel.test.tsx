@@ -248,6 +248,14 @@ it('checks public sources without a subject and marks incomplete ones in the gra
   expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ recipe: 'completeness', subject: undefined }));
 });
 
+it('draws a bridge arrow only for a reported direction', () => {
+  const crossing = (fields: object) => analysed('capital', { crossings: [
+    { networks: ['base', 'solana'], state: 'complete', receipts: ['abc'], ...fields }] });
+  expect(analysisMap(crossing({ from_network: 'solana', to_network: 'base' }), 0).get('feed')?.label).toBe('solana → base complete');
+  const unknown = analysisMap(crossing({ from_network: null, to_network: null }), 0).get('feed')?.label;
+  expect(unknown).toBe('base and solana · direction not reported · complete');
+});
+
 it('offers a command for each connector type', () => {
   render(<SourceLibrary/>);
   fireEvent.change(screen.getByLabelText('Connector type'), { target: { value: 'positions' } });

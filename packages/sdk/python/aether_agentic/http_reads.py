@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
@@ -13,6 +14,7 @@ from email.utils import parsedate_to_datetime
 MAX_BYTES = 8_388_608
 MAX_WAIT = 30
 ATTEMPTS = 3
+LOCK_WAIT = 180  # longer than one token exchange with its retries
 _RESERVED = {"host", "content-length", "content-type", "cookie", "connection", "transfer-encoding", "accept",
              "authorization", "proxy-authorization", "expect", "te", "trailer", "upgrade"}
 
@@ -116,6 +118,42 @@ def _https(value: str) -> str:
     return value
 
 
+def _usable(prefix: str, client_id: str) -> str | None:
+    known = _ACCESS.get((prefix, client_id))
+    return known[0] if known and known[1] > time.monotonic() else None
+
+
+@asynccontextmanager
+async def _sole_use(path: str):
+    """Read a refresh token and keep every other collector from it until its successor is saved."""
+    try:
+        import fcntl
+    except ImportError:  # Windows has no such lock. The guide asks for one token per collector there.
+        with open(path, encoding="utf-8") as file:
+            token = file.read(8192).strip()
+        yield token
+        return
+    deadline = time.monotonic() + LOCK_WAIT
+    while True:
+        file = open(path, encoding="utf-8")
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Saving replaces the file, so a lock on the old one protects nothing.
+            if os.path.samestat(os.fstat(file.fileno()), os.stat(path)):
+                break
+        except BlockingIOError:
+            if time.monotonic() > deadline:
+                file.close()
+                raise ValueError("another collector is using the refresh token") from None
+        except BaseException:
+            file.close()
+            raise
+        file.close()
+        await asyncio.sleep(0.1)
+    with file:
+        yield file.read(8192).strip()
+
+
 async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
     """Authorization headers, exchanging OAuth client credentials or a refresh token when they are configured."""
     headers = auth_headers(prefix, case)
@@ -125,17 +163,22 @@ async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
     if "Authorization" in headers:
         raise ValueError("configure one authorization method")
     client_id, secret = os.environ[prefix + "_CLIENT_ID"], os.getenv(prefix + "_CLIENT_SECRET")
-    known = _ACCESS.get((prefix, client_id))
-    if known and known[1] > time.monotonic():
-        return {**headers, "Authorization": "Bearer " + known[0]}
-    form, stored = {"grant_type": "client_credentials"}, os.getenv(prefix + "_REFRESH_TOKEN_FILE")
-    if stored:
-        with open(stored, encoding="utf-8") as file:
-            form = {"grant_type": "refresh_token", "refresh_token": file.read(8192).strip()}
-        if not form["refresh_token"]:
-            raise ValueError("the refresh token file is empty")
-    elif not secret:
-        raise ValueError("client credentials need a client secret")
+    token = _usable(prefix, client_id)
+    if token is None and (stored := os.getenv(prefix + "_REFRESH_TOKEN_FILE")):
+        async with _sole_use(stored) as refresh:
+            if not refresh:
+                raise ValueError("the refresh token file is empty")
+            token = _usable(prefix, client_id) or await _exchange(
+                client, prefix, endpoint, client_id, secret, {"grant_type": "refresh_token", "refresh_token": refresh}, stored)
+    elif token is None:
+        if not secret:
+            raise ValueError("client credentials need a client secret")
+        token = await _exchange(client, prefix, endpoint, client_id, secret, {"grant_type": "client_credentials"})
+    return {**headers, "Authorization": "Bearer " + token}
+
+
+async def _exchange(client, prefix: str, endpoint: str, client_id: str, secret: str | None, form: dict,
+                    stored: str | None = None) -> str:
     if scope := os.getenv(prefix + "_OAUTH_SCOPE"):
         form["scope"] = scope
     auth = None
@@ -162,7 +205,7 @@ async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
     lifetime = data.get("expires_in")
     if type(lifetime) is int and lifetime > 60:
         _ACCESS[prefix, client_id] = token, time.monotonic() + lifetime - 60
-    return {**headers, "Authorization": "Bearer " + token}
+    return token
 
 
 def _replace_secret(path: str, value: str) -> None:

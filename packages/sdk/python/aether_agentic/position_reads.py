@@ -147,6 +147,15 @@ def _signless(value, negative: bool) -> str:
     return "-" + text if negative else text
 
 
+def dydx_subaccounts(data) -> list[dict]:
+    """Every subaccount of the address, or the one named in DYDX_SUBACCOUNT."""
+    chosen = os.getenv("DYDX_SUBACCOUNT")
+    found = [s for s in data["subaccounts"] if not chosen or str(s["subaccountNumber"]) == chosen]
+    if not found:
+        raise ValueError("the address has no such subaccount")
+    return found
+
+
 def _positive(value):
     """Venues use zero, a blank or null when no liquidation price applies."""
     return value if value not in (None, "") and Decimal(str(value)) > 0 else None
@@ -173,12 +182,13 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
                    "margin_used": data["marginSummary"]["totalMarginUsed"],
                    "maintenance_margin": data["crossMaintenanceMarginUsed"]}
     elif provider == "dydx":
-        for state in data["subaccounts"]:
+        states = dydx_subaccounts(data)
+        for state in states:
             for p in state["openPerpetualPositions"].values():
                 if p["status"] != "OPEN":
                     raise ValueError("unexpected closed position")
                 add(p["market"], p["size"], entry_price=p["entryPrice"], unrealized_pnl=p["unrealizedPnl"])
-        equity = sum((Decimal(str(state["equity"])) for state in data["subaccounts"]), Decimal(0))
+        equity = sum((Decimal(str(state["equity"])) for state in states), Decimal(0))
         account = {"account_value": f"{equity:f}", "unit": "USDC"}
     elif provider == "binance":
         for p in data:
@@ -213,7 +223,8 @@ def _positions(provider: str, data, market: dict) -> tuple[list[dict], dict, str
             if p["instrument_name"] not in market:
                 add(p["instrument_name"], p["size"])  # counted as unlisted
                 continue
-            add(p["instrument_name"], p["size"], entry_price=p["average_price"], mark_price=p["mark_price"],
+            # For futures, "size" is the value in quote currency. "size_currency" is the coin quantity.
+            add(p["instrument_name"], _signless(p["size_currency"], p["direction"] == "sell"), entry_price=p["average_price"], mark_price=p["mark_price"],
                 liquidation_price=_positive(p.get("estimated_liquidation_price")),
                 unrealized_pnl=p["floating_profit_loss"], margin_used=p["initial_margin"],
                 maintenance_margin=p["maintenance_margin"], leverage=p.get("leverage"))
@@ -316,6 +327,8 @@ async def position_snapshot(case, scope) -> list[dict]:
                            "hold": None if held is None else f"{held:f}"})
         summary = {"listed_assets": len(result), "unlisted_assets": unlisted}
     if len({row["symbol"] for row in result}) != len(result):
+        if provider == "dydx":
+            raise ValueError("two dYdX subaccounts hold one market. Set DYDX_SUBACCOUNT and read them one at a time")
         raise ValueError("hedged positions need a separate mapping per side")
     result.append({"symbol": SUMMARY, "at": at, "snapshot": at, **summary})
     if len(result) > 100:

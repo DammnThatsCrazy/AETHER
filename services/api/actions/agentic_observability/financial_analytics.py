@@ -37,7 +37,7 @@ MAX_HOPS = 3
 _HOLDINGS = frozenset({"position", "balance", "holding", "protocol_position", "prediction_position"})
 _PAYMENT_STAGES = ("authorized", "captured", "settled", "refunded", "disputed", "charged_back", "voided")
 _PAYMENT_ONLY = frozenset({"authorized", "captured", "refunded", "disputed", "charged_back", "voided"})
-_ACCOUNT = "ACCOUNT"  # the summary record of one account snapshot
+ACCOUNT = "ACCOUNT"  # the summary record of one account snapshot
 _PRECISION = 2200  # preserves the full accepted decimal exponent range
 
 METHODS = {
@@ -237,24 +237,28 @@ def _holds(subject: FeedSubject, feed: MCPFeedObservation) -> bool:
     return subject in (feed.subject, feed.participants.get("wallet"), feed.participants.get("principal"))
 
 
-def _latest(reports: list[Evidence], holder: Callable[[MCPFeedObservation], Any]) -> tuple[list, list, list]:
+def _latest(reports: list[Evidence], holder: Callable[[MCPFeedObservation], Any],
+            context: Iterable[Evidence] = ()) -> tuple[list, list, list]:
     """Return current holdings, account summaries and exclusions.
 
     An account snapshot lists every open position. A position absent from the
-    newest one has closed, even though its last report is still on file.
+    newest one has closed, even though its last report is still on file. Reports in
+    ``context`` decide only that, because they are outside the caller's filter.
     """
+    unlisted = {r[0] for r in context}
     current, summaries, excluded = {}, {}, []
     ordered = sorted((r for r in reports if r[1].activity in _HOLDINGS), key=lambda r: (r[1].observed_at, r[2], r[0]))
     for item in ordered:
         feed = item[1]
         owner = holder(feed)
         if owner is None:
-            excluded.append({"receipt": item[0], "reasons": ["different_or_unknown_actor"]})
+            if item[0] not in unlisted:
+                excluded.append({"receipt": item[0], "reasons": ["different_or_unknown_actor"]})
             continue
         # One holder can have several accounts at one venue.
         reported = [_actor(a) if a else None for a in (feed.subject, feed.participants.get("wallet"))]
         account = (feed.provider, feed.integration_id, feed.activity, *reported, owner)
-        if feed.dimensions.get("instrument") == _ACCOUNT:
+        if feed.dimensions.get("instrument") == ACCOUNT:
             summaries[account] = item
         else:
             current[(account, tuple(sorted(feed.dimensions.items())))] = item
@@ -267,7 +271,7 @@ def _latest(reports: list[Evidence], holder: Callable[[MCPFeedObservation], Any]
             excluded.append({"receipt": item[0], "reasons": ["not_in_latest_snapshot"]})
         else:
             holdings.append((account[-1], item))
-    return holdings, list(summaries.values()), excluded
+    return holdings, [s for s in summaries.values() if s[0] not in unlisted], excluded
 
 
 def _mark(feed: MCPFeedObservation) -> tuple[Decimal | None, str | None, str | None]:
@@ -295,8 +299,10 @@ def _value(feed: MCPFeedObservation) -> tuple[Decimal | None, str | None]:
     return None, None
 
 
-def _portfolio(subject: FeedSubject, reports: list[Evidence], cutoff: datetime) -> tuple[dict, list, set]:
-    holdings, summaries, excluded = _latest(reports, lambda f: _actor(subject) if _holds(subject, f) else None)
+def _portfolio(subject: FeedSubject, reports: list[Evidence], cutoff: datetime,
+               context: list[Evidence]) -> tuple[dict, list, set]:
+    holdings, summaries, excluded = _latest(
+        [*reports, *context], lambda f: _actor(subject) if _holds(subject, f) else None, context)
     totals: dict = defaultdict(lambda: [Decimal(0), []])
     shares: dict = defaultdict(lambda: [Decimal(0), []])
     rows, gaps = [], set()
@@ -362,8 +368,10 @@ def _crosses(quantity: Decimal, price: Decimal, liquidation: Decimal) -> bool:
     return price <= liquidation if quantity > 0 else price >= liquidation
 
 
-def _liquidation(subject: FeedSubject, reports: list[Evidence], shock: Decimal | None) -> tuple[dict, list, set]:
-    holdings, summaries, excluded = _latest(reports, lambda f: _actor(subject) if _holds(subject, f) else None)
+def _liquidation(subject: FeedSubject, reports: list[Evidence], shock: Decimal | None,
+                 context: list[Evidence]) -> tuple[dict, list, set]:
+    holdings, summaries, excluded = _latest(
+        [*reports, *context], lambda f: _actor(subject) if _holds(subject, f) else None, context)
     positions, lending, models, gaps = [], [], [], set()
     for _, (receipt, feed, _) in holdings:
         health, _ = _number(feed, "health_factor")
@@ -436,7 +444,7 @@ def _liquidation(subject: FeedSubject, reports: list[Evidence], shock: Decimal |
 
 # --- Payments, profitability and capital ---------------------------------------------------------
 
-def _lifecycle(reports: list[Evidence], cutoff: datetime) -> tuple[dict, list, set]:
+def _lifecycle(reports: list[Evidence], end: datetime | None) -> tuple[dict, list, set]:
     payments, excluded = defaultdict(list), []
     for item in reports:
         feed = item[1]
@@ -492,7 +500,7 @@ def _lifecycle(reports: list[Evidence], cutoff: datetime) -> tuple[dict, list, s
                 issues.add("voided_after_capture")
             if "charged_back" in stages and "disputed" not in stages:
                 issues.add("chargeback_without_dispute")
-            if stages[-1] == "authorized" and cutoff - group[-1][1].observed_at > timedelta(days=7):
+            if end and stages[-1] == "authorized" and end - group[-1][1].observed_at > timedelta(days=7):
                 issues.add("authorization_still_open")
             rows.append({
                 "providers": sorted({feed.provider for _, feed, _ in group}), "unit": unit,
@@ -502,7 +510,8 @@ def _lifecycle(reports: list[Evidence], cutoff: datetime) -> tuple[dict, list, s
                 "issues": sorted(issues), "started_at": group[0][1].observed_at.isoformat(),
                 "updated_at": group[-1][1].observed_at.isoformat(), "receipts": [r[0] for r in group],
             })
-    rows.sort(key=lambda row: (not row["issues"], row["updated_at"]), reverse=False)
+    rows.sort(key=lambda row: row["updated_at"], reverse=True)
+    rows.sort(key=lambda row: not row["issues"])
     totals: dict = defaultdict(lambda: [0, *[Decimal(0)] * len(_PAYMENT_STAGES)])
     for row in rows:
         if row["unit"]:
@@ -648,6 +657,21 @@ def _capital(subject: FeedSubject, reports: list[Evidence]) -> tuple[dict, list,
     }, excluded, {"excluded_movements"} if excluded else set()
 
 
+def _sending_leg(ends: list[MCPFeedObservation]) -> int | None:
+    """Which leg the money left from, or None. Two networks do not share a clock, so times cannot tell."""
+    amounts = [_number(feed, "amount")[0] or Decimal(0) for feed in ends]
+    if len(ends) == 1:
+        return 0 if amounts[0] < 0 else None
+    if len(ends) != 2:
+        return None
+    if min(amounts) < 0 < max(amounts):
+        return amounts.index(min(amounts))
+    # The traveller pays on one network and is paid on the other. A bridge operator does the reverse.
+    found = {i for i in (0, 1) for payer in [ends[i].participants.get("payer")]
+             if payer and payer.kind != "organization" and payer == ends[1 - i].participants.get("payee")}
+    return found.pop() if len(found) == 1 else None
+
+
 def _crossings(reports: list[Evidence]) -> list[dict]:
     """Bridge legs that name one shared event. Matching amounts or times alone never join two networks."""
     legs = defaultdict(list)
@@ -659,7 +683,7 @@ def _crossings(reports: list[Evidence]) -> list[dict]:
     rows = []
     for group in legs.values():
         group.sort(key=lambda r: (r[1].observed_at, r[0]))
-        networks = list(dict.fromkeys(f.dimensions["network"] for _, f, _ in group))
+        networks = sorted(dict.fromkeys(f.dimensions["network"] for _, f, _ in group))
         ends = [next(f for _, f, _ in reversed(group) if f.dimensions["network"] == n) for n in networks]
         issues = set()
         if len(networks) == 1:
@@ -670,19 +694,29 @@ def _crossings(reports: list[Evidence]) -> list[dict]:
             issues.add("returned_or_failed")
         elif any(f.stage not in BOOKED for f in ends):
             issues.add("not_settled")
-        (sent, unit), (received, other) = _number(ends[0], "amount"), (
-            _number(ends[1], "amount") if len(ends) == 2 else (None, None))
-        same = sent is not None and received is not None and unit is not None and unit == other
+        leaving = _sending_leg(ends)
+        if leaving:
+            networks.reverse()
+            ends.reverse()
+        known = leaving is not None
+        if not known:
+            issues.add("direction_not_reported")
+        amounts = [(None if amount is None else abs(amount), unit) for amount, unit in (_number(f, "amount") for f in ends)]
+        (first, unit), (second, other) = [*amounts, (None, None)][:2] if len(ends) < 3 else [(None, None)] * 2
+        same = first is not None and second is not None and unit is not None and unit == other
         if len(ends) == 2 and not same:
             issues.add("amounts_not_comparable")
-        if same and received > sent:
+        if known and same and second > first:
             issues.add("received_above_sent")
+        apart = _seconds(ends[1].observed_at - ends[0].observed_at) if len(ends) == 2 else None
         rows.append({
-            "from_network": networks[0], "to_network": networks[1] if len(networks) == 2 else None,
+            "from_network": networks[0] if known else None, "to_network": networks[1] if known and len(ends) == 2 else None,
+            "networks": networks, "amounts": [f"{_text(a)} {u or 'unknown unit'}" for a, u in amounts if a is not None],
             "providers": sorted({f.provider for _, f, _ in group}),
-            "sent": _text(sent), "sent_unit": unit, "received": _text(received), "received_unit": other,
-            "difference": _text(sent - received) if same else None,
-            "seconds": _seconds(ends[1].observed_at - ends[0].observed_at) if len(ends) == 2 else None,
+            "sent": _text(first) if known else None, "sent_unit": unit if known else None,
+            "received": _text(second) if known else None, "received_unit": other if known else None,
+            "difference": _text(first - second if known else abs(first - second)) if same else None,
+            "seconds": apart if known or apart is None else abs(apart),
             "state": "complete" if len(ends) == 2 and not issues & {"returned_or_failed", "not_settled"} else "open",
             "issues": sorted(issues), "receipts": [r[0] for r in group],
         })
@@ -828,27 +862,26 @@ def _replay(subject: FeedSubject, reports: list[Evidence]) -> tuple[dict, list]:
     if len(times) > FRAMES:
         step = (times[-1] - times[0]) / (FRAMES - 1)
         times = [times[0] + step * i for i in range(FRAMES - 1)] + [times[-1]]
-    movements = {receipt: (unit, amount if payee == subject else -amount)
-                 for receipt, _, payer, payee, unit, amount in _transfers(reports)[0] if subject in (payer, payee)}
     frames, changes, position = [], [], 0
     seen: dict[str, bool] = {}
-    net: dict = defaultdict(Decimal)
     for at in times:
         arrived = []
         while position < len(ordered) and ordered[position][1].observed_at <= at:
             arrived.append(ordered[position])
             position += 1
         new, active = [], []
-        for receipt, feed, _ in arrived:
+        for _, feed, _ in arrived:
             series = feed_series_id(feed.tenant_id, feed)
             if series not in seen:
                 new.append(series)
             if series not in active:
                 active.append(series)
             seen[series] = feed.stage not in REVERSED
-            if receipt in movements:
-                unit, amount = movements[receipt]
-                net[unit] += amount
+        # A later refund had not happened yet, so each moment nets only the reports up to it.
+        net: dict = defaultdict(Decimal)
+        for _, _, payer, payee, unit, amount in _transfers(ordered[:position])[0]:
+            if subject in (payer, payee):
+                net[unit] += amount if payee == subject else -amount
         frames.append({
             "at": at.isoformat(), "active": active[:SECTION_LIMIT], "new": new[:SECTION_LIMIT],
             "visible": [s for s, live in seen.items() if live][:200],
@@ -863,7 +896,7 @@ def _replay(subject: FeedSubject, reports: list[Evidence]) -> tuple[dict, list]:
     return {"changes": changes}, frames
 
 
-def _anomalies(reports: list[Evidence], cutoff: datetime) -> dict:
+def _anomalies(reports: list[Evidence], end: datetime | None) -> dict:
     signals = []
 
     def signal(kind: str, at: datetime, receipts: list[str], feed: MCPFeedObservation, **detail) -> None:
@@ -906,10 +939,9 @@ def _anomalies(reports: list[Evidence], cutoff: datetime) -> dict:
         steps = [_seconds(b - a) for a, b in zip(times, times[1:]) if b > a]
         if len(steps) >= 8:
             usual = median(steps)
-            pairs = [*zip(items, items[1:]), (items[-1], None)]
+            pairs = [*zip(items, items[1:]), *([(items[-1], None)] if end else [])]
             for (receipt, before, _), after in pairs:
-                end = after[1].observed_at if after else cutoff
-                gap = _seconds(end - before.observed_at)
+                gap = _seconds((after[1].observed_at if after else end) - before.observed_at)
                 if gap > max(3600, 5 * usual):
                     signal("reporting_gap", before.observed_at, [receipt, *([after[0]] if after else [])], feed,
                            metric="seconds", value=str(gap), typical=str(int(usual)))
@@ -1103,9 +1135,17 @@ def _completeness(reports: list[Evidence], replaced: set[str], cutoff: datetime)
 async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, reports: list[Evidence],
                   cutoff: datetime, allowed: Callable[[FeedSubject], Awaitable[bool]],
                   instrument: str | None = None, shock: Decimal | None = None,
-                  outage: str | None = None) -> tuple[dict, set[str]]:
-    """Run one analytic recipe over every accessible report in this scan, not only the displayed page."""
-    replaced = superseded(reports)
+                  outage: str | None = None, until: datetime | None = None, continued: bool = False,
+                  replaced: set[str] | None = None, context: Iterable[Evidence] = ()) -> tuple[dict, set[str]]:
+    """Run one analytic recipe over every accessible report in this scan, not only the displayed page.
+
+    ``replaced`` may name corrections outside these reports. ``context`` holds account summaries outside
+    the instrument filter. On a ``continued`` page, newer reports exist, so its end is not an end of reporting.
+    """
+    replaced = superseded(reports) if replaced is None else replaced
+    context = [r for r in context if r[0] not in replaced]
+    replaced = replaced & {r[0] for r in reports}
+    end = None if continued else min(cutoff, until or cutoff)
     current = [r for r in reports if r[0] not in replaced]
     excluded = [{"receipt": r, "reasons": ["corrected"]} for r in sorted(replaced)]
     gaps, frames = {"corrected_reports"} if replaced else set(), None
@@ -1116,11 +1156,11 @@ async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, repo
             sections, found = _completeness(reports, replaced, cutoff)
             excluded = []
         elif recipe == "portfolio":
-            sections, more, found = _portfolio(subject, current, cutoff)
+            sections, more, found = _portfolio(subject, current, cutoff, context)
         elif recipe == "liquidation":
-            sections, more, found = _liquidation(subject, current, shock)
+            sections, more, found = _liquidation(subject, current, shock, context)
         elif recipe == "lifecycle":
-            sections, more, found = _lifecycle(current, cutoff)
+            sections, more, found = _lifecycle(current, end)
         elif recipe == "profitability":
             sections, more, found = _profitability(subject, current)
         elif recipe == "capital":
@@ -1128,7 +1168,7 @@ async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, repo
         elif recipe == "replay":
             sections, frames = _replay(subject, current)
         elif recipe == "anomalies":
-            sections = _anomalies(current, cutoff)
+            sections = _anomalies(current, end)
     if recipe in ("control", "propagation"):
         parties = {s.id: s for _, f, _ in current for s in f.subjects().values()}
         parties.pop(subject.id, None)

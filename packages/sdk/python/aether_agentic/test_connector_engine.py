@@ -590,10 +590,10 @@ POSITION_PAGES = {
         {"instType": "SWAP", "instId": "ETH-USDT-SWAP", "posSide": "short", "pos": "2", "avgPx": "100", "markPx": "110",
          "liqPx": "", "lever": "10", "upl": "-20", "imr": "22", "mmr": "11"}]}, "ETH-USDT-PERP", "contracts"),
     "deribit": ({"result": [
-        {"instrument_name": "ETH_USDC-PERPETUAL", "size": -2, "average_price": 100, "mark_price": 110.5,
+        {"instrument_name": "ETH_USDC-PERPETUAL", "size": -221, "size_currency": -2, "direction": "sell", "average_price": 100, "mark_price": 110.5,
          "estimated_liquidation_price": None, "floating_profit_loss": -20, "initial_margin": 22,
          "maintenance_margin": 11, "leverage": 10}]}, "ETH-USDC-PERP", "ETH"),
-    "dydx": ({"subaccounts": [{"equity": "50", "openPerpetualPositions": {"ETH-USD": {
+    "dydx": ({"subaccounts": [{"subaccountNumber": 0, "equity": "50", "openPerpetualPositions": {"ETH-USD": {
         "market": "ETH-USD", "status": "OPEN", "size": "-2", "entryPrice": "100", "unrealizedPnl": "-20"}}}]},
         "ETH-PERP", "ETH"),
     "alpaca": ([{"symbol": "AAPL", "side": "short", "qty": "2", "avg_entry_price": "100", "current_price": "110",
@@ -644,8 +644,25 @@ def test_snapshots_cover_every_settlement_and_subaccount(monkeypatch):
     assert dict(calls[0].url.params) == {"currency": "any"}
     main, = POSITION_PAGES["dydx"][0]["subaccounts"]
     btc = {"market": "BTC-USD", "status": "OPEN", "size": "1", "entryPrice": "9", "unrealizedPnl": "0"}
-    serve(monkeypatch, lambda *_: {"subaccounts": [main, {"equity": "0.5", "openPerpetualPositions": {"BTC-USD": btc}}]})
+    serve(monkeypatch, lambda *_: {"subaccounts": [main, {"subaccountNumber": 1, "equity": "0.5",
+                                                                  "openPerpetualPositions": {"BTC-USD": btc}}]})
     assert summary("dydx") == {"open_positions": "2", "unlisted_positions": "0", "account_value": "50.5"}
+    serve(monkeypatch, lambda *_: {"subaccounts": [main, {**main, "subaccountNumber": 128, "equity": "7"}]})
+    with pytest.raises(ValueError, match="DYDX_SUBACCOUNT"):
+        summary("dydx")
+    monkeypatch.setenv("DYDX_SUBACCOUNT", "128")
+    assert summary("dydx") == {"open_positions": "1", "unlisted_positions": "0", "account_value": "7"}
+    monkeypatch.setenv("DYDX_SUBACCOUNT", "9")
+    with pytest.raises(ValueError, match="no such subaccount"):
+        summary("dydx")
+
+
+def test_deribit_position_needs_its_coin_quantity(monkeypatch):
+    _accounts(monkeypatch)
+    row = {k: v for k, v in POSITION_PAGES["deribit"][0]["result"][0].items() if k != "size_currency"}
+    serve(monkeypatch, lambda *_: {"result": [row]})
+    with pytest.raises(KeyError):
+        collect(position_plan("deribit", "positions")["deribit_positions"])
 
 
 def test_unlisted_and_closed_positions_are_counted(monkeypatch):
@@ -705,11 +722,14 @@ NEW_VENUES = {
 }
 
 
+SUBACCOUNTS = {"subaccounts": [{"subaccountNumber": 0}]}
+
+
 @pytest.mark.parametrize("venue", NEW_VENUES)
 def test_additional_venue_fills(monkeypatch, venue):
     _accounts(monkeypatch)
     symbol, host, data, fee = NEW_VENUES[venue]
-    calls = serve(monkeypatch, lambda *_: data)
+    calls = serve(monkeypatch, lambda request, _: SUBACCOUNTS if "/addresses/" in request.url.path else data)
     case = account_plan({}, venue, symbol)[venue]
     row, = asyncio.run(graph_preview(venue, case, base=None))
     assert calls[0].url.host == host and row["stage"] == "filled"
@@ -725,6 +745,9 @@ def test_dydx_pages_until_it_crosses_the_window(monkeypatch):
     _, _, data, _ = NEW_VENUES["dydx"]
 
     def answer(request, count):
+        if count == 1:
+            return SUBACCOUNTS
+        count -= 1
         assert request.url.params["page"] == str(count)
         return dict(fills=[{**data["fills"][0], "id": f"{count}-{i}",
                             "createdAt": (NOW - timedelta(seconds=count * 1800 + i)).isoformat()} for i in range(100)])
@@ -732,7 +755,71 @@ def test_dydx_pages_until_it_crosses_the_window(monkeypatch):
     calls = serve(monkeypatch, answer)
     case = account_plan({}, "dydx", "BTC-USD")["dydx"]
     rows = collect(case, window=(NOW - timedelta(minutes=45), NOW))
-    assert len(calls) == 2 and len(rows) == 100
+    assert len(calls) == 3 and len(rows) == 100
+
+
+def test_dydx_history_reads_every_subaccount(monkeypatch):
+    _accounts(monkeypatch)
+    fill, = NEW_VENUES["dydx"][2]["fills"]
+
+    def answer(request, _):
+        if "/addresses/" in request.url.path:
+            return {"subaccounts": [{"subaccountNumber": 0}, {"subaccountNumber": 128}]}
+        return {"fills": [{**fill, "id": "f" + request.url.params["subaccountNumber"]}]}
+
+    calls = serve(monkeypatch, answer)
+    case, window = account_plan({}, "dydx", "BTC-USD")["dydx"], (NOW - timedelta(hours=1), NOW + timedelta(seconds=1))
+    assert len(collect(case, window=window)) == 2 and len(calls) == 3
+    monkeypatch.setenv("DYDX_SUBACCOUNT", "128")
+    calls = serve(monkeypatch, answer)
+    assert len(collect(case, window=window)) == 1 and calls[1].url.params["subaccountNumber"] == "128"
+
+
+def test_deribit_history_reads_the_older_set(monkeypatch):
+    _accounts(monkeypatch)
+    trade, = NEW_VENUES["deribit"][2]["result"]["trades"]
+    now = datetime.now(timezone.utc)
+
+    def at(hours, key, **fields):
+        return {**trade, "trade_id": key, "timestamp": int((now - timedelta(hours=hours)).timestamp() * 1000), **fields}
+
+    sets = {"true": [at(40, "old", state="archive"), at(23.5, "both")], "false": [at(23.5, "both"), at(2, "new", state="open")]}
+    calls = serve(monkeypatch, lambda r, _: {"result": {"has_more": False, "trades": sets[r.url.params["historical"]]}})
+    case = account_plan({}, "deribit", "BTC_USDC-PERPETUAL")["deribit"]
+    assert len(collect(case, window=(now - timedelta(days=2), now))) == 3 and len(calls) == 2
+    calls = serve(monkeypatch, lambda *_: {"result": {"has_more": False, "trades": [at(2, "new")]}})
+    assert len(collect(case, window=(now - timedelta(hours=3), now))) == 1
+    assert [c.url.params["historical"] for c in calls] == ["false"]
+    serve(monkeypatch, lambda *_: {"result": {"has_more": False, "trades": [at(2, "new", state="rejected")]}})
+    with pytest.raises(ValueError, match="unexpected trade"):
+        collect(case, window=(now - timedelta(hours=3), now))
+
+
+def test_gemini_backfill_with_many_later_trades(monkeypatch):
+    import base64
+
+    _accounts(monkeypatch)
+    trade, = NEW_VENUES["gemini"][2]
+    history = [{**trade, "tid": i, "timestampms": MS + i * 60_000} for i in range(600)]
+
+    def answer(request, newest_first=False):
+        asked = json.loads(base64.b64decode(request.headers["x-gemini-payload"]))
+        rows = [t for t in history if t["timestampms"] >= int(asked["timestamp"]) * 1000]
+        size = asked["limit_trades"]
+        return (rows[-size:] if newest_first else rows[:size])[::-1]
+
+    case = account_plan({}, "gemini", "BTCUSD")["gemini"]
+    window = (NOW, NOW + timedelta(minutes=30))
+    calls = serve(monkeypatch, lambda r, _: answer(r))
+    assert len(collect(case, window=window)) == 30 and len(calls) == 2
+    # If a full page holds the newest trades instead, the window is missing. Never record it as empty.
+    serve(monkeypatch, lambda r, _: answer(r, newest_first=True))
+    with pytest.raises(ValueError, match="newer trades"):
+        collect(case, window=window)
+    history = [{**t, "timestampms": MS + i} for i, t in enumerate(history)]
+    serve(monkeypatch, lambda r, _: answer(r))
+    with pytest.raises(ValueError, match="narrow the window"):
+        collect(case, window=window)
 
 
 def test_every_account_plan_is_generated():
@@ -853,3 +940,111 @@ def test_a_private_stream_exchanges_oauth_before_connecting(monkeypatch):
 
     assert len(asyncio.run(capture_stream(case, SCOPE, connect=connect))) == 1
     assert seen == [{"Authorization": "Bearer short-lived"}]
+
+
+def test_two_collectors_never_spend_one_refresh_token(monkeypatch, tmp_path):
+    secret = tmp_path / "refresh"
+    secret.write_text("t0")
+    oauth(monkeypatch, REFRESH_TOKEN_FILE=str(secret))
+    spent = []
+
+    async def exchange(client, build, **_):
+        form = dict(httpx.QueryParams(build().content.decode()))
+        spent.append(form["refresh_token"])
+        await asyncio.sleep(0.05)
+        return {"access_token": "a", "refresh_token": f"t{len(spent)}", "expires_in": 30}
+
+    monkeypatch.setattr(http_reads, "read_json", exchange)
+
+    async def run():
+        async with httpx.AsyncClient() as client:
+            await asyncio.gather(*(http_reads.authorize(client, "BANK", {}) for _ in range(4)))
+            async with http_reads._sole_use(str(secret)):
+                monkeypatch.setattr(http_reads, "LOCK_WAIT", 0)
+                with pytest.raises(ValueError, match="another collector"):
+                    await http_reads.authorize(client, "BANK", {})
+
+    asyncio.run(run())
+    assert spent == ["t0", "t1", "t2", "t3"] and secret.read_text() == "t4"
+
+
+def _oauth_stream(monkeypatch):
+    case = oauth(monkeypatch, URL="wss://api.example.test/ws")
+    return case | {"reader": "stream", "subscribe": {"op": "subscribe"}, "match": {"/channel": ["ledger"]}, "seconds": 1,
+                   "max_records": 1, "feed": {**case["feed"], "rows": "/data"}}
+
+
+def test_a_followed_stream_survives_a_token_endpoint_outage(monkeypatch):
+    case, events = _oauth_stream(monkeypatch), []
+    request = httpx.Request("POST", "https://login.example.test/token")
+    answers = [httpx.ConnectError("down"), RateLimited(5),
+               httpx.HTTPStatusError("down", request=request, response=httpx.Response(502, request=request)), {},
+               httpx.HTTPStatusError("no", request=request, response=httpx.Response(400, request=request))]
+
+    async def authorize(*_):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr("aether_agentic.stream_reads.authorize", authorize)
+    message = {"channel": "ledger", "data": [{"id": "1", "at": NOW.isoformat(), "n": "2"}]}
+
+    async def run():
+        async def sleep(_):
+            pass
+        return [batch async for batch in follow_stream(case, SCOPE, on_event=events.append, sleep=sleep,
+                                                       connect=connector(Socket([message], OSError())))]
+
+    # A refused credential is not an outage, so the last answer ends the stream.
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(run())
+    assert [e["attempt"] for e in events] == [1, 2, 3, 1] and not answers
+
+
+def test_a_quiet_stream_does_not_run_out_of_reconnects():
+    case = {**stream_plan("coinbase", "BTC-USD")["coinbase_stream"], "max_records": 1}
+    events = []
+
+    async def run(stable):
+        async def sleep(_):
+            pass
+        sockets = [Socket([], OSError()) for _ in range(5)] + [Socket([trade("coinbase", 1)])]
+        async for _ in follow_stream(case, SCOPE, on_event=events.append, sleep=sleep, max_reconnects=1, stable=stable,
+                                     connect=connector(*sockets)):
+            return True
+
+    assert asyncio.run(run(0)) and [e["attempt"] for e in events] == [1] * 5
+    with pytest.raises(ValueError, match="unavailable"):
+        asyncio.run(run(60))
+
+
+def test_an_mcp_session_renews_its_token_for_each_request(monkeypatch):
+    pytest.importorskip("mcp")
+    from aether_agentic import feed_workflows
+
+    monkeypatch.setenv("SRC_URL", "https://mcp.example.test/mcp")
+    tokens, seen = iter(["one", "two", "three"]), []
+
+    async def authorize(*_):
+        return {"Authorization": "Bearer " + next(tokens)}
+
+    @asynccontextmanager
+    async def transport(url, http_client):
+        flow = http_client.auth.async_auth_flow
+        for _ in range(2):
+            async for request in flow(httpx.Request("POST", url)):
+                seen.append(request.headers["authorization"])
+        raise ConnectionAbortedError
+        yield
+
+    monkeypatch.setattr(http_reads, "authorize", authorize)
+    monkeypatch.setattr("mcp.client.streamable_http.streamable_http_client", transport)
+
+    async def run():
+        async with feed_workflows.session_for("SRC"):
+            pass
+
+    with pytest.raises(ConnectionAbortedError):
+        asyncio.run(run())
+    assert seen == ["Bearer two", "Bearer three"]

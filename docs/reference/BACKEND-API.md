@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:93abdea39edfc2cb31d065c3d0d98c5f80e49f6cd9b63b4271a7182637f1b047"
+  "services/api/actions/": "sha256:64dac45deddaa22f12f44b6cfb08886c9bde266abb711ba00b0d07b2861903f4"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6115,9 +6115,12 @@ default, at most 100. For searches other than trace and outcome, pass
 after one hour and keep a fixed cutoff. A mismatch returns 422. Each read
 checks current permissions. Import order separates scans and event time
 orders results within a scan. Cost components and comparisons are
-page-specific. Duplicate, reversal and correction checks cover the accessible scan. A
-continued scan reports `newer_corrections_not_checked`, because a newer scan can
-hold the correction of a record it shows. Explicit traces follow up to 12 receipts. An
+page-specific. Duplicate and reversal checks cover the accessible scan.
+Corrections of the scanned records are loaded wherever they are, and
+`correction_withheld` marks one that names an inaccessible actor. Bridge
+crossings leave `from_network` and `to_network` null, with
+`direction_not_reported`, unless signed amounts or the payer and payee state the
+direction. Explicit traces follow up to 12 receipts. An
 `as_of` cutoff checks both observation and receipt times. Read state,
 gaps and truncation before interpreting totals. Receipt reads check
 the stored payload digest independently of the upstream evidence basis.

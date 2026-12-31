@@ -126,12 +126,12 @@ to the local process through your secret manager. Run one account per process.
 | Binance Spot | ETHUSDT, BTCUSDT | `BINANCE_API_KEY` and `BINANCE_API_SECRET` for signed trade history. Keep each window within 24 hours. |
 | OKX Spot | ETH-USDT, BTC-USDT | `OKX_API_KEY`, `OKX_API_SECRET` and `OKX_PASSPHRASE` for fills history. A fee charge becomes a positive cost, a rebate a negative cost. |
 | Bybit linear | ETHUSDT, BTCUSDT | `BYBIT_API_KEY` and `BYBIT_API_SECRET` for trade executions. The mapping leaves the fee currency unknown. |
-| Gemini | ETHUSD, BTCUSD | `GEMINI_API_KEY` and `GEMINI_API_SECRET` with an auditor role for past trades. |
+| Gemini | ETHUSD, BTCUSD | `GEMINI_API_KEY` and `GEMINI_API_SECRET` with an auditor role for past trades. A request cannot state an end, so a window with more than 500 trades fails. |
 | Bitget Spot | ETHUSDT, BTCUSDT | `BITGET_API_KEY`, `BITGET_API_SECRET` and `BITGET_PASSPHRASE` for spot fills. |
 | KuCoin Spot | ETH-USDT, BTC-USDT | `KUCOIN_API_KEY`, `KUCOIN_API_SECRET` and `KUCOIN_PASSPHRASE` for fills. |
 | Gate Spot | ETH_USDT, BTC_USDT | `GATEIO_API_KEY` and `GATEIO_API_SECRET` for personal trades. |
-| Deribit | ETH_USDC-PERPETUAL, BTC_USDC-PERPETUAL | `DERIBIT_CLIENT_ID` and `DERIBIT_CLIENT_SECRET` with trade read scope. |
-| dYdX | ETH-USD, BTC-USD | `DYDX_ADDRESS` is the public account address. The indexer blocks some regions. |
+| Deribit | ETH_USDC-PERPETUAL, BTC_USDC-PERPETUAL | `DERIBIT_CLIENT_ID` and `DERIBIT_CLIENT_SECRET` with trade read scope. Trades older than a day come from Deribit's historical set. |
+| dYdX | ETH-USD, BTC-USD | `DYDX_ADDRESS` is the public account address. Reads every subaccount, or one when you set `DYDX_SUBACCOUNT`. The indexer blocks some regions. |
 | Hyperliquid | ETH, BTC, SOL | `HYPERLIQUID_USER` is the public account address for user fills by time. Includes fees and closed P&L on these USDC-settled perpetuals. No signing key. |
 
 Review the plan before use. Change `integration_id` and, for fills,
@@ -345,7 +345,9 @@ For OAuth, set `_OAUTH_URL` to the provider's HTTPS token address with
 and again before it expires. `_OAUTH_SCOPE` is optional. Set
 `_OAUTH_CLIENT_AUTH=post` when the provider wants the client details in the
 request body. For a user grant, set `_REFRESH_TOKEN_FILE` to a private file that
-holds the refresh token. The reader saves a rotated token there. You obtain the
+holds the refresh token. The reader saves a rotated token there, and collectors
+on one computer that share the file take turns. On Windows, give each collector
+its own token. You obtain the
 first grant from the provider yourself. The same variables work for REST,
 GraphQL, streams and MCP servers.
 
@@ -395,7 +397,8 @@ python examples/mcp/workflow.py --plan stream.plan.json --subscribe
 Coinbase, Kraken and Hyperliquid publish trades without a login. A preview
 collects up to 50 trades in 20 seconds and fails if the source skips a
 sequence number. `--subscribe` keeps running, reconnects with a growing delay
-and reports a skipped sequence or disconnect. It never fills in the missing
+and reports a skipped sequence or disconnect. It stops after 20 failures in a
+row. A minute of stable connection starts that count again. It never fills in the missing
 trades. Use a history reader for that. Hyperliquid sends no sequence number,
 so a gap there cannot be detected.
 
@@ -430,7 +433,10 @@ that a position closed. Unlisted instruments are counted and left out.
 A positions snapshot covers one part of some venues: Binance USD-M futures,
 OKX swaps, Bybit linear and inverse contracts, and Hyperliquid's main
 perpetuals. Other products there are neither read nor counted. Deribit covers
-every currency and dYdX every subaccount of the address.
+every currency and dYdX every subaccount of the address. When two dYdX
+subaccounts hold the same market, the snapshot stops, because one report cannot
+describe both. Set `DYDX_SUBACCOUNT` to a number and read each one with its own
+`subject_alias`.
 
 ### Follow a payment from authorization to refund
 
@@ -543,7 +549,7 @@ python examples/mcp/workflow.py --plan examples/mcp/story.plan.json
 | Liquidation distance | Percent move to the liquidation price each venue reported, with scenarios from -30 to 30 percent | The effect of cross margin, funding or a changing liquidation price |
 | Payment lifecycle | Authorized, captured, settled, refunded and disputed amounts per payment | Settlement of money that was only captured |
 | Profitability | Booked revenue minus booked costs by source and cost | Savings and trading profit inside the net. Both are listed separately |
-| Capital movement | Who paid whom, net of refunds, where later spending came from, and bridge legs on two networks that share a reference | Movements without a named payer and payee. Bridge legs without a shared reference are not matched |
+| Capital movement | Who paid whom, net of refunds, where later spending came from, and bridge legs on two networks that share a reference | Movements without a named payer and payee. Bridge legs without a shared reference are not matched. The direction of a bridge stays unknown unless the legs state it |
 | Ownership and control | Relationships recorded in the graph, wallets, funders and payees that connect several agents, and actors that only appear together | Ownership from a shared report or wallet |
 | Historical replay | The graph at up to 24 moments, and what Aether had received by each | Events no source reported |
 | Unusual activity | Values, market moves larger than the usual step, gaps, bursts and new counterparties that differ from earlier reports | Fraud or intent |
@@ -557,6 +563,12 @@ name an alternative. In a replay, drag **Replay the graph** to move
 between moments. Expand the exclusions to see which receipts were left out
 and why. Each result covers one scan of up to 500 receipts. Check for further
 pages before treating a total as complete.
+
+Bridge legs join by a shared reference. Aether shows a direction only when the
+legs state it, because two networks do not share a clock. Report the sent amount
+as negative and the received one as positive, or name the same person, agent or
+wallet as payer on one leg and payee on the other. Otherwise the crossing lists
+both networks with `direction_not_reported`.
 
 ## Build a source plan
 
@@ -851,9 +863,10 @@ receipt links and do not accept history cursors.
 **Do not add page totals.** Comparisons and amounts describe the
 returned page. Repeated charges and reversals are checked against the
 accessible portion of the same scan. Related records in another scan
-can change the interpretation. A continued scan does not check newer scans
-for corrections, so it can show and add a value that was later replaced. Its
-gaps then include `newer_corrections_not_checked`. An older import can describe a newer
+can change the interpretation. Corrections are the exception. Aether looks for
+the correction of every report it shows, also when it names other actors or is on
+another page. `correction_withheld` means that a correction names someone you
+cannot see, so the shown value may be outdated. An older import can describe a newer
 event. Review gaps, receipt IDs and source references. Unknown, partial
 and withheld results cannot establish inactivity.
 
@@ -1173,7 +1186,9 @@ PYTHONPATH=. python examples/mcp/run.py --config examples/mcp/relationship.json
 4. A dated delegation in the existing graph is checked separately with
    agent consent. A match describes the relationship at event time. The
    delegation investigation also compares the reported action with what each
-   grant allows: its period, amounts, daily limits and assets. It answers
+   grant allows: its period, amounts, daily limits and assets. Daily limits
+   count the agent's other spending in the scan, also outside your filters.
+   Money the agent received does not count. It answers
    inside, outside or unknown. An unavailable or undated relationship cannot
    establish authorization.
 
