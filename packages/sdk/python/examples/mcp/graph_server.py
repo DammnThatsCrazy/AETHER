@@ -19,7 +19,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import Response
 
 from aether_agentic import MCPFeed, pull_mcp
-from aether_agentic.feed_workflows import read_export, read_source
+from aether_agentic.feed_workflows import graph_feed, graph_preview, read_export
 from aether_agentic.public_feeds import PUBLIC_SOURCES, pull_public
 
 
@@ -92,22 +92,10 @@ def create_app(origin, token, case=None, export=None, plan=None):
         register("aether_configured", f"{feed.provider} · {feed.activity} ({kind})", configured)
 
     def plan_tool(name, entry):
-        import re
-
-        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", name)
-                or entry["reader"] not in {"mcp", "dune", "coinmarketcap", "export", "account"}):
-            raise ValueError("select reviewed read tools, fixed API readers or single-account exports")
-        mapped = MCPFeed(**entry["feed"])
-        if mapped.subject_path is not None or mapped.subject_alias is not None or mapped.role_paths or mapped.prior_path is not None:
-            raise ValueError("use workflow.py for preassigned identities")
+        mapped = graph_feed(name, entry)
 
         async def read():
-            rows = []
-            async for row in read_source(entry, tenant_id="local", base=plan.parent):
-                rows.append(row)
-                if len(rows) > 100:
-                    raise ValueError("narrow the read")
-            return rows
+            return await graph_preview(name, entry, base=plan.parent)
 
         register("aether_plan_" + name, f"{mapped.provider} · {mapped.activity} ({name})", read)
 

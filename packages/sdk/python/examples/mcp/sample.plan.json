@@ -1,0 +1,41 @@
+{
+  "custom": {
+    "reader": "export",
+    "feed": {
+      "provider": "demo_venue",
+      "integration_id": "demo-01",
+      "server_name": "local-reader",
+      "tool_name": "read_export",
+      "category": "exchange",
+      "activity": "fill",
+      "public_sample": false,
+      "shape": "list",
+      "rows": "/result/fills",
+      "id_paths": [
+        "/execution"
+      ],
+      "timestamp": "/at",
+      "metrics": {
+        "trading_commission": "/commission/amount",
+        "quantity": "/size"
+      },
+      "metric_units": {
+        "quantity": "ETH"
+      },
+      "metric_unit_paths": {
+        "trading_commission": "/commission/asset"
+      },
+      "unit_aliases": {
+        "USD": "USD"
+      },
+      "dimensions": {
+        "instrument": "ETH-USD"
+      },
+      "stage_path": "/status",
+      "stages": {
+        "complete": "filled"
+      }
+    },
+    "file": "sample-fills.json"
+  }
+}

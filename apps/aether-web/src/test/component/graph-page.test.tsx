@@ -343,7 +343,7 @@ describe('MCP graph pull', () => {
         expect(screen.getByText('Confirm import')).toBeEnabled();
         fireEvent.change(screen.getByLabelText('Participant'), { target: { value: 'node-X' } });
         expect(screen.getByText('Confirm import')).toBeDisabled();
-        expect(screen.queryByRole('option', { name: 'wallet' })).toBeNull();
+        expect(within(screen.getByLabelText('Reported role')).queryByRole('option', { name: 'wallet' })).toBeNull();
         fireEvent.change(screen.getByLabelText('Reported role'), { target: { value: 'requester' } });
       } else expect(screen.queryByLabelText('Subject')).toBeNull();
       fireEvent.click(screen.getByText('Confirm import'));

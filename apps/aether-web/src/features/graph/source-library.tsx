@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { FeedMapping } from './feed-mapping';
 import library from '../../../../../packages/sdk/python/examples/mcp/library.json';
 
 const sources = Object.entries(library.profiles).flatMap(([profile,spec]) =>
@@ -20,6 +21,7 @@ export const SourceLibrary = memo(function SourceLibrary() {
   const filtered = sources.filter(s => [s.provider,s.profile,s.category,s.activity,...Object.keys(s.metrics)]
     .join(' ').replace(/_/g,' ').includes(search.toLowerCase().trim().replace(/_/g,' ')));
   return <>
+    <FeedMapping />
     <details className="text-xs">
       <summary className="cursor-pointer font-semibold">Connect private account history</summary>
       <p className="my-2">Generate a local read plan for the last 24 hours. These experimental readers were tested with simulated accounts. Keep credentials on this device.</p>

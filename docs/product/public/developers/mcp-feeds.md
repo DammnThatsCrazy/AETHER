@@ -168,6 +168,84 @@ An export retains its import channel. The built-in public bridge tools
 report their MCP path. Use one intake path per stream to avoid counting
 parallel reports of the same underlying event.
 
+## Map a source that is missing from the library
+
+In **Explore → Pull from MCP**, open **Map another MCP tool or JSON export**.
+The form creates a local JSON plan. It works without a bridge token.
+Enter field names and short aliases only. Keep upstream credentials, raw
+records and account numbers on the connector machine.
+
+### Run an offline check
+
+Choose **Try synthetic fills**, review the two metrics and download the
+plan as `custom.plan.json` beside `sample-fills.json` in the extracted
+starter folder. The kit includes the same plan as `sample.plan.json`.
+After installing the SDK, run either check from the starter folder.
+
+```bash
+python examples/mcp/workflow.py --check-plan sample.plan.json
+python examples/mcp/workflow.py --check-plan custom.plan.json
+```
+
+Expect one private record, one mapped status, no missing units and no
+shared reference. The example maps `complete` to `filled` and reads a
+0.05 ETH quantity and a 0.20 USD commission. Changing the commission asset
+to another code should fail the check. Use a test tenant for synthetic
+imports. For a repository checkout, the included plan is at
+`examples/mcp/sample.plan.json` relative to `packages/sdk/python`.
+
+### Use a different tool or export
+
+1. Clear the example. Choose **Local JSON export** for one approved file
+   beside the downloaded plan. For **Read-only MCP tool**, set `MCP_URL`
+   and optionally `MCP_TOKEN` in the local terminal, then run
+   `python examples/mcp/workflow.py --discover MCP`. Review the tool
+   permissions yourself. Paste one discovery output line to suggest field
+   paths, or enter the read tool name manually. The server may omit its
+   output schema. The form never calls the server.
+2. Choose private for a single account or public for market context.
+   Keep the same opaque stream alias for retries. Separate accounts and
+   networks that reuse IDs. Choose an activity and category.
+3. Set the rows pointer and choose `list` for an array, `object` for one
+   record or `values` for the values of a keyed object. Each record must
+   contain its own stable ID. For `/result/fills/0/commission/amount`,
+   select list, rows `/result/fills` and metric path `/commission/amount`.
+   Use a comma-separated composite ID for multiple fills or stages on
+   one order. Include a unique event or revision key. Map the event
+   time with a timezone or Unix seconds or milliseconds.
+4. Map up to 24 metrics using decimal strings or integers. Use fixed
+   units and dimensions only where every row supports them. A unit path
+   verifies one allowed code across dynamic fields. One source status
+   can map to one graph stage in the form. Split mixed streams or edit
+   the SDK mappings locally for additional statuses and unit aliases.
+   Only map shared references when both providers identify the same
+   event. Market context cannot carry those references.
+5. Add a response cursor and its input argument for paginated tools.
+   Optional start and end arguments apply to SDK backfills. Review and
+   save the plan in the starter folder. Add required read filters in
+   `custom.arguments` locally. Keep credentials in the connector.
+6. Run the check below and inspect its counts. Then start the bridge
+   with the origin shown in Explore. Connect and choose the source
+   ending in **(custom)**. Preview, verify every row and assign supported
+   participants before confirming. Restart the bridge after plan edits.
+
+```bash
+python examples/mcp/workflow.py --check-plan custom.plan.json
+python examples/mcp/graph_server.py --origin http://localhost:5175 --plan custom.plan.json
+```
+
+The check reads the configured sources and may consume provider quota.
+It sends nothing to Aether. It prints counts and fixed status codes.
+Only `ok` for every source returns exit code zero. An `empty` source
+returned no rows. For `review`, check missing units and overlapping
+identities across streams. For `failed`, narrow the read for `record_limit`,
+fix duplicate keys for `repeated_identity` or check access, arguments
+and mappings for `read_or_mapping`. A graph plan supports 1–50 readers
+and 100 records per reader. The bridge also rejects repeated identities
+within one plan reader. A successful read cannot prove complete history,
+correct attribution, consent, or API acceptance. The bridge reads again
+when you preview. Use the SDK for larger batches and per-row identities.
+
 ## Investigate a person, agent or wallet
 
 On the advanced graph select an existing actor and choose **Investigate
@@ -232,7 +310,7 @@ or query a unique integration ID and set the reader in its plan entry.
 |---|---|
 | `account` | Generate a private account plan using the commands above. The provider determines the fixed history endpoint. |
 | `export` | Set `file` to a JSON file relative to the plan. Split files larger than 16 MiB. Use one account per graph tool. |
-| `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. When the server publishes an output schema, `output_examples` shows up to 80 example JSON Pointers through six levels. Array index 0 illustrates a row. Inspect actual shapes before mapping. |
+| `mcp` | Set `MCP_URL` to a trusted HTTPS server and optionally `MCP_TOKEN`. Run `python examples/mcp/workflow.py --discover MCP` to list advertised read-only tool names and fields. Review the tool yourself. Set `feed.tool_name`, `arguments` and optional `env` prefix for per-server credentials. Discovery never invokes tools. When the server publishes an output schema, `output_examples` shows up to 80 example JSON Pointers through six levels. Local `$defs` and `definitions` references and bounded schema alternatives can suggest nested fields. External references are ignored. Array index 0 illustrates a row. Inspect actual shapes before mapping. |
 | `coinmarketcap` | Set `CMC_API_KEY` locally. The research plan asks for BTC and ETH in USD, including volume, rank and market cap. |
 | `dune` | Set `DUNE_API_KEY` and replace the example query ID with your saved query in `arguments.query_id`. Return up to 100 Base rows with a timezone-aware `day`, `chain`, `users` and `flow_usd`. Match the network and units to your query. This reads saved results without running SQL. |
 | `public` | Set `name` to a public source in the table below. These are already available in the graph bridge. |

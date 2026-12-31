@@ -27,10 +27,10 @@ from aether_agentic.crypto import build_crypto_observation, read_perpetual_fills
 from aether_agentic.mcp_feed import MCPFeed, MCP_OBSERVATIONS_PATH, pull_mcp
 
 from aether_agentic.feed_sync import sync_windows
-from aether_agentic.feed_workflows import discover, intervals, read_source, resource_pages, template
+from aether_agentic.feed_workflows import check_graph_plan, discover, intervals, read_source, resource_pages, template
 
 __all__ = [
-    "sync_windows", "discover", "intervals", "read_source", "resource_pages", "template",
+    "sync_windows", "check_graph_plan", "discover", "intervals", "read_source", "resource_pages", "template",
     "MCPFeed", "MCP_OBSERVATIONS_PATH", "pull_mcp",
     "build_agent_event",
     "build_behavior_event",
