@@ -4,12 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, AsyncIterator, Mapping
+from typing import Any, AsyncIterator, Callable, Mapping
 
 MCP_OBSERVATIONS_PATH = "/v1/observability/mcp/observations"
+
+# Reported phases. An authorization is not a capture, and a capture is not a settlement.
+STAGES = (
+    "requested", "quoted", "approved", "denied", "submitted", "pending", "partially_filled",
+    "filled", "confirmed", "settled", "failed", "expired", "cancelled", "reversed", "removed",
+    "authorized", "captured", "voided", "refunded", "disputed", "dispute_won", "charged_back",
+)
+# Set by a sync audit to inspect source structure. It never receives mapped output.
+row_observer: ContextVar[Callable[[list], None] | None] = ContextVar("aether_row_observer", default=None)
 
 
 def _read(obj: Any, path: str) -> Any:
@@ -102,8 +112,13 @@ class MCPFeed:
     fills_only: bool = False
     metric_unit_paths: dict[str, str] = field(default_factory=dict)
     unit_aliases: dict[str, str] = field(default_factory=dict)
+    # Metrics a source may omit or return as null. Absence is never reported as zero.
+    optional_metrics: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
+        if (not isinstance(self.optional_metrics, list) or len(set(self.optional_metrics)) != len(self.optional_metrics)
+                or set(self.optional_metrics) - self.metrics.keys()):
+            raise ValueError("optional metrics must name mapped metrics")
         if type(self.fills_only) is not bool or (self.fills_only and (
             self.activity != "fill" or self.stage_path is not None or self.public_sample
         )):
@@ -147,6 +162,21 @@ class MCPFeed:
         if len(self.metrics) > 24 or self.dimensions.keys() - {"rail", "network", "instrument", "currency"}:
             raise ValueError("invalid metrics or dimensions")
 
+    def _metrics(self, row: dict) -> dict[str, str]:
+        values = {}
+        for name, path in self.metrics.items():
+            if name in self.optional_metrics:
+                try:
+                    raw = _read(row, path)
+                except ValueError:
+                    continue
+                if raw is None or raw == "":
+                    continue
+            else:
+                raw = _read(row, path)
+            values[name] = _number(raw, approximate=self.approximate)
+        return values
+
     def map_page(
         self, data: Any, *, tenant_id: str, subjects: Mapping[str, dict[str, str]] | None = None,
         channel: str = "mcp", prior_ids: Mapping[str, str] | None = None,
@@ -161,6 +191,8 @@ class MCPFeed:
             rows = list(rows.values())
         if not isinstance(rows, list) or len(rows) > 1000:
             raise ValueError("expected a page of up to 1000 records")
+        if observer := row_observer.get():
+            observer(rows)
         page = []
         for row in rows:
             if not isinstance(row, dict):
@@ -179,13 +211,18 @@ class MCPFeed:
                 "record_id": hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest(),
                 "observed_at": _timestamp(_read(row, self.timestamp)),
                 "dimensions": dimensions, "public_sample": self.public_sample,
-                "metrics": {name: _number(_read(row, path), approximate=self.approximate) for name, path in self.metrics.items()},
+                "metrics": self._metrics(row),
             }
+            if not observation["metrics"] and not (self.stage_path and self.role_paths):
+                raise ValueError("no mapped metric is present")
             if self.correlation_paths:
                 refs = [self.correlation_namespace, *[_key(_read(row, path)) for path in self.correlation_paths]]
                 observation["correlation_id"] = hashlib.sha256(json.dumps(refs, separators=(",", ":")).encode()).hexdigest()
-            units = dict(self.metric_units)
+            present = observation["metrics"]
+            units = {metric: unit for metric, unit in self.metric_units.items() if metric in present}
             for metric, path in self.metric_unit_paths.items():
+                if metric not in present:
+                    continue
                 code = _key(_read(row, path))
                 if code not in self.unit_aliases:
                     raise ValueError("unmapped metric unit")

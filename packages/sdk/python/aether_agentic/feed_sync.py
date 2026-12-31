@@ -11,7 +11,11 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from aether_agentic.feed_workflows import instant, read_source
+from aether_agentic.feed_workflows import SNAPSHOT_READERS, instant, read_source
+from aether_agentic.http_reads import RateLimited
+from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.schema_drift import compare, mapping_version, merge, probe
+from aether_agentic.venue_reads import ADDRESSES
 
 
 def validate_receipt(receipt: dict, tenant: str) -> str:
@@ -61,6 +65,7 @@ def _open_checkpoint(path: Path, binding: str, plan: str) -> sqlite3.Connection:
             source TEXT PRIMARY KEY, state TEXT, checked TEXT, target TEXT, failures INTEGER,
             rows INTEGER, late INTEGER, empty_windows INTEGER)""")
         db.execute("CREATE TABLE IF NOT EXISTS paused (source TEXT PRIMARY KEY)")
+        _extend(db)
         db.commit()
         return db
     except BaseException:
@@ -68,19 +73,35 @@ def _open_checkpoint(path: Path, binding: str, plan: str) -> sqlite3.Connection:
         raise
 
 
-def connector_status(path: Path, cases: dict, *, pause=None, resume=None):
-    """Inspect a local checkpoint, or schedule a pause/resume between windows."""
+def _extend(db: sqlite3.Connection) -> None:
+    """Tables added after the first checkpoint format. Older files keep their progress."""
+    # Field names already in the plan, type names and digests. No values.
+    db.execute("""CREATE TABLE IF NOT EXISTS schemas (
+        source TEXT PRIMARY KEY, baseline TEXT NOT NULL, new_fields INTEGER NOT NULL, breaking TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS revisions (
+        source TEXT, event TEXT, number INTEGER, submitted TEXT, previous TEXT, PRIMARY KEY(source,event))""")
+
+
+def connector_status(path: Path, cases: dict, *, pause=None, resume=None, accept_schema=None):
+    """Inspect a local checkpoint, manage a source between windows, or accept a reviewed schema."""
     if not path.is_file() or path.is_symlink() or path.stat().st_nlink != 1 or (
         os.name == "posix" and path.stat().st_mode & 0o077
     ):
         raise ValueError("expected a private checkpoint")
-    if (pause and resume) or (pause or resume) and (pause or resume) not in cases:
+    chosen = [name for name in (pause, resume, accept_schema) if name]
+    if len(chosen) > 1 or any(name not in cases for name in chosen):
         raise ValueError("select one source")
     with closing(sqlite3.connect(path, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
         if db.execute("SELECT digest FROM plan").fetchone()[0] != _digest(cases):
             raise ValueError("checkpoint does not match this plan")
+        _extend(db)
+        if accept_schema:
+            # The next audited read records a new baseline. Nothing already collected changes.
+            if not db.execute("DELETE FROM schemas WHERE source=?", (_digest(accept_schema),)).rowcount:
+                raise ValueError("unknown source")
+            db.commit()
         if pause or resume:
             key = _digest(pause or resume)
             if not db.execute("SELECT 1 FROM health WHERE source=?", (key,)).fetchone():
@@ -96,7 +117,13 @@ def connector_status(path: Path, cases: dict, *, pause=None, resume=None):
                                 LEFT JOIN progress USING (source) WHERE health.source=?""", (key,)).fetchone()
             if not row:
                 raise ValueError("source missing in checkpoint")
-            result.append(dict(row) | {"source": name,
+            shape = db.execute("SELECT new_fields, breaking FROM schemas WHERE source=?", (key,)).fetchone()
+            corrected = db.execute("SELECT count(*) FROM revisions WHERE source=?", (key,)).fetchone()[0]
+            feed = cases[name].get("feed")
+            result.append(dict(row) | {"source": name, "corrected_records": corrected,
+                "new_source_fields": shape["new_fields"] if shape else 0,
+                "schema_breaks": json.loads(shape["breaking"]) if shape else [],
+                "mapping_version": mapping_version(feed) if feed else None,
                 "paused": bool(db.execute("SELECT 1 FROM paused WHERE source=?", (key,)).fetchone()),
                 "seconds_since_check": int((datetime.now(timezone.utc)-instant(row["checked"])).total_seconds())})
         return result
@@ -112,56 +139,142 @@ def _health(db, source, state, target, count=0, late=0):
          failures, count, late, int(state == "empty")))
 
 
-async def _audit(db, source, case, tenant, base, window, through):
-    """Read first so incomplete or changed windows never reach the submit callback."""
+def _revise(db, source, event, row, fingerprint) -> dict:
+    """Submit a changed record under a new identity that names the one it replaces."""
+    number, submitted = db.execute(
+        "SELECT number, submitted FROM revisions WHERE source=? AND event=?", (source, event),
+    ).fetchone() or (0, event)
+    return {**row, "record_id": _digest([event, number + 1, fingerprint]), "supersedes_record_id": submitted}
+
+
+def _tombstone(case: dict, tenant: str, event: str, at: str) -> dict:
+    """State that a source no longer returns a record. It says nothing about the reason."""
+    feed = MCPFeed(**case["feed"])
+    row = {"tenant_id": tenant, "provider": feed.provider, "integration_id": feed.integration_id,
+           "server_name": feed.server_name, "tool_name": feed.tool_name, "category": feed.category,
+           "activity": feed.activity, "record_id": event, "observed_at": at, "dimensions": dict(feed.dimensions),
+           "public_sample": feed.public_sample, "metrics": {"removed_records": "1"},
+           "metric_units": {"removed_records": "count"}, "stage": "removed",
+           "channel": {"mcp": "mcp", "chain": "rpc", "export": "import", "fixture": "import", "sql": "import"}.get(
+               case["reader"], "rest")}
+    if not feed.public_sample:
+        if feed.subject_alias is None:
+            raise ValueError("a correction needs one reviewed subject")
+        row["subject"] = dict(case["subjects"][feed.subject_alias])
+    return row
+
+
+async def _audit(db, source, case, tenant, base, window, through, corrections=False):
+    """Read first so incomplete or changed windows never reach the submit callback.
+
+    Returns the state, the rows to submit, the late count and each source record's fingerprint.
+    """
     rows, events = [], {}
     left, right = window
-    try:
-        async for row in read_source(case, tenant_id=tenant, base=base, window=window):
-            event = row["record_id"]
-            if event in events:
-                return "duplicate_identity", [], 0
-            if len(events) >= 10000:
-                return "window_limit", [], 0
-            at = instant(row["observed_at"]).astimezone(timezone.utc)
-            if not left <= at < right:
-                return "outside_window", [], 0
-            events[event] = (at.isoformat(), _digest(row))
-            rows.append(row)
-    except Exception:
-        return "read_failed", [], 0
+
+    def failed(state):
+        return state, [], 0, {}
+
+    baseline = db.execute("SELECT baseline, new_fields FROM schemas WHERE source=?", (source,)).fetchone()
+    known = json.loads(baseline[0]) if baseline else None
+    state = None
+    with probe(MCPFeed(**case["feed"])) as watcher:
+        try:
+            async for row in read_source(case, tenant_id=tenant, base=base, window=window):
+                event = row["record_id"]
+                if event in events:
+                    state = "duplicate_identity"
+                elif len(events) >= 10000:
+                    state = "window_limit"
+                elif not left <= instant(row["observed_at"]) < right:
+                    state = "outside_window"
+                if state:
+                    break
+                events[event] = (instant(row["observed_at"]).isoformat(), _digest(row))
+                rows.append(row)
+        except RateLimited:
+            state = "rate_limited"
+        except Exception:
+            state = "read_failed"
+        current = watcher.result()
+    change = compare(known, current) if known else {"breaking": [], "added": 0}
+    if change["breaking"]:
+        db.execute("UPDATE schemas SET breaking=? WHERE source=?", (json.dumps(change["breaking"]), source))
+        return failed("schema_drift")
+    if state:
+        return failed(state)
+    if current["types"]:
+        db.execute("INSERT OR REPLACE INTO schemas VALUES (?,?,?,'[]')", (
+            source, json.dumps(merge(known, current) if known else current), (baseline[1] if baseline else 0) + change["added"]))
     expected = case.get("expected_counts")
     if expected is not None:
         key = left.isoformat() + "/" + right.isoformat()
         if not isinstance(expected, dict) or type(expected.get(key)) is not int or expected[key] != len(events):
-            return "count_mismatch", [], 0
+            return failed("count_mismatch")
     if not events and case.get("require_nonempty"):
-        return "unexpected_empty", [], 0
-    existing = db.execute("""SELECT event FROM observations WHERE source=? AND at>=? AND at<?""",
-                          (source, left.isoformat(), right.isoformat()))
-    if any(event not in events for event, in existing):
-        return "missing_record", [], 0
-    late = 0
-    for event, (at, fingerprint) in events.items():
-        old = db.execute("SELECT fingerprint FROM observations WHERE source=? AND event=?",
-                         (source, event)).fetchone()
-        if old and old[0] != fingerprint:
-            return "changed_record", [], 0
+        return failed("unexpected_empty")
+    existing = dict(db.execute("SELECT event, at FROM observations WHERE source=? AND at>=? AND at<?",
+                               (source, left.isoformat(), right.isoformat())).fetchall())
+    missing = [event for event in existing if event not in events]
+    if missing and not corrections:
+        return failed("missing_record")
+    late, submit = 0, []
+    for row in rows:
+        event = row["record_id"]
+        at, fingerprint = events[event]
+        old = db.execute("SELECT fingerprint FROM observations WHERE source=? AND event=?", (source, event)).fetchone()
+        revised = db.execute("SELECT number, submitted FROM revisions WHERE source=? AND event=?",
+                             (source, event)).fetchone()
+        if old and old[0] != fingerprint or not old and revised:
+            if not corrections:
+                return failed("changed_record")
+            submit.append(_revise(db, source, event, row, fingerprint))
+        else:
+            # Replays keep the identity that was accepted last, corrected or not.
+            submit.append({**row, "record_id": revised[1], "supersedes_record_id": _previous(db, source, event)}
+                          if revised else row)
         if not old and instant(at) < through:
             late += 1
-    return "ok" if rows else "empty", rows, late
+    for event in missing:
+        try:
+            row = _tombstone(case, tenant, event, existing[event])
+        except (KeyError, ValueError):
+            return failed("missing_record")
+        submit.append(_revise(db, source, event, row, "removed"))
+        events[event] = None
+    return "ok" if submit else "empty", submit, late, events
+
+
+def _previous(db, source, event) -> str:
+    """The identity that the current revision replaced, so a replay is byte-identical."""
+    return db.execute("SELECT previous FROM revisions WHERE source=? AND event=?", (source, event)).fetchone()[0]
+
+
+def _record(db, source, batch, events) -> None:
+    """Remember what was accepted, after the whole window was accepted."""
+    for row, (event, seen) in zip(batch, events.items()):
+        if row["record_id"] != event and row.get("supersedes_record_id"):
+            old = db.execute("SELECT number, submitted FROM revisions WHERE source=? AND event=?",
+                             (source, event)).fetchone() or (0, event)
+            if old[1] != row["record_id"]:
+                db.execute("INSERT OR REPLACE INTO revisions VALUES (?,?,?,?,?)",
+                           (source, event, old[0] + 1, row["record_id"], old[1]))
+        if seen is None:
+            db.execute("DELETE FROM observations WHERE source=? AND event=?", (source, event))
+        else:
+            db.execute("INSERT OR REPLACE INTO observations VALUES (?,?,?,?)", (source, event, *seen))
 
 
 async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destination: str | None,
                        base: Path, start: datetime, stop: datetime, hours: int, overlap_seconds: int = 0,
-                       audit: bool = False, recheck: bool = False):
+                       audit: bool = False, recheck: bool = False, corrections: bool = False):
     """Advance each contiguous source frontier independently. A crash can replay a window.
 
     collect(name, case, window) must return True after processing the entire window,
     or False to stop this source. With audit=True, the callback also receives the checked batch. A raised exception aborts without advancing it.
     """
-    if recheck and not audit:
-        raise ValueError("rechecking requires audited windows")
+    if (recheck or corrections) and not audit:
+        raise ValueError("rechecks and corrections require audited windows")
     if (not 1 <= len(cases) <= 50 or not 1 <= hours <= 744 or not 0 <= overlap_seconds < hours * 3600
             or start.tzinfo is None or stop.tzinfo is None or not start < stop <= datetime.now(timezone.utc)):
         raise ValueError("invalid sync plan or interval")
@@ -171,15 +284,20 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
         if reader == "chain":
             prefix = case["env"]
             origins[name] = [os.environ[prefix+"_URL"], os.environ[prefix+"_WALLET"]]
-        elif reader in {"mcp", "rest"}:
+        elif reader == "sql":
+            from aether_agentic.sql_reads import origin
+            origins[name] = origin(case["env"])
+        elif reader in SNAPSHOT_READERS:
+            raise ValueError("collect live snapshots with a repeating plan, not a history window")
+        elif reader in {"mcp", "rest", "graphql"}:
             origins[name] = os.environ[case.get("env", "MCP") + "_URL"]
         elif reader == "export":
             origins[name] = str((base / case["file"]).resolve())
         elif reader == "fixture" and destination is None:
             continue
-        elif reader == "account" and case.get("feed", {}).get("provider") == "hyperliquid":
-            origins[name] = os.environ["HYPERLIQUID_USER"]
-        elif reader != "account":
+        elif reader == "account" and (address := ADDRESSES.get(case.get("feed", {}).get("provider"))):
+            origins[name] = os.environ[address]
+        elif reader not in {"account", "payment"}:
             raise ValueError("expected account, export, windowed MCP or preview fixture")
     start, stop = start.astimezone(timezone.utc), stop.astimezone(timezone.utc)
     binding = _digest(["v1", destination, tenant, start.isoformat(), cases, origins])
@@ -211,9 +329,10 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
                 if replay:
                     left = max(start, through - step)
                 right = min(stop, left + step)
-                batch, late, check = [], 0, "ok"
+                batch, late, check, events = [], 0, "ok", {}
                 if audit:
-                    check, batch, late = await _audit(db, source, case, tenant, base, (left, right), through)
+                    check, batch, late, events = await _audit(
+                        db, source, case, tenant, base, (left, right), through, corrections)
                     if check not in {"ok", "empty"}:
                         _health(db, source, check, stop)
                         db.commit()
@@ -225,10 +344,7 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
                     db.commit()
                     state = "retry"
                     break
-                db.executemany("INSERT OR IGNORE INTO observations VALUES (?,?,?,?)", (
-                    (source, item["record_id"], instant(item["observed_at"]).astimezone(timezone.utc).isoformat(),
-                     _digest(item)) for item in batch
-                ))
+                _record(db, source, batch, events)
                 _health(db, source, check, stop, len(batch), late)
                 db.execute("INSERT OR REPLACE INTO progress VALUES (?, ?)", (source, right.isoformat()))
                 db.commit()

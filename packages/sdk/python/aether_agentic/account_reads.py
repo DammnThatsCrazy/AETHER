@@ -4,14 +4,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from urllib.parse import urlencode
 
-from aether_agentic.venue_reads import VENUES, venue_page, venue_plan, venue_request
+from aether_agentic.http_reads import read_json
+from aether_agentic.venue_reads import PERPETUALS, VENUES, venue_page, venue_plan, venue_request
 
 SUPPORTED = ("coinbase", "kraken", "robinhood", *VENUES)
 MAX_ROWS = 100
@@ -114,7 +113,7 @@ async def account_history(feed, arguments, scope, window=None):
 
     provider = feed.provider
     symbol = arguments.get("symbol")
-    expected = "perpetuals" if provider in {"bybit", "hyperliquid"} else "exchange"
+    expected = "perpetuals" if provider in PERPETUALS else "exchange"
     if (provider not in SUPPORTED or feed.public_sample or feed.category != expected
             or (provider in VENUES and symbol not in VENUES[provider])
             or set(arguments) != {"symbol"} or symbol not in feed.instruments
@@ -127,20 +126,10 @@ async def account_history(feed, arguments, scope, window=None):
     cursor, seen, rows, cursors = None, set(), [], set()
     async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=False) as client:
         for _ in range(10):
-            request = _request(provider, symbol, start, end, cursor)
-            response = await client.send(request, stream=True)
-            try:
-                response.raise_for_status()
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > 8_388_608:
-                        raise ValueError("account page too large")
-            finally:
-                await response.aclose()
-            data = json.loads(body, parse_float=Decimal)
+            page = cursor
+            data = await read_json(client, lambda: _request(provider, symbol, start, end, page))
             if provider in VENUES:
-                data, cursor = venue_page(provider, data, symbol)
+                data, cursor = venue_page(provider, data, symbol, page, start)
             else:
                 cursor = _next(provider, data)
             if provider == "coinbase" and any(f["trade_type"] != "FILL" for f in data["fills"]):

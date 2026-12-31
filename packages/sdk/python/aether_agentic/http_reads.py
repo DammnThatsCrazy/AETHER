@@ -1,0 +1,126 @@
+"""Bounded HTTPS reads with provider quota handling. Only for requests that change nothing upstream."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+from datetime import datetime, timezone
+from decimal import Decimal
+from email.utils import parsedate_to_datetime
+
+MAX_BYTES = 8_388_608
+MAX_WAIT = 30
+ATTEMPTS = 3
+_RESERVED = {"host", "content-length", "content-type", "cookie", "connection", "transfer-encoding", "accept",
+             "authorization", "proxy-authorization", "expect", "te", "trailer", "upgrade"}
+
+
+class RateLimited(ValueError):
+    """The provider asked for a longer pause than one bounded read may take."""
+
+    def __init__(self, retry_after: float | None = None):
+        super().__init__("provider rate limit")
+        self.retry_after = retry_after
+
+
+def _pause(response, attempt: int) -> float:
+    raw = response.headers.get("retry-after", "").strip()
+    if re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,6})?", raw):
+        return float(raw)
+    if raw:
+        try:
+            at = parsedate_to_datetime(raw)
+            return max(0.0, (at - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError):
+            pass
+    return float(2 ** attempt)
+
+
+async def read_bytes(client, build, *, limit: int = MAX_BYTES) -> bytes:
+    """Send a fresh request per attempt, so a signature or nonce is never replayed."""
+    for attempt in range(ATTEMPTS):
+        response = await client.send(build(), stream=True)
+        try:
+            # 418 is a ban at some venues. Retrying would extend it.
+            if response.status_code == 418:
+                raise RateLimited()
+            if response.status_code in {429, 503}:
+                wait = _pause(response, attempt)
+                if wait > MAX_WAIT or attempt + 1 == ATTEMPTS:
+                    raise RateLimited(wait)
+            else:
+                response.raise_for_status()  # also raises for an unfollowed redirect
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > limit:
+                        raise ValueError("response too large")
+                return bytes(body)
+        finally:
+            await response.aclose()
+        await asyncio.sleep(wait)
+    raise RateLimited()
+
+
+async def read_json(client, build, *, limit: int = MAX_BYTES):
+    return json.loads(await read_bytes(client, build, limit=limit), parse_float=Decimal)
+
+
+def https_target(prefix: str, *, scheme: str = "https") -> str:
+    """Resolve an operator-local endpoint. A plan can name the prefix but never the address."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", prefix):
+        raise ValueError("invalid environment prefix")
+    target = os.environ[prefix + "_URL"]
+    parts = urlsplit(target)
+    if parts.scheme != scheme or not parts.hostname or parts.username is not None or parts.fragment or parts.query:
+        raise ValueError(f"configure a {scheme} endpoint without query or credentials")
+    return target
+
+
+def auth_headers(prefix: str, case: dict) -> dict[str, str]:
+    """Credentials come from the environment. A plan may name a header, never its value."""
+    headers = {}
+    token, key, basic = (os.getenv(prefix + suffix) for suffix in ("_TOKEN", "_API_KEY", "_BASIC"))
+    if token and basic:
+        raise ValueError("configure one authorization method")
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if basic:
+        import base64
+        if ":" not in basic:
+            raise ValueError("expected username:password")
+        headers["Authorization"] = "Basic " + base64.b64encode(basic.encode()).decode()
+    if key:
+        name = case.get("api_key_header", "X-API-Key")
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,63}", name)
+                or name.lower() in _RESERVED):
+            raise ValueError("choose a provider API key header")
+        headers[name] = key
+    return headers
+
+
+class Pages:
+    """Page or offset arguments for sources without cursors. A short page ends the read."""
+
+    def __init__(self, case: dict, args: dict, feed):
+        spec = case.get("page")
+        self.active = spec is not None
+        if not self.active:
+            return
+        if (not isinstance(spec, dict) or set(spec) != {"arg", "start", "step", "size"}
+                or not isinstance(spec["arg"], str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}", spec["arg"])
+                or any(type(spec[k]) is not int for k in ("start", "step", "size"))
+                or spec["start"] not in (0, 1) or not 1 <= spec["step"] <= 1000 or not 1 <= spec["size"] <= 1000
+                or spec["step"] not in (1, spec["size"]) or feed.next_cursor or spec["arg"] in args):
+            raise ValueError("review the page argument, start, step and size")
+        self.arg, self.step, self.size = spec["arg"], spec["step"], spec["size"]
+        args[self.arg] = spec["start"]
+
+    def advance(self, args: dict, count: int) -> bool:
+        if count > self.size:
+            raise ValueError("page is larger than its reviewed size")
+        args[self.arg] += self.step
+        return count == self.size
