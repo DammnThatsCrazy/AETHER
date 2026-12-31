@@ -1,3 +1,4 @@
+import { FinancialTimeline } from './financial-timeline';
 import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
@@ -134,11 +135,16 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         {frame} / {history.length} · {history[frame-1]?.observed_at}
       </label>}
       {history.length > 0 && frame < history.length && <p className="text-xs">Replay filters labels and receipts. Totals and comparisons cover the full page.</p>}
+      <FinancialTimeline rows={visible} links={result.lineage} select={setFocus}/>
       <div className="max-h-56 overflow-auto space-y-2 text-xs break-words">
         {result.outcome && <p>Reported outcome · {result.outcome.reported_stage || 'unknown'} · cause unknown · settlement unverified</p>}
         {result.shared && <p>Shared providers and instruments · {[...result.shared.providers,...result.shared.instruments].join(', ') || 'none observed'}</p>}
         {result.groups?.map(g => <div className="rounded border border-border-default p-2" key={g.subject.id}>
           <strong>{g.subject.id} · {g.count} reports on this page</strong> · {[...g.providers, ...g.instruments].join(', ')}
+          {g.flows?.net.map((movement,i)=><p key={i}>
+            Reported net change · {[movement.provider,movement.network,movement.instrument].filter(Boolean).join(' · ')} · {movement.amount} {movement.unit}
+          </p>)}
+          {!!g.flows?.excluded.length && <p>{g.flows.excluded.length} movements excluded. Verify references, units, reversals and subject.</p>}
           <p>{g.dependencies.map(pair=>pair.join(' / ')).join(' · ')}</p>
           <p>{g.costs.components.map(c=>c.metric+' '+c.amount+' '+c.unit).join(' · ')} {g.costs.omitted.length > 0 && g.costs.omitted.length+' reports with excluded components'}</p>
           {!!g.costs.exclusions?.length && <details>
@@ -148,7 +154,9 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
             </p>)}
           </details>}
         </div>)}
-        {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}</p>)}
+        {result.matches?.map(m=><p key={m.first+m.second}>{m.state} · {m.first} / {m.second} · compared {m.compared.join(', ') || 'no matching units'} · differences {m.differences.join(', ') || 'none recorded'}
+          {!!m.role_mismatches?.length && ' · role conflicts '+m.role_mismatches.join(', ')}
+          {!!m.unit_mismatches?.length && ' · different units '+m.unit_mismatches.join(', ')}</p>)}
         {!!history.length && <p>{markedSeries} matching series · {nodes.filter(n=>marks?.has(n.id)).length} objects in this graph view. Select a receipt to isolate its labels.</p>}
         {focus && <button className="underline" onClick={()=>setFocus('')}>Show all receipts</button>}
         {visible.map(r => <article className="border-t border-border-default py-2 space-y-1" key={r.id}>

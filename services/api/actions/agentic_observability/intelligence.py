@@ -164,12 +164,16 @@ def _reconcile(reports: list[tuple[str, MCPFeedObservation]]) -> tuple[list, set
             left, right = _comparable(a), _comparable(b)
             comparable = [m for m in left.keys() & right.keys() if left[m][0] == right[m][0]]
             different = sorted(m for m in comparable if left[m][1] != right[m][1])
-            if different:
+            roles = sorted(role for role in a.roles().keys() & b.roles().keys() if a.roles()[role] != b.roles()[role])
+            units = sorted(m for m in left.keys() & right.keys() if left[m][0] != right[m][0])
+            if different or roles:
                 conflicts.update((first, second))
-            status = "conflicting" if different else ("corroborated" if comparable and a.provider != b.provider
-                                                      and a.basis == b.basis == "source_reported" else "unresolved")
+            status = "conflicting" if different or roles else (
+                "corroborated" if comparable and not units and a.provider != b.provider
+                and a.basis == b.basis == "source_reported" else "unresolved"
+            )
             results.append({"first": first, "second": second, "state": status, "differences": different,
-                            "compared": sorted(comparable)})
+                            "compared": sorted(comparable), "unit_mismatches": units, "role_mismatches": roles})
     return results, conflicts
 
 
@@ -237,8 +241,55 @@ def _costs(subject: FeedSubject, reports: list[tuple[str, MCPFeedObservation]],
 
 
 
+def _lineage(selected: list[tuple[str, MCPFeedObservation]]) -> list[dict]:
+    """Connect only visible reports. Neither co-occurrence nor a matching amount is a transfer."""
+    links = []
+    for (first, a), (second, b) in combinations(selected, 2):
+        if not any(actor in b.roles().values() for actor in a.roles().values()):
+            continue
+        if b.prior_observation_id == first:
+            parent, child, kind = first, second, "prior_receipt"
+        elif a.prior_observation_id == second:
+            parent, child, kind = second, first, "prior_receipt"
+        elif a.correlation_id and a.correlation_id == b.correlation_id:
+            parent, child = (first, second) if a.observed_at <= b.observed_at else (second, first)
+            kind = "shared_reference"
+        else:
+            continue
+        links.append({"first": parent, "second": child, "kind": kind,
+                      "across_sources": a.provider != b.provider,
+                      "reversal": a.stage in {"removed", "reversed"} or b.stage in {"removed", "reversed"},
+                      "basis": "source_reported" if a.basis == b.basis == "source_reported" else "review"})
+    return sorted(links, key=lambda link: link["kind"] != "prior_receipt")
+
+
+def _flows(subject, group, accessible):
+    """Single-subject net movements only. Never interpret a fill, fee or balance as a transfer."""
+    references = Counter(feed.correlation_id for feed in accessible if feed.correlation_id
+                         and subject == feed.subject and "net_flow" in feed.metrics)
+    reversed_refs = {feed.correlation_id for feed in accessible if feed.correlation_id
+                     and feed.stage in {"reversed", "removed"} and subject in feed.roles().values()}
+    totals, excluded = defaultdict(Decimal), []
+    with localcontext() as ctx:
+        ctx.prec = 2200
+        for receipt, feed in group:
+            if "net_flow" not in feed.metrics:
+                continue
+            unit = feed.metric_units.get("net_flow")
+            if (subject != feed.subject or feed.stage not in _BOOKED or feed.basis != "source_reported"
+                    or not unit or not feed.correlation_id or references[feed.correlation_id] != 1
+                    or feed.correlation_id in reversed_refs):
+                excluded.append(receipt)
+                continue
+            key = (feed.provider, feed.dimensions.get("network"), feed.dimensions.get("instrument"), unit)
+            totals[key] += Decimal(feed.metrics["net_flow"])
+    return {"net": [{"provider": k[0], "network": k[1], "instrument": k[2], "unit": k[3], "amount": str(v)}
+                    for k, v in totals.items()], "excluded": excluded}
+
+
 async def _trace(tenant: str, query: EvidenceQuery, cutoff: datetime) -> dict:
     rows, seen, last = [], set(), None
+    selected = []
     receipt = query.receipt
     while receipt and receipt not in seen and len(rows) < min(query.limit, TRACE_LIMIT):
         pair = await read_report(tenant, receipt)
@@ -251,10 +302,12 @@ async def _trace(tenant: str, query: EvidenceQuery, cutoff: datetime) -> dict:
             break
         if last and not (last.subjects().keys() & feed.subjects().keys()):
             break
+        selected.append((receipt, feed))
         rows.append(_item(receipt, feed, received, cutoff))
         seen.add(receipt)
         last, receipt = feed, feed.prior_observation_id
     result = _base_state(bool(rows and receipt), rows)
+    result["lineage"] = _lineage(selected)
     result["gaps"] = ["incomplete_lineage"] if receipt else []
     if query.recipe == "outcome":
         result["outcome"] = {"reported_stage": rows[0]["stage"] if rows else None,
@@ -361,6 +414,13 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         rows.append(item)
         selected.append((event_id, feed))
     matches, conflicts = _reconcile(selected)
+    lineage = _lineage(selected)
+    if len(lineage) > 100:
+        gaps.add("lineage_limit")
+    if any(match["unit_mismatches"] for match in matches):
+        gaps.add("incompatible_units")
+    if any(match["role_mismatches"] for match in matches):
+        gaps.add("conflicting_attribution")
     if conflicts:
         gaps.add("conflicting_reports")
     if len(matches) > 100:
@@ -381,7 +441,10 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             "instruments": sorted({feed.dimensions["instrument"] for _, feed in group if "instrument" in feed.dimensions}),
             "dependencies": sorted({(feed.server_name, feed.tool_name) for _, feed in group}),
             "costs": _costs(subject, group, accessible),
+            "flows": _flows(subject, group, accessible),
         })
+    if any(group["flows"]["excluded"] for group in groups):
+        gaps.add("excluded_movements")
     if any(group["costs"]["omitted"] for group in groups):
         gaps.add("excluded_cost_components")
     if query.recipe == "compare" and any(not group["count"] for group in groups):
@@ -397,8 +460,8 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         last = records[RECENT_LIMIT - 1]
         next_cursor = HistoryPosition(before=(last["created_at"], last["id"]),
                                       known_by=position.known_by).token(tenant, query)
-    partial = bool(gaps & {"continued_history", "recent_scan_limit", "result_limit", "invalid_record", "match_limit"})
-    result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100],
+    partial = bool(gaps & {"continued_history", "recent_scan_limit", "result_limit", "invalid_record", "match_limit", "lineage_limit"})
+    result = {**_base_state(partial, rows), "groups": groups, "matches": matches[:100], "lineage": lineage[:100],
               "gaps": sorted(gaps), "as_of": cutoff.isoformat(), "scan_limit": RECENT_LIMIT}
     if next_cursor or query.cursor:
         result["page_cursor"] = position.token(tenant, query)

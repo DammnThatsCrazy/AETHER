@@ -11,16 +11,38 @@ nothing about a person's holdings, an agent's instructions or a trade.
 |---|---:|---|
 | Public reads | 28 | Preconfigured calls exercised against public endpoints |
 | Credentialed research reads | 2 | Dune saved results and CoinMarketCap quotes. Tested with sample responses only |
-| Private history readers | 3 | Coinbase Advanced Trade fills, Kraken spot trades and Robinhood Crypto filled orders. HTTP tests used simulated responses. Live account grants were not exercised |
+| Account history readers | 8 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit and Hyperliquid. Simulated account responses. No live account grants |
+| Blockchain history readers | 7 | Public mainnet reads on Bitcoin, Solana, Ethereum, Base, Optimism, Arbitrum and Polygon. The five EVM mappings track native USDC |
 | Account examples | 11 | Private mappings exercised with synthetic records |
 | Mapping library | 233 | Runnable normalized samples for 203 distinct source names across 21 profiles |
 | Networks | 32 | Registry suggestions. The feed accepts custom network dimensions |
 | Investigation tools | 12 | Read operations over existing tenant evidence |
 | Graph perspectives | 10 | Temporary labels on visible financial series |
 
-These counts overlap. A name can occur in several profiles. Only the
-live public row measures successful calls to external providers.
+These counts overlap. A name can occur in several profiles. The public and blockchain rows describe external reads. The generic
+HTTPS example reuses Coinbase, already counted as a public source.
 The verification run used local Aether services throughout.
+
+## What the expanded connector verifies
+
+| Area | Evidence and boundary |
+|---|---|
+| Schema suggestions | Nested read-tool fields can suggest the row list, ID, time, metrics, cursor and history inputs. Multiple candidate lists require manual review. No automated actor or unit assignment. |
+| Account readers | Eight specific read paths. The examples include private-account simulations. Robinhood scope remains crypto orders. The Alpaca reader covers selected equities. |
+| Generic HTTPS | The included ticker plan returned one public Coinbase record with two explicit units. A simulated two-page endpoint verified that opaque cursors cannot redirect requests. |
+| Wallet history | Public protocol and burn address samples yielded 25 Bitcoin, 3 Solana, 46 Ethereum, 7 Base, 2 Optimism, 7 Arbitrum and 3 Polygon records. These snapshots used different windows. They cannot rank chains or establish account ownership. |
+| History integrity | Replayed all 93 observations against an isolated API. No second graph mutations were queued. Tests also exercised missing and changed reports, late arrivals and independent count controls. |
+| Financial interpretation | The wallet investigation returned seven unit-separated flow groups for a simulated local wallet binding. Shared references require a common participant. Contradictory roles and incompatible units are surfaced. |
+| Node and Python | Matched mapped reports on 28 shared fixtures, including account, wallet, payment, agent and research examples. Node can map MCP directly and use the installed Python driver for fixed history readers. |
+| Operator controls | An audited SQLite checkpoint supports lag, pause, resume, health and explicit rechecks. The optional user service is a local preview template. The graph does not operate a scheduler. |
+| Graph investigation | Browser exercise covered a requester, agent and wallet, receipt focus controls, timeline, report shares, comparison and trace. A replay left the USD 0.20 commission counted once. |
+
+These results use an isolated graph with simulated actors. Public market reports
+remain unassigned. The blockchain exercise used an explicit test-only binding
+to check accounting. It makes no claim about a real person's relationship
+to any public address. Direct readers have bounded instruments, retention
+and response sizes. Provider mappings can extend coverage only when the
+operator has permission and a compatible read interface.
 
 ## Public measurement coverage
 
@@ -50,7 +72,7 @@ the meaning of every mapped field and attribution require separate review.
 |---|---|---|
 | Explore → Pull from MCP | Custom tool and export mapping, local tool discovery, bounded preview, identity selection, confirmed import, receipts, Economic overlay and source inspection | Run the starter bridge locally, use an authorized Aether session and enable agentic and MCP observability |
 | Live public reads | CoinGecko, Coinbase, Kraken, Bitstamp, Binance public data, OKX, Bitget, KuCoin, Deribit, Hyperliquid, mempool.space, Gemini, Crypto.com, Gate, dYdX, DefiLlama chain and protocol series, Polymarket, Kalshi, Alternative.me, Frankfurter and GitHub | Public endpoint access subject to regional limits, licensing, rate limits and availability |
-| Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Three experimental history readers, single-account exports or authorized upstream read tools. Examples use synthetic inputs |
+| Brokerage and exchange accounts | Robinhood Crypto orders, Kraken trades, Coinbase Advanced Trade fills, Alpaca, Interactive Brokers, Binance, OKX, Bybit, KuCoin, Gemini and Bitget | Eight experimental history readers, single-account exports or authorized upstream read tools. Examples use synthetic inputs |
 | Additional mappings | CoinMarketCap-style quotes, Dune-style aggregates, perpetual funding and fills, liquidity pools, Privy balances, chain transfers, Rail payouts, x402 requirements, card authorizations, bridge volume and a custom chain | Local fixtures run offline. Connect your own provider or dataset for real values |
 | Relationship example | A person requests an action, an agent operates and a wallet participates in a declined x402 attempt | Two synthetic reports with explicit roles and a prior receipt. Live use requires verified local IDs and the actual earlier receipt |
 | Custom data | JSON Pointer mappings for another chain, venue, payment network or platform, including paginated MCP tools, decoded REST, RPC, webhook and export results | Access, authentication, upstream verification, mapping, units and permitted retention remain source-specific |
@@ -58,7 +80,7 @@ the meaning of every mapped field and attribution require separate review.
 A named SDK provider selects a label and category. It does not supply an
 account login. The kit has no trading, execution or custody capability.
 For providers without a compatible MCP tool, supply authorized JSON or
-wrap their read API. The bridge accepts a single account mapping or a plan of up to 50 reviewed readers. Private account linking is explicit per batch.
+map a trusted GET resource or wrap their read API. The bridge accepts a single account mapping or a plan of up to 50 reviewed readers. Private account linking is explicit per batch.
 No background polling of providers starts after an import.
 
 ## Account coverage and limits
@@ -67,13 +89,16 @@ In **Pull from MCP → Connect private account history**, select an
 instrument to generate a local plan. Read the integration guide before
 using any account. Each direct reader targets one instrument, uses local
 credentials and stops above 100 rows or ten pages. There is no hosted
-account binding, automatic token renewal or persistent polling.
+account binding or automatic token renewal. Polling runs only in an
+operator-managed process.
 
 | Data path | Verification and limitation |
 |---|---|
 | Kraken and Coinbase raw history | Simulated private responses preserve commissions. When the fee asset is unknown, cost totals exclude the amount and the graph shows the reason. |
 | Robinhood Crypto raw history | Simulated filled order history including a cursor. No equities, options or fee inference. |
 | Kraken, Coinbase, Binance, KuCoin, Gemini and Hyperliquid examples | Six synthetic fills include explicit fee assets. SDK mapping, API ingestion, duplicate replay, projection and cost reads are exercised together. |
+| Alpaca, Binance and OKX | Simulated equity fills and spot trades. Side and exact quantity are preserved. OKX fees use the cost sign convention. |
+| Bybit and Hyperliquid | Simulated linear and perpetual executions. Hyperliquid includes closed P&L and fee currency. Bybit commission units remain unresolved. |
 | Other account examples | Example field mappings only. Do not assume fee, lifecycle or historical coverage. |
 | Private attribution | A browser batch can assign requester, operator, approver, principal, wallet, payer and payee once each. A single private row can link to an accessible earlier receipt. Per-row changes require the SDK. |
 | Cost investigation | A missing unit or unconfirmed stage excludes a fee. The investigation shows the receipt and exclusion reason. Multiple names for one charge are ambiguous. Only explicitly linked events can be reconciled across sources. |

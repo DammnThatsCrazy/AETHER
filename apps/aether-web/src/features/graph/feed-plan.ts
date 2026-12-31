@@ -25,7 +25,7 @@ export function rowFields(paths: string[], rows: string, shape: string) {
 
 export const blankMetric = { name: '', path: '', unit: '', unitPath: '' };
 export const blankPlan = {
-  reader: 'export', file: '', provider: '', integration: '', server: 'local-reader', tool: 'read_export',
+  reader: 'export', env: 'SOURCE', file: '', provider: '', integration: '', server: 'local-reader', tool: 'read_export',
   category: 'other', activity: '', scope: 'private', shape: 'list', rows: '', ids: '', timestamp: '',
   metrics: [blankMetric], network: '', instrument: '', rail: '', currency: '',
   stagePath: '', stageValue: '', stage: '', namespace: '', references: '',
@@ -48,9 +48,11 @@ const validKeys = (keys: string[]) => keys.length <= 12 && keys.every(pointer) &
 
 // Compile only explicit fields. Discovery may suggest paths but never supplies arguments or values.
 export function buildPlan(d: PlanDraft) {
-  const mcp = d.reader === 'mcp';
+  const remote = d.reader === 'mcp' || d.reader === 'rest';
+  if (d.reader === 'rest' && !/^[A-Z][A-Z0-9_]{0,47}$/.test(d.env))
+    return { error: 'Use an uppercase environment prefix without credentials.' };
   const isPublic = d.scope === 'public';
-  if (!mcp && !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,95}\.json$/.test(d.file))
+  if (!remote && !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,95}\.json$/.test(d.file))
     return { error: 'Use a JSON file name without folders.' };
   if (![d.provider,d.integration,d.activity,d.server,d.tool].every(v => name.test(v) && !sensitive.test(v)))
     return { error: 'Use short source labels with letters, digits, periods, underscores or hyphens.' };
@@ -69,9 +71,9 @@ export function buildPlan(d: PlanDraft) {
   const correlate = !isPublic && (d.namespace || d.references);
   if (correlate && (!name.test(d.namespace) || !validKeys(paths(d.references))))
     return { error: 'A shared event needs a namespace and 1–12 distinct reference paths.' };
-  if (mcp && (d.cursor || d.cursorArg) && (!pointer(d.cursor) || !name.test(d.cursorArg)))
+  if (remote && (d.cursor || d.cursorArg) && (!pointer(d.cursor) || !name.test(d.cursorArg)))
     return { error: 'Set both the response cursor path and the input argument.' };
-  if (mcp && (d.start || d.end) && (![d.start, d.end].every(v => name.test(v)) ||
+  if (remote && (d.start || d.end) && (![d.start, d.end].every(v => name.test(v)) ||
       new Set([d.start,d.end,d.cursorArg]).size !== 3))
     return { error: 'Set distinct start and end arguments, separate from the cursor.' };
   if (!d.metrics.every(m => /^[a-z][a-z0-9_]{0,39}$/.test(m.name) && !sensitive.test(m.name)
@@ -96,10 +98,39 @@ export function buildPlan(d: PlanDraft) {
     ...(d.maxAge && { max_age_seconds: Number(d.maxAge) }),
     ...(d.stage && { stage_path: d.stagePath, stages: { [d.stageValue]: d.stage } }),
     ...(correlate && { correlation_namespace: d.namespace, correlation_paths: paths(d.references) }),
-    ...(mcp && d.cursor && { next_cursor: d.cursor, cursor_arg: d.cursorArg }),
+    ...(remote && d.cursor && { next_cursor: d.cursor, cursor_arg: d.cursorArg }),
   };
-  const source = mcp
-    ? { reader: 'mcp', feed, arguments: {}, ...(d.start && { window_args: [d.start, d.end] }) }
+  const source = remote
+    ? { reader: d.reader, ...(d.reader === 'rest' && {env:d.env}), feed, arguments: {}, ...(d.start && { window_args: [d.start, d.end] }) }
     : { reader: 'export', feed, file: d.file };
   return { json: JSON.stringify({ custom: source }, null, 2) };
+}
+
+// Suggest names only. Ambiguous attributes, units, parties and shared references need review.
+export function suggestFields(tool: z.infer<typeof discovery>) {
+  const paths = tool.output_examples.filter(pointer);
+  const lists = new Set(paths.filter(path => path.includes('/0/')).map(path => path.split('/0/')[0]!));
+  if (lists.size > 1 || paths.length === 0) return;
+  const shape = lists.size ? 'list' : 'object';
+  const rows = Array.from(lists)[0] ?? '';
+  const fields = rowFields(paths,rows,shape);
+  const unique = (candidates: string[], pattern: RegExp) => {
+    const matches = candidates.filter(key => pattern.test(key));
+    return matches.length === 1 ? matches[0]! : '';
+  };
+  const ids = unique(fields,/^\/(?:id|execution|execution_?id|event_?id|trade_?id|fill_?id|transfer_?id|hash|txid|signature)$/i);
+  const timestamp = unique(fields,/^\/(?:ts|at|time|timestamp|block_?time|observed_?at|created_?at|trade_?time)$/i);
+  const metrics = ['amount','price','quantity','size','fee','commission','volume','balance','funding_rate',
+    'notional','realized_pnl','gas_cost','open_interest','market_cap','liquidity','tvl'].flatMap(name => {
+      const path = unique(fields,new RegExp('^/'+name.replace(/_/g,'_?')+'$','i'));
+      return path ? [{...blankMetric,name,path}] : [];
+    });
+  const cursor = unique(paths,/^\/(?:next|next_?cursor|pagination\/next)$/i);
+  const cursorArg = unique(tool.fields,/^(cursor|after|page_token)$/i);
+  const start = unique(tool.fields,/^(start|since|from|start_time)$/i);
+  const end = unique(tool.fields,/^(end|until|to|end_time)$/i);
+  if (!metrics.length && !ids && !timestamp) return;
+  return {rows,shape,ids,timestamp,metrics:metrics.length ? metrics : [blankMetric],
+    cursor:cursorArg ? cursor : '',cursorArg:cursor ? cursorArg : '',
+    start:end ? start : '',end:start ? end : ''};
 }

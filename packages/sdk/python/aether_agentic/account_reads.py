@@ -11,12 +11,18 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import urlencode
 
-SUPPORTED = ("coinbase", "kraken", "robinhood")
+from aether_agentic.venue_reads import VENUES, venue_page, venue_plan, venue_request
+
+SUPPORTED = ("coinbase", "kraken", "robinhood", *VENUES)
 MAX_ROWS = 100
 
 
 def account_plan(accounts: dict, provider: str, symbol: str) -> dict:
     """Generate a reviewable plan from a packaged account mapping without opening an account."""
+    if provider in VENUES:
+        if symbol not in VENUES[provider]:
+            raise ValueError("choose a supported instrument")
+        return venue_plan(provider, symbol)
     if provider not in SUPPORTED:
         raise ValueError("unsupported account history provider")
     feed = dict(accounts[provider]["feed"])
@@ -32,6 +38,9 @@ def account_plan(accounts: dict, provider: str, symbol: str) -> dict:
 
 def _request(provider, symbol, start, end, cursor):
     import httpx
+
+    if provider in VENUES:
+        return venue_request(provider, symbol, start, end, cursor)
 
     def iso(at):
         return at.isoformat().replace("+00:00", "Z")
@@ -105,7 +114,9 @@ async def account_history(feed, arguments, scope, window=None):
 
     provider = feed.provider
     symbol = arguments.get("symbol")
-    if (provider not in SUPPORTED or feed.public_sample or feed.category != "exchange"
+    expected = "perpetuals" if provider in {"bybit", "hyperliquid"} else "exchange"
+    if (provider not in SUPPORTED or feed.public_sample or feed.category != expected
+            or (provider in VENUES and symbol not in VENUES[provider])
             or set(arguments) != {"symbol"} or symbol not in feed.instruments
             or feed.activity != ("order" if provider == "robinhood" else "fill")):
         raise ValueError("review the private account reader and instrument")
@@ -128,7 +139,10 @@ async def account_history(feed, arguments, scope, window=None):
             finally:
                 await response.aclose()
             data = json.loads(body, parse_float=Decimal)
-            cursor = _next(provider, data)
+            if provider in VENUES:
+                data, cursor = venue_page(provider, data, symbol)
+            else:
+                cursor = _next(provider, data)
             if provider == "coinbase" and any(f["trade_type"] != "FILL" for f in data["fills"]):
                 raise ValueError("expected completed Coinbase fills")
             for row in feed.map_page(data, channel="rest", **scope):

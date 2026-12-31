@@ -1,0 +1,23 @@
+{
+  "ticker": {
+    "reader": "rest",
+    "env": "TICKER",
+    "arguments": {},
+    "feed": {
+      "provider": "coinbase",
+      "integration_id": "eth-usd-ticker-v1",
+      "server_name": "exchange",
+      "tool_name": "read_ticker",
+      "public_sample": true,
+      "category": "market",
+      "activity": "last_trade",
+      "shape": "object",
+      "rows": "",
+      "id_paths": ["/trade_id"],
+      "timestamp": "/time",
+      "metrics": {"price": "/price", "quantity": "/size"},
+      "metric_units": {"price": "USD", "quantity": "ETH"},
+      "dimensions": {"instrument": "ETH-USD"}
+    }
+  }
+}

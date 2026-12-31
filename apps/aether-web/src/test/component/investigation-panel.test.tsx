@@ -1,3 +1,4 @@
+import { FinancialTimeline } from '@aether-app/features/graph/financial-timeline';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { InvestigationPanel } from '@aether-app/features/graph/investigation-panel';
@@ -139,4 +140,31 @@ it('continues beyond an empty scan and rechecks the previous page without cachin
   expect(investigate).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'privy', cursor: 'first' }));
   expect(screen.queryByText('Next page')).toBeNull();
   expect(screen.queryByText(/0.0000123/)).toBeNull();
+});
+
+it('orders receipts, follows visible links and shows report share separately from balances', () => {
+  const select = vi.fn();
+  const second = {...row,id:'xyz',provider:'bybit',observed_at:'2026-01-02T00:00:00Z'};
+  render(<FinancialTimeline rows={[second,row]} links={[
+    {first:'abc',second:'xyz',kind:'shared_reference',basis:'shared_actor',across_sources:true,reversal:false},
+    {first:'hidden',second:'xyz',kind:'prior_receipt',basis:'shared_actor',across_sources:true,reversal:true},
+  ]} select={select}/>);
+  fireEvent.click(screen.getByText('Explore activity across sources'));
+  const points = screen.getAllByRole('button',{name:/transfer/});
+  fireEvent.keyDown(points[0]!,{key:'Enter'});
+  expect(select).toHaveBeenCalledWith('abc');
+  fireEvent.click(screen.getByText('Flow links'));
+  expect(screen.queryByText(/prior receipt/)).toBeNull();
+  fireEvent.click(screen.getByText(/bybit · confirmed/));
+  expect(select).toHaveBeenLastCalledWith('xyz');
+  fireEvent.click(screen.getByText('Exposure'));
+  expect(screen.getByLabelText('bybit report share')).toHaveAttribute('max','2');
+});
+
+it('generates history commands for a chain and an account', () => {
+  render(<SourceLibrary/>);
+  fireEvent.change(screen.getByLabelText('History network'),{target:{value:'solana'}});
+  fireEvent.change(screen.getByLabelText('Account history reader'),{target:{value:'hyperliquid'}});
+  expect(screen.getByText(/--chain-plan solana WATCH/)).toBeInTheDocument();
+  expect(screen.getByText(/--account-plan hyperliquid ETH/)).toBeInTheDocument();
 });
