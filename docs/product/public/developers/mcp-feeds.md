@@ -19,7 +19,7 @@ authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
 The example pack includes 28 public reads, 314 starter mappings across 233 source names,
-14 experimental account history readers, seven blockchain readers, three live
+16 experimental account history readers, seven blockchain readers, three live
 trade streams, account snapshots for nine venues, one payment history reader,
 23 detailed fixture mappings
 and a two-report relationship example. OpenAPI, GraphQL and SQL sources use
@@ -93,6 +93,55 @@ Choose small windows and a finality delay for active accounts. An upstream
 history limit or missing archive data can restrict coverage. A balance delta
 does not prove a counterparty, payment purpose or successful execution.
 
+### Let Aether read an account for you
+
+Open **Settings → Integrations → Connect a financial account**. An admin picks
+a provider, says who the account belongs to and enters a read-only key. Aether
+then reads new activity when you choose **Check now**, and every hour where the
+server has scheduled checks switched on. No local process is needed.
+
+| Kind | Providers |
+|---|---|
+| Exchanges and brokers | Coinbase, Kraken, Robinhood Crypto, Alpaca, Binance, Bybit, OKX, Gemini, Bitget, KuCoin, Gate and Deribit |
+| Public trading accounts, no key | Hyperliquid, dYdX, Lighter and GMX on Arbitrum |
+| Payments and custody | Stripe, Privy, Bridge, Circle and Fireblocks |
+| Public wallets, no key | USDC on Ethereum, Base, Optimism and Polygon, and SOL on Solana |
+
+**The key can only read.** Aether asks the provider what the key may do and
+refuses one that can trade or move money. Robinhood, Alpaca, Bitget, Gate,
+Stripe, Circle and Fireblocks do not say, so you confirm it yourself. A Stripe
+key has to be a restricted key. The key goes into the credential store. No
+page, response or log shows it again. Disconnecting deletes it.
+
+**Trade history covers one BTC and one ETH market** per provider, and SOL on the
+public trading accounts. Alpaca covers AAPL, MSFT and SPY.
+[Bring other markets](#bring-a-private-brokerage-or-exchange-account) with your
+own export or MCP reader.
+
+Each source shows how far it was read. A busy period is read in smaller pieces.
+A moment that still does not fit is listed as a gap and never filled in. The
+first check reads up to 30 days back. When a provider changes an old record,
+Aether links the new version to the earlier one.
+
+A person's account is read only while their consent to `financial_activity`
+stands. Erasing the person removes the connection and its key.
+
+| Method | Path | Permission |
+|---|---|---|
+| GET | `/v1/observability/financial-accounts` | `read`. Connections, supported providers and whether scheduled checks run |
+| POST | `/v1/observability/financial-accounts` | `admin`. Connect an account |
+| PATCH | `/v1/observability/financial-accounts/{id}` | `admin`. Pause, resume or replace the key |
+| POST | `/v1/observability/financial-accounts/{id}/sync` | `admin`. Read what is new now |
+| DELETE | `/v1/observability/financial-accounts/{id}` | `admin`. Delete the key and stop reading |
+
+The key readers were tested with simulated accounts. Public accounts on
+Hyperliquid, Lighter and GMX were read live. A connected wallet needs a node for
+its network. Connect Bitcoin and Arbitrum wallets with a
+[local plan](#read-a-wallet-on-a-supported-network) instead.
+
+Turnkey, Rail, Jupiter, Drift, Schwab and Fidelity have no reader. Turnkey
+wallets are ordinary addresses, so connect them as wallets.
+
 ### Read private account history locally
 
 Open **Pull from MCP → Connect private account history**. Select a venue
@@ -119,7 +168,7 @@ to the local process through your secret manager. Run one account per process.
 
 | Reader | Supported symbol examples | Local configuration and upstream scope |
 |---|---|---|
-| Coinbase Advanced Trade | ETH-USD, BTC-USD | `COINBASE_VIEW_JWT` with view permission for [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills). Supply a fresh short-lived token before reading. The reader does not refresh it. |
+| Coinbase Advanced Trade | ETH-USD, BTC-USD | `COINBASE_KEY_NAME` and `COINBASE_PRIVATE_KEY` with view permission for [List Fills](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/orders/list-fills). The reader signs each request. You can supply a fresh `COINBASE_VIEW_JWT` instead, which it does not refresh. |
 | Kraken Spot | XETHZUSD, XXBTZUSD | `KRAKEN_API_KEY` and base64 `KRAKEN_API_SECRET` with query closed orders and trades permission for [TradesHistory](https://docs.kraken.com/api/docs/rest-api/get-trade-history/). The provider defines this read as POST. Use a dedicated key with a millisecond nonce. |
 | Robinhood Crypto | ETH-USD, BTC-USD | `ROBINHOOD_API_KEY` and `ROBINHOOD_PRIVATE_KEY` with the base64 32-byte Ed25519 seed for [v1 order history](https://docs.robinhood.com/crypto/trading/). Only filled crypto orders are requested. This excludes securities and pending orders. |
 | Alpaca | AAPL, MSFT, SPY | `ALPACA_API_KEY` and `ALPACA_API_SECRET` for account FILL activity. The connector filters the account page to one symbol. |
@@ -133,6 +182,15 @@ to the local process through your secret manager. Run one account per process.
 | Deribit | ETH_USDC-PERPETUAL, BTC_USDC-PERPETUAL | `DERIBIT_CLIENT_ID` and `DERIBIT_CLIENT_SECRET` with trade read scope. Trades older than a day come from Deribit's historical set. |
 | dYdX | ETH-USD, BTC-USD | `DYDX_ADDRESS` is the public account address. Reads every subaccount, or one when you set `DYDX_SUBACCOUNT`. The indexer blocks some regions. |
 | Hyperliquid | ETH, BTC, SOL | `HYPERLIQUID_USER` is the public account address for user fills by time. Includes fees and closed P&L on these USDC-settled perpetuals. No signing key. |
+| Lighter | BTC, ETH, SOL | `LIGHTER_ACCOUNT` is the public account index. Lighter does not state the fee here, so it is left out. |
+| GMX on Arbitrum | BTC, ETH, SOL | `GMX_ACCOUNT` is the public account address. Reads four pools per asset. A fee is reported only when it was paid in native USDC. Profit appears when a position shrinks. |
+
+Check a key before you use it. The answer is `read_only`, `can_act` or
+`unknown`, and the key itself is never printed.
+
+```bash
+python examples/mcp/workflow.py --check-key coinbase
+```
 
 Review the plan before use. Change `integration_id` and, for fills,
 `correlation_namespace` to opaque account-specific labels. Keep them
@@ -421,7 +479,7 @@ python examples/mcp/workflow.py --plan positions.plan.json --watch 300
 
 | Snapshot | Venues |
 |---|---|
-| `positions` | Hyperliquid, Binance, Bybit, OKX, Deribit, dYdX and Alpaca |
+| `positions` | Hyperliquid, Binance, Bybit, OKX, Deribit, dYdX, Lighter and Alpaca |
 | `balances` | Coinbase, Kraken, Binance, Bybit, OKX and Alpaca |
 
 These readers use the same credentials as account history and were tested
@@ -452,6 +510,24 @@ settlement. This reader was tested with simulated events.
 
 Run `python examples/mcp/check_connectors.py` to exercise a drafted plan, a
 local database with a correction and a local stream without any account.
+
+### Follow transfers through a wallet or payout provider
+
+```bash
+python examples/mcp/workflow.py --transfer-plan bridge > transfers.plan.json
+```
+
+| Provider | Local configuration |
+|---|---|
+| Privy | `PRIVY_APP_ID`, `PRIVY_APP_SECRET` and `PRIVY_WALLET_ID`. Name the network and asset after the provider, for example `--transfer-plan privy base usdc` |
+| Bridge | `BRIDGE_API_KEY` with read scopes |
+| Circle Wallets | `CIRCLE_API_KEY`, restricted to reading |
+| Fireblocks | `FIREBLOCKS_API_KEY`, `FIREBLOCKS_PRIVATE_KEY` for a Viewer and `FIREBLOCKS_REGION` as `us`, `eu` or `eu2` |
+
+Each state of a transfer becomes its own report, joined by the transfer. An
+amount in an asset the reader does not know is counted and left out. Circle
+assets are recognized by their contract, since anyone can reuse a symbol.
+These readers were tested with simulated responses.
 
 ### Suggest fields or connect an HTTPS reader
 
@@ -913,7 +989,31 @@ With Node 24 or newer, run `node examples/mcp/node-feed.mjs` from
 the starter. It maps a synthetic agent request, reads an in-process MCP
 tool and verifies a simulated receipt without contacting an account.
 
-The server SDK exports `mapFinancialPage`, `pullFinancialMcp`,
+The shortest route from Node is to [let Aether read the
+account](#let-aether-read-an-account-for-you). It needs no Python.
+
+```ts
+import { connectFinancialAccount, syncFinancialAccount } from '@olympuslabs/aether-server'
+
+const request = async (method, path, body) => {
+  const answer = await fetch(process.env.AETHER_URL + path, {
+    method, body: body && JSON.stringify(body),
+    headers: {'X-API-Key': process.env.AETHER_API_KEY, 'Content-Type': 'application/json'},
+  })
+  if (!answer.ok) throw new Error(`Aether answered ${answer.status}`)
+  return answer.json()
+}
+const account = await connectFinancialAccount(request, {
+  provider: 'bridge', label: 'Payouts', subject: {kind: 'agent', id: 'payout-agent'},
+  values: {BRIDGE_API_KEY: process.env.BRIDGE_API_KEY},
+})
+console.log((await syncFinancialAccount(request, account.id)).state)
+```
+
+`listFinancialAccounts`, `changeFinancialAccount` and `disconnectFinancialAccount`
+complete the set.
+
+To map data yourself, the server SDK exports `mapFinancialPage`, `pullFinancialMcp`,
 `submitFinancialReports` and `runFinancialWorkflow`. Use decimal strings
 for private measurements. Supply your own authenticated session and
 submission callback. For the fixed provider readers and checkpoint

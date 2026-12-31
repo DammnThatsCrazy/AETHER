@@ -2,13 +2,32 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
 from actions.agentic_observability import financial_accounts as accounts
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
 from governance.security.request_context import tenant_actor
 
-router = APIRouter(prefix="/v1/observability/financial-accounts")
+
+class QuietRoute(APIRoute):
+    """Say what is wrong with a request without repeating it. The default answer would quote a submitted key."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def quiet(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as error:
+                raise HTTPException(status_code=422, detail=[
+                    {"loc": item["loc"], "msg": item["msg"], "type": item["type"]} for item in error.errors()]) from None
+
+        return quiet
+
+
+router = APIRouter(prefix="/v1/observability/financial-accounts", route_class=QuietRoute)
 
 
 def _missing() -> HTTPException:

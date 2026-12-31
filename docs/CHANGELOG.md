@@ -12,13 +12,15 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:f01b2ade3c3b3ae44214b807d2c231d594a252d09afefcd39992d297d8167eb3"
+  "CHANGELOG.md": "sha256:7476588cca75825b94f939cd254ca60a1b9cba0de232a6f837c2fc84e25ad35e"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
+- Connect an exchange, wallet or payment account under Settings → Integrations, and Aether reads it for you with a read-only key. A key that can trade or move money is refused. Coverage and limits are in the [guide](product/public/developers/mcp-feeds.md#let-aether-read-an-account-for-you).
+- Web3 campaigns count swaps, mints, stakes and transfers on EVM networks and Solana. You choose which contracts count, and can follow what the wallets did afterwards where people agreed to it.
 - Pull more sources into the graph: drafts from an OpenAPI or GraphQL schema, SQL databases, public trade streams, position and balance snapshots, Stripe payment phases and account history from 14 venues. Explore and `POST /v1/observability/mcp/intelligence` gain ten analyses, including portfolio, liquidation distance, profitability, replay and source completeness. Corrected records stay readable and leave the totals. Investigations also check whether an agent's reported action fits its recorded grant, match transfers across networks and model a provider failing. Readers can renew OAuth tokens. Account, snapshot and payment readers are experimental and tested with simulated accounts only ([guide](product/public/developers/mcp-feeds.md)).
 - Shared orders on the Agent economics page: two companies can look at both sides of the orders they both named, and either ends it at once.
 - A payment that was not final when it was reported is checked again on its own.

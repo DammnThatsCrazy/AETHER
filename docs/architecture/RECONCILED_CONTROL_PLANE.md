@@ -47,11 +47,11 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_schema_mapping.py": "sha256:e691acb7903a9758863e19c409d6e03847f40402191b557b39d68e7aa6f0d324"
   "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:86f635d8f06d758f8fc42b09a7ac4f853f8983483eff275e9f1190fe5c8dbaf4"
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:2d01381af9228c26b5ed4c24c3ff9cc84af6d08717e771460c9a086491cca760"
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
+  "services/api/config/settings.py": "sha256:427598dce2134e222b75807bdd59bb3e0b413d848f0db38fe657898d3f02e40b"
   "services/api/connectors/managed_integrations/": "sha256:f98d070146f9bbb9b1a9b14cdc9a8c47ec5442004d7ee929b4cdf081e9e1606c"
   "services/api/governance/kyber/access/": "sha256:ad645a4c16e07b61ea3b3beb28942a908c5ef93646df027325c2700ab0993e6b"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
+  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)

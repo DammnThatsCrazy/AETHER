@@ -57,19 +57,19 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
+  "services/api/config/settings.py": "sha256:427598dce2134e222b75807bdd59bb3e0b413d848f0db38fe657898d3f02e40b"
   "services/api/connectors/provider_runtime/": "sha256:abc296c96822a0e3a8a1c077520c861842858f444c284b464d638454be2b0926"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
-  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
+  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
   "services/api/repositories/repos.py": "sha256:bf6baca19d61d0ce0a4468279790df24fa75e087e979e411a44c414b69cd1d7a"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:49f1703a7aed75b2e3d4baa35c258c30937707666b2b109af110f465effd380e"
-  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
+  "services/api/workers/runtime/roles.py": "sha256:f122305df5a51de5d28fa0060c7b9478b32b418484cf97540f2d77985415b581"
+  "services/api/workers/runtime/specs.py": "sha256:0eb2ec58233c8fbdb02d2ecb2c4dc5e89ba8ed22ddecabdc7c2b8fcb0980673f"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -759,6 +759,8 @@ Two additional routers mount conditionally in `main.py` (all default OFF):
 
 ```
 AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED=true  → mounts services/api/actions/agent/deployment_routes at /v1/agent/deployments
+AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED=true     → the financial_account_sync worker reads each connected financial account once an hour with its own read-only key (off by default; "Check now" works without it; alert on financial_account_sync_errors_total)
+AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED=true      → the web3_campaign_refresh worker rechecks approved on-chain campaign actions at each tenant's interval (off by default; needs a node for each network used)
 KYBER_EXTERNAL_AGENT_TELEMETRY_ENABLED=true    → mounts Kyber diagnostics at /v1/admin/kyber/agent-telemetry
 AETHER_AGENT_MARKETPLACE_CATALOG_ENABLED=true  → starts the public xAI catalog observer and mounts its read route
 AETHER_AGENT_BEHAVIOR_JOBS_ENABLED=true         → the maintenance role records daily agent behavior snapshots, drift and Risk360 evidence

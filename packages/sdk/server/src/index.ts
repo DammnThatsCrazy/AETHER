@@ -470,3 +470,4 @@ export type { AgentTelemetryConfig } from './agent-telemetry';
 export type { AgentDeploymentContext } from '@olympuslabs/aether-shared';
 
 export * from './financial-feed';
+export * from './financial-accounts';

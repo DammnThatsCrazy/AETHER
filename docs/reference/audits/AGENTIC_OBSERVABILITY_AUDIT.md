@@ -37,7 +37,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:d0947d3d8b7755da2933b5c90d1b31d409353817735dc4d5e3e5ee4882090c5c"
+  "services/api/actions/agentic_observability/": "sha256:bc46a83792643ca0fe5b1f19dd194be2ad8a47ac69e0975b53ba661d42d383b2"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -68,7 +68,7 @@ source_hashes:
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:dfbddb49f02147e1b3a7da0a4a5199fa3e0ef1f32099bbbf2fc1c992aef3af1e"
-  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
+  "services/api/workers/runtime/specs.py": "sha256:0eb2ec58233c8fbdb02d2ecb2c4dc5e89ba8ed22ddecabdc7c2b8fcb0980673f"
 ---
 
 # Agentic Observability Audit
@@ -708,6 +708,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | MCP receipt links and movements | Investigation reads expose explicit links only between visible receipts with a common actor. Unit and role mismatches limit corroboration. Primary-subject net flow excludes repeated or reversed references within the scan. |
 | MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Cost attribution distinguishes a payer and a payee from other participants. History cursors pin a cutoff and recheck access. Cost summaries cannot reconcile across scans. Fill commission aliases normalize at read time. Excluded amounts retain the field, reason and receipt. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement. Ten further recipes analyse holdings, liquidation distance, payment phases, profitability, transfers, recorded control, history, unusual activity, a chosen price or provider failure scenario and source coverage. Corrected reports are kept and excluded from totals, also when the correction names another actor or stands on another page. Reported actions are compared with the period, amounts, daily limits and assets of recorded grants. Daily limits count the acting agent's spending outside the query filters too. A budget shared with other agents answers unknown unless this agent alone exceeded it. Scans read the subject's own reports, except control and propagation |
 | MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject. The receipt endpoint exposes declared reader aliases for public samples to support display hints. No unit is added to stored evidence |
+| Connected financial accounts | `/v1/observability/financial-accounts` keeps a read-only key in the credential store and reads 26 kinds of account on demand or hourly (`financial_account_sync`, off by default). A key the provider reports as able to trade or move money is refused. Seven providers do not report it and need the person's confirmation. Consent is checked before every read, gaps stay listed, and erasure removes the key. Reading only: no order, transfer or signature |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |
 | Agent risk signals | `services/api/actions/agentic_observability/risk_signals.py` — compute and record risk signals from observed activity |
 | Canonical observation envelope | `packages/shared/agentic-observability.ts` — `AgenticObservationEvent` TypeScript type |

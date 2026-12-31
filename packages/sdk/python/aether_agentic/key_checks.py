@@ -157,7 +157,7 @@ async def key_access(provider: str) -> str:
     if provider in PUBLIC:
         return NO_KEY
     if provider == "stripe":  # A restricted key hides its exact permissions. Its prefix rules out a full key.
-        if not settings["STRIPE_API_KEY"].startswith("rk_"):
+        if not settings["STRIPE_READ_KEY"].startswith("rk_"):
             return CAN_ACT
         return UNKNOWN
     if provider not in {"coinbase", "kraken", "binance", "bybit", "okx", "kucoin", "gemini", "deribit", "bridge", "privy"}:

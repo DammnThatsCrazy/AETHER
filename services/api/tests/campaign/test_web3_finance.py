@@ -12,7 +12,7 @@ from journeys.campaign import web3_finance
 from journeys.campaign.web3_finance import campaign_finance, event_reference
 from journeys.measurement.web3_actions import SOLANA
 from repositories.repos import WalletRepository
-from shared.graph.graph import Edge, EdgeType, Vertex, VertexType, get_graph_client
+from shared.graph.graph import _InMemoryGraphBackend, Edge, EdgeType, Vertex, VertexType, get_graph_client
 
 from .test_web3_campaign import END, NOW, START, TX, WALLET, activity_repo, setup_worker
 from .test_web3_campaign import stores  # noqa: F401 - autouse isolation
@@ -26,8 +26,7 @@ BOT = {"kind": "agent", "id": "bot"}
 async def world(monkeypatch):
     monkeypatch.setattr(settings, "agentic_observability", replace(settings.agentic_observability, mcp_enabled=True))
     graph = get_graph_client()
-    monkeypatch.setattr(graph, "_vertices", {}, raising=False)
-    monkeypatch.setattr(graph, "_edges", [], raising=False)
+    monkeypatch.setattr(graph, "_backend", _InMemoryGraphBackend())
     consent = {"person"}
 
     async def evaluate(tenant, subject, _anonymous, purpose, **_):

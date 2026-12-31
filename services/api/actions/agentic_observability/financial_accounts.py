@@ -110,7 +110,7 @@ PROVIDERS: dict[str, Provider] = {
     "dydx": Provider("dYdX", (Value("DYDX_ADDRESS", "Account address"),)),
     "lighter": Provider("Lighter", (Value("LIGHTER_ACCOUNT", "Account index"),), newest_first=True),
     "gmx": Provider("GMX on Arbitrum", (Value("GMX_ACCOUNT", "Account address"),)),
-    "stripe": Provider("Stripe", (Value("STRIPE_API_KEY", "Restricted key", True),),
+    "stripe": Provider("Stripe", (Value("STRIPE_READ_KEY", "Restricted key", True),),
                        "Create a restricted key that can only read events and charges.", keeps=timedelta(days=29)),
     "privy": Provider("Privy wallet", (Value("PRIVY_APP_ID", "App ID"), Value("PRIVY_APP_SECRET", "App secret", True),
                                        Value("PRIVY_WALLET_ID", "Wallet ID"),
@@ -230,6 +230,10 @@ async def _access(provider: str, given: dict[str, str], confirmed: bool) -> str:
 async def _store(tenant: str, connection: str, given: dict[str, str]) -> None:
     secret = ApiKeyCredential(api_key=SecretStr(json.dumps(given)))
     await credential_service.rotate(tenant, credential_ref(connection), secret)
+    # Somebody may have disconnected the account in the meantime. A key never outlives its connection.
+    if await FinancialConnectionRepository().read(tenant, connection) is None:
+        await credential_service.delete(tenant, credential_ref(connection))
+        raise HTTPException(status_code=409, detail="This account was disconnected.")
 
 
 async def _allowed(tenant: str, subject: FeedSubject) -> str | None:
@@ -296,7 +300,10 @@ async def disconnect(tenant: str, connection: str) -> bool:
     if await repository.read(tenant, connection) is None:
         return False
     await credential_service.delete(tenant, credential_ref(connection))
-    return await repository.delete(connection)
+    removed = await repository.delete(connection)
+    # A new key may have been stored between the two.
+    await credential_service.delete(tenant, credential_ref(connection))
+    return removed
 
 
 def sources(row: dict, values: dict[str, str]) -> dict[str, dict]:
@@ -468,7 +475,7 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
             if asyncio.get_running_loop().time() >= deadline:
                 raise TimeoutError
             async with asyncio.timeout_at(deadline):
-                if case["reader"] in {"positions", "balances"}:
+                if case["reader"] == "position":
                     taken = known["through"] and now - datetime.fromisoformat(known["through"])
                     if row["state"] == "continues" and taken and taken < INTERVAL:
                         continue
@@ -513,13 +520,14 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
     return states
 
 
-async def erase_subject(tenant: str, refs) -> int:
-    """Remove the keys of every account connected for a person. The erasure plane removes the rows."""
-    removed = 0
-    for row in await FinancialConnectionRepository().all(tenant):
-        if row["subject_id"] in refs:
-            removed += bool(await credential_service.delete(tenant, credential_ref(row["id"])))
-    return removed
+async def subject_connections(tenant: str, refs) -> list[str]:
+    return [row["id"] for row in await FinancialConnectionRepository().all(tenant) if row["subject_id"] in refs]
+
+
+async def forget_keys(tenant: str, connections: list[str]) -> None:
+    """Remove stored keys during an erasure. The erasure plane removes the rows."""
+    for connection in connections:
+        await credential_service.delete(tenant, credential_ref(connection))
 
 
 async def sync_due(now: datetime | None = None) -> int:

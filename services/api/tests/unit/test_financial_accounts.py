@@ -14,7 +14,7 @@ from actions.agentic_observability import financial_account_routes as routes
 from actions.agentic_observability.mcp_feed import FeedSubject
 from config.settings import settings
 from shared.credentials.service import credential_service
-from shared.graph.graph import Vertex, VertexType, get_graph_client
+from shared.graph.graph import Vertex, VertexType, _InMemoryGraphBackend, get_graph_client
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 AGENT = {"kind": "agent", "id": "bot"}
@@ -26,7 +26,7 @@ SECRET = "very-private-value"
 async def world(monkeypatch):
     monkeypatch.setattr(settings, "agentic_observability", replace(settings.agentic_observability, mcp_enabled=True))
     graph = get_graph_client()
-    monkeypatch.setattr(graph, "_vertices", {}, raising=False)
+    monkeypatch.setattr(graph, "_backend", _InMemoryGraphBackend())
     for tenant in ("t1", "t2"):
         for row in await accounts.FinancialConnectionRepository().all(tenant):
             await accounts.disconnect(tenant, row["id"])
@@ -157,6 +157,31 @@ async def test_the_whole_path_never_shows_the_key(client, bridge, reports, caplo
     assert (await client.delete(path)).json() == {"disconnected": True}
     assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None
     assert (await client.delete(path)).status_code == 404
+
+
+async def test_a_malformed_request_is_not_repeated(client, bridge):
+    good = dict(provider="bridge", label="Payouts", subject=AGENT, values={"BRIDGE_API_KEY": SECRET})
+    for bad in ({**good, "label": ""}, {k: v for k, v in good.items() if k != "label"}, {**good, "values": [SECRET]},
+                {**good, "values": {"BRIDGE_API_KEY": [SECRET]}}, {**good, "history_days": 99}, {**good, "key": SECRET}):
+        answer = await client.post(ROOT, json=bad)
+        assert answer.status_code == 422 and SECRET not in answer.text and answer.json()["detail"][0]["loc"], bad
+    broken = await client.post(ROOT, content='{"values": "' + SECRET, headers={"content-type": "application/json"})
+    assert broken.status_code == 422 and SECRET not in broken.text
+
+
+async def test_a_key_never_outlives_its_connection(bridge, monkeypatch):
+    row = await connected()
+    real = credential_service.rotate
+
+    async def slow(tenant, ref, secret):
+        assert await accounts.disconnect("t1", row["id"])
+        return await real(tenant, ref, secret)
+
+    monkeypatch.setattr(credential_service, "rotate", slow)
+    with pytest.raises(accounts.HTTPException) as gone:
+        await accounts.change("t1", row["id"], accounts.ChangeInput(values={"BRIDGE_API_KEY": "second"}), "admin")
+    assert gone.value.status_code == 409
+    assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None
 
 
 @pytest.mark.parametrize("answer,status,words", [
@@ -341,6 +366,57 @@ def test_every_provider_has_a_readable_plan_and_a_storable_series():
             assert series.integration_id.endswith(source)
     from aether_agentic import account_reads, payment_reads, transfer_reads
     assert {*account_reads.SUPPORTED, *payment_reads.PAYMENTS, *transfer_reads.TRANSFERS} <= accounts.PROVIDERS.keys()
+
+
+async def test_a_snapshot_is_taken_beside_the_history(providers, reports):
+    providers.answers["/api/v1/trades"] = (200, dict(code=200, trades=[]))
+    providers.answers["/api/v1/account"] = (200, dict(code=200, accounts=[dict(
+        positions=[], total_asset_value="5", cross_maintenance_margin_requirement="0")]))
+    row = await connected(provider="lighter", values={"LIGHTER_ACCOUNT": "7"})
+    done = await accounts.sync("t1", row["id"], now=NOW)
+    assert done["access"] == "no_key" and done["state"] == "current" and done["sources"]["positions"]["reports"] == 1
+    assert reports[0].metrics["account_value"] == "5"
+
+
+def _values(name):
+    """Well-formed values with the names that the connection form asks for."""
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
+
+    def pem(key):
+        return key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
+
+    special = {
+        "COINBASE_KEY_NAME": lambda: "organizations/o/apiKeys/k", "COINBASE_PRIVATE_KEY": lambda: pem(ec.generate_private_key(ec.SECP256R1())),
+        "FIREBLOCKS_PRIVATE_KEY": lambda: pem(rsa.generate_private_key(65537, 2048)),
+        "KRAKEN_API_SECRET": lambda: base64.b64encode(b"s" * 64).decode(),
+        "ROBINHOOD_PRIVATE_KEY": lambda: base64.b64encode(b"s" * 32).decode(), "STRIPE_READ_KEY": lambda: "rk_test_x",
+        "HYPERLIQUID_USER": lambda: "0x" + "1" * 40, "GMX_ACCOUNT": lambda: "0x" + "1" * 40, "LIGHTER_ACCOUNT": lambda: "7",
+        "DYDX_ADDRESS": lambda: "dydx1" + "q" * 38,
+    }
+    return {v.name: v.choices[0] if v.choices else special.get(v.name, lambda: "value")() for v in accounts.PROVIDERS[name].values}
+
+
+@pytest.mark.parametrize("name", [name for name, item in accounts.PROVIDERS.items() if not item.chain])
+async def test_the_values_a_person_enters_are_all_a_reader_needs(monkeypatch, name):
+    """Each source has to get as far as its provider. A missing or misnamed value would stop it before that."""
+    asked = []
+
+    async def refuse(client, request, **_):
+        asked.append(request.url.host)
+        return httpx.Response(401, request=request, json={})
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
+    values = _values(name)
+    row = {"tenant_id": "t1", "provider": name}
+    for source, case in accounts.sources(row, values).items():
+        asked.clear()
+        window = None if case["reader"] == "position" else (NOW - timedelta(hours=1), NOW - timedelta(minutes=5))
+        with pytest.raises(httpx.HTTPStatusError):
+            await accounts._read(row, values, case, window)
+        assert asked, source
 
 
 async def test_the_subject_kind_is_part_of_the_check():

@@ -69,14 +69,31 @@ async def _evm(rpc, network, address, start, end, window):
         return value
 
     async def boundary(at):
-        lo, hi = 0, tip+1
-        while lo < hi:
-            mid = (lo+hi)//2
-            if int((await block(mid))["timestamp"], 16) < at.timestamp():
-                lo = mid+1
+        """The first block at or after a time. Guess from the block rate, so a node is asked a few times, not dozens."""
+        async def seconds(n):
+            return int((await block(n))["timestamp"], 16)
+
+        # The answer is above lo and at most hi. Step back from the tip: many nodes refuse very old blocks.
+        target, hi, high, stride = at.timestamp(), tip, await seconds(tip), 64
+        while True:
+            lo = max(-1, hi-stride)
+            if lo < 0:
+                break
+            low = await seconds(lo)
+            if low < target:
+                break
+            stride = max(stride*2, int((low-target) * (hi-lo) / max(high-low, 1) * 1.02) + 2)
+            hi, high = lo, low
+        halve = lo < 0
+        while hi-lo > 1:
+            mid = (lo+hi)//2 if halve else lo + int((target-low) * (hi-lo) / max(high-low, 1))
+            mid = min(max(mid, lo+1), hi-1)
+            if (found := await seconds(mid)) < target:
+                lo, low = mid, found
             else:
-                hi = mid
-        return lo
+                hi, high = mid, found
+            halve = lo < 0 or not halve
+        return hi
 
     if window:
         if int(finalized["timestamp"], 16) < window[1].timestamp():
@@ -88,7 +105,7 @@ async def _evm(rpc, network, address, start, end, window):
         end = tip if end is None else end
         start = max(0, end-49) if start is None else start
     if not 0 <= start <= end <= tip or end-start >= 2000:
-        raise ValueError("use 1–2000 finalized blocks")
+        raise ValueError("narrow the window to 1–2000 finalized blocks")
     events = {}
     for direction in (1, 2):
         topics = [TRANSFER, None, None]

@@ -298,9 +298,9 @@ def test_key_access(monkeypatch, provider, data, expected):
 
 def test_key_access_without_a_question(monkeypatch):
     answer(monkeypatch)
-    with use_settings({"STRIPE_API_KEY": "sk_x"}):
+    with use_settings({"STRIPE_READ_KEY": "sk_x"}):
         assert asyncio.run(key_access("stripe")) == "can_act"
-    with use_settings({"STRIPE_API_KEY": "rk_x"}):
+    with use_settings({"STRIPE_READ_KEY": "rk_x"}):
         assert asyncio.run(key_access("stripe")) == "unknown"
     assert asyncio.run(key_access("gmx")) == "no_key" and asyncio.run(key_access("alpaca")) == "unknown"
 

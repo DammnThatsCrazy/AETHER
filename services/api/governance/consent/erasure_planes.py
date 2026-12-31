@@ -2093,13 +2093,19 @@ async def erase_agentic_observability_plane(subject: ErasureSubject) -> dict[str
 async def erase_financial_holdings_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     """The subject's cross-domain accounts and their records, business events,
     identity links, RWA holdings, and connected accounts with their stored keys."""
-    from actions.agentic_observability.financial_accounts import erase_subject
+    from actions.agentic_observability.financial_accounts import forget_keys, subject_connections
     from governance.consent.domain_erasure import FINANCIAL_HOLDINGS_SPECS, held_by, tables_of
 
-    if await held_by(subject.tenant_id, tables_of(FINANCIAL_HOLDINGS_SPECS), subject.refs) is None:
-        await erase_subject(subject.tenant_id, subject.refs)
-    return await _erase_domain_component(
+    if await held_by(subject.tenant_id, tables_of(FINANCIAL_HOLDINGS_SPECS), subject.refs) is not None:
+        connections = []
+    else:
+        connections = await subject_connections(subject.tenant_id, subject.refs)
+    await forget_keys(subject.tenant_id, connections)
+    receipt = await _erase_domain_component(
         subject, FINANCIAL_HOLDINGS_COMPONENT, FINANCIAL_HOLDINGS_SPECS, recompute=True)
+    # Once more after the rows are gone, in case a key was replaced in between.
+    await forget_keys(subject.tenant_id, connections)
+    return receipt
 
 
 async def erase_agent_correlation_plane(subject: ErasureSubject) -> dict[str, Receipt]:
