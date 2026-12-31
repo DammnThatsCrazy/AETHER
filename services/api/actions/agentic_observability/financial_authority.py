@@ -51,6 +51,7 @@ class AuthorityReview:
     def __init__(self, tenant: str, reports: list[Evidence]):
         self.tenant, self.reports = tenant, reports
         self.grants: dict[str, tuple[list, bool]] = {}
+        self.spent: dict[str, list[ObservedAction]] = {}
 
     async def _recorded(self, agent: str) -> tuple[list, bool]:
         """Grants this caller may read, and whether any was withheld."""
@@ -89,6 +90,15 @@ class AuthorityReview:
             same_as=feed.correlation_id,
         )
 
+    def _spending(self, agent: str, grants: list) -> list[ObservedAction]:
+        if agent not in self.spent:
+            self.spent[agent] = [
+                self._observed(receipt, feed, agent, grants) for receipt, feed, _ in self.reports
+                if feed.stage in _SPENT and feed.basis == "source_reported" and _actions(feed)
+                and any(role in _ACTING and party.id == agent for role, party in feed.roles().items())
+            ]
+        return self.spent[agent]
+
     async def check(self, receipt: str, feed: MCPFeedObservation) -> list[dict]:
         possible = _actions(feed)
         parties = feed.roles()
@@ -97,12 +107,8 @@ class AuthorityReview:
         for agent in sorted(agents) if possible else []:
             grants, withheld = await self._recorded(agent)
             act = self._observed(receipt, feed, agent, grants)
-            earlier = [
-                self._observed(other, prior, agent, grants) for other, prior, _ in self.reports
-                if prior.stage in _SPENT and prior.basis == "source_reported" and _actions(prior)
-                and (not feed.correlation_id or prior.correlation_id != feed.correlation_id)
-                and any(prior.roles().get(role) and prior.roles()[role].id == agent for role in _ACTING)
-            ]
+            earlier = [prior for prior in self._spending(agent, grants)
+                       if not feed.correlation_id or prior.same_as != feed.correlation_id]
             result = min((check_action(replace(act, action=action), grants, earlier) for action in possible),
                          key=lambda r: _RANK.get(r.status, 2))
             if withheld and result.status != INSIDE:
