@@ -72,6 +72,15 @@ async def test_effective_mode_raises_only_promoted_tenants_and_only_from_shadow(
 
 
 @pytest.mark.asyncio
+async def test_an_invalidated_cache_reloads_on_a_machine_that_just_booted(monkeypatch):
+    repo = _Repo()
+    await E.record_parity_result(PASS, repo=repo)
+    monkeypatch.setattr(E.time, "monotonic", lambda: 5.0)
+    E.invalidate_cache()
+    assert await E.promoted_tenants(repo=repo) == frozenset({"t1"})
+
+
+@pytest.mark.asyncio
 async def test_the_gateway_writes_a_promoted_tenant_through_enforce(monkeypatch):
     from shared.graph import mutation_gateway as G
 

@@ -204,3 +204,52 @@ def test_backend_changes_run_the_suites_that_guard_agent_attribution() -> None:
     assert {
         "agent-correlation-journeys", "backend-unit", "experience360-journeys", "root-baseline-contracts",
     } <= set(r["suites"])
+
+
+def test_split_suites_cover_every_part_once_on_different_workers() -> None:
+    r = sel("scripts/x.py")
+    split = RULES["shards"]
+    ws = ci_select.workers(r, SUITES, split=split)
+    assert {sid for w in ws for sid in w["suite_ids"]} == set(r["suites"])
+    for sid, count in split.items():
+        owners = [w for w in ws if sid in w["suite_ids"]]
+        assert sorted(w["shards"][sid] for w in owners) == [f"{n}/{count}" for n in range(1, count + 1)]
+        assert all(w["suite_ids"].count(sid) == 1 for w in owners)
+    whole = [sid for w in ws for sid in w["suite_ids"] if sid not in split]
+    assert len(whole) == len(set(whole))
+    assert all(set(w["shards"]) <= set(split) for w in ws)
+
+
+def test_the_longest_worker_is_queued_first() -> None:
+    ws = ci_select.workers(sel("scripts/x.py"), SUITES, split=RULES["shards"])
+    seconds = [w["expected_seconds"] for w in ws]
+    assert seconds == sorted(seconds, reverse=True)
+
+
+def test_a_bad_shard_rule_is_an_error() -> None:
+    for shards in ({"no-such-suite": 2}, {"backend-unit": 1}, {"backend-unit": "2"}):
+        with pytest.raises(ValueError):
+            ci_select.select(["scripts/x.py"], {**RULES, "shards": shards}, SUITES)
+
+
+def test_every_split_suite_has_a_runner_that_can_be_split() -> None:
+    from scripts import suite_worker
+
+    for sid in RULES["shards"]:
+        command = list(SUITES[sid]["runner"])
+        assert suite_worker._shard_command(command, None) == command
+        assert suite_worker._shard_command(command, "1/2")[-1].endswith("1/2")
+    with pytest.raises(ValueError, match="cannot be sharded"):
+        suite_worker._shard_command(["python", "-m", "pytest", "x"], "1/2")
+
+
+def test_shards_partition_the_files() -> None:
+    from scripts.run_pytest_files import select_shard
+
+    files = [Path(f"test_{n}.py") for n in range(11)]
+    shards = [select_shard(files, f"{n}/3") for n in (1, 2, 3)]
+    assert sorted(f for shard in shards for f in shard) == sorted(files)
+    assert max(map(len, shards)) - min(map(len, shards)) <= 1
+    for bad in ("0/3", "4/3", "x"):
+        with pytest.raises(ValueError):
+            select_shard(files, bad)

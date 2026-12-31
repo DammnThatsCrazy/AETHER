@@ -33,8 +33,12 @@ cutover; see the retirement ledger.
      packages) and any **unclassified** path select every PR-lane suite;
    - a selector error fails the `classify` job, which fails the verdict.
 4. `suites` runs workers grouped by (dependency profile, runtime class) and
-   sharded by the registry's `expected_runtime_seconds` (about 450 s per worker; at 300 s a broad change used 17 workers, at 450 s it uses 14 with the same longest worker, and 600 s would save one more worker but add about two minutes to the critical path)
-   through `scripts/suite_worker.py`. No artifacts are uploaded or downloaded.
+   sharded by the registry's `expected_runtime_seconds` (about 95 s of tests per
+   worker, measured on hosted runners; setup adds 20 to 70 s, so smaller workers would mostly add setup and queueing)
+   through `scripts/suite_worker.py`. A suite listed under `shards:` in
+   `config/ci/ownership.yaml` is cut into that many parts, each on a different
+   worker. The longest worker is first in the matrix, because jobs beyond the
+   account's concurrency limit (20 on GitHub Free) wait in matrix order. No artifacts are uploaded or downloaded.
    `checks` runs path-selected non-suite commands declared under `checks:` in
    `config/ci/ownership.yaml` (type checks, browser e2e, the identity-continuity
    static gates, the pnpm proof packages, functionality-proof, Slither, the Access

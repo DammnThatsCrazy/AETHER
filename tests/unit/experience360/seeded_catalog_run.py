@@ -40,6 +40,9 @@ JOURNEYS = (
     "seeded_onboarding_journey.py",
     "seeded_choice_journey.py",
 )
+#: Several times longer than the rest and mostly waiting, so they start first
+#: instead of running alone at the end.
+LONGEST = ("seeded_provider_journey.py", "seeded_comms_journey.py")
 
 
 def _probe(journey: str) -> dict:
@@ -54,9 +57,11 @@ def _probe(journey: str) -> dict:
             f"{completed.stderr[-400:]}", "subjects": [], "catalog": {}}
 
 
-def run(workers: int = 4) -> dict:
+def run(workers: int = 6) -> dict:
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        probes = list(pool.map(_probe, JOURNEYS))
+        started = {j: pool.submit(_probe, j) for j in sorted(JOURNEYS, key=lambda j: j not in LONGEST)}
+        # Merged in JOURNEYS order below: on a tie the earlier journey's read stands.
+        probes = [started[j].result() for j in JOURNEYS]
     merged: dict[str, dict[str, dict]] = {}
     for probe in probes:
         for surface, slots in probe["catalog"].items():
