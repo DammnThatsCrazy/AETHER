@@ -77,6 +77,10 @@ ignored); its report remains `INSUFFICIENT_SAMPLES` until at
 least 20 completed adaptive PR authority runs are available, so local timing
 must not be presented as hosted timing evidence.
 
+`connector-compatibility.yml` runs weekly and on demand. It reads each public
+financial source once, without credentials, and fails when a source changed its
+format. A source that is blocked, throttled or down is only reported.
+
 `repo-health.yml` keeps documentation and PR-size signals advisory on finalized pull requests
 and runs a bounded contract/impact/durable-integration authority after merges to
 `staging` and `main`. Its broad Python/backend/TypeScript/E2E/preflight coverage runs nightly or

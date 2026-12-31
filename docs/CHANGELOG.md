@@ -12,14 +12,14 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:ba7110cd2679751331a15c7bbeeb39c3d8996ecc9e0c4a482115b8f6482c7ac8"
+  "CHANGELOG.md": "sha256:f01b2ade3c3b3ae44214b807d2c231d594a252d09afefcd39992d297d8167eb3"
 ---
 # Changelog
 
 ## [Unreleased]
 
 ### Added
-- Pull more sources into the graph: drafts from an OpenAPI or GraphQL schema, SQL databases, public trade streams, position and balance snapshots, Stripe payment phases and account history from 14 venues. Explore and `POST /v1/observability/mcp/intelligence` gain ten analyses, including portfolio, liquidation distance, profitability, replay and source completeness. Corrected records stay readable and leave the totals. Account, snapshot and payment readers are experimental and tested with simulated accounts only ([guide](product/public/developers/mcp-feeds.md)).
+- Pull more sources into the graph: drafts from an OpenAPI or GraphQL schema, SQL databases, public trade streams, position and balance snapshots, Stripe payment phases and account history from 14 venues. Explore and `POST /v1/observability/mcp/intelligence` gain ten analyses, including portfolio, liquidation distance, profitability, replay and source completeness. Corrected records stay readable and leave the totals. Investigations also check whether an agent's reported action fits its recorded grant, match transfers across networks and model a provider failing. Readers can renew OAuth tokens. Account, snapshot and payment readers are experimental and tested with simulated accounts only ([guide](product/public/developers/mcp-feeds.md)).
 - Shared orders on the Agent economics page: two companies can look at both sides of the orders they both named, and either ends it at once.
 - A payment that was not final when it was reported is checked again on its own.
 - You are told when the other company answers, confirms or ends shared orders, and a week before they end.

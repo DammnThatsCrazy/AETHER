@@ -1,14 +1,19 @@
-"""Exercise generated, warehouse and streaming connectors with local data only. Nothing is sent to Aether."""
+"""Exercise generated, warehouse and streaming connectors with local data only. Nothing is sent to Aether.
+
+With --live, read every public source and stream once and report which of them changed.
+"""
 import asyncio
 import json
 import os
 import sqlite3
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aether_agentic import MCPFeed, connector_status, load_document, openapi_plan, stream_plan, sync_windows
 from aether_agentic.feed_workflows import instant
-from aether_agentic.stream_reads import capture_stream
+from aether_agentic.public_feeds import PUBLIC_SOURCES, pull_public
+from aether_agentic.stream_reads import STREAMS, capture_stream
 
 QUERY = "SELECT id, at, amount, status FROM ledger WHERE at >= :start AND at < :end ORDER BY at"
 
@@ -73,6 +78,36 @@ async def stream() -> None:
     print("Stream: 3 trades in sequence")
 
 
+async def live() -> int:
+    """Read each public source once. An unreachable source is a warning, and a changed one is a failure."""
+    symbols = {"coinbase": "BTC-USD", "kraken": "BTC/USD", "hyperliquid": "BTC", "bybit_liquidations": "BTCUSDT"}
+    results, slots = [], asyncio.Semaphore(4)
+
+    async def check(name, read) -> None:
+        try:
+            async with slots:
+                rows = await asyncio.wait_for(read(), 90)
+            state, detail = ("ok" if rows else "empty"), len(rows)
+        except Exception as error:  # Report the kind only. Provider text can hold request details.
+            refused = isinstance(error, (OSError, asyncio.TimeoutError)) or type(error).__module__.split(".")[0] in {
+                "httpx", "websockets"}
+            status = getattr(error, "code", None) or getattr(getattr(error, "response", None), "status_code", None)
+            # A missing or rejected address is a change. A region block, a quota or an outage is not.
+            refused = refused and status not in {400, 404, 405, 410, 422}
+            state, detail = ("unreachable" if refused else "changed"), f"{type(error).__name__} {status or ''}".strip()
+        results.append(state)
+        print(json.dumps({"source": name, "state": state, "detail": detail}), flush=True)
+
+    checks = [check(name, lambda name=name: asyncio.to_thread(lambda: list(pull_public(name, tenant_id="check"))))
+              for name in PUBLIC_SOURCES]
+    for venue in STREAMS:
+        case = {**stream_plan(venue, symbols[venue])[f"{venue}_stream"], "seconds": 10, "max_records": 5}
+        checks.append(check(venue + "_stream", lambda case=case: capture_stream(case, {"tenant_id": "check"})))
+    await asyncio.gather(*checks)
+    print(json.dumps({state: results.count(state) for state in sorted(set(results))}))
+    return int("changed" in results or set(results) == {"unreachable"})
+
+
 async def main() -> None:
     document = load_document(Path(__file__).with_name("openapi.sample.json"))
     drafted = openapi_plan(document, "listTransfers", provider="demo_payments", env="PAYMENTS", category="payment")
@@ -89,4 +124,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(asyncio.run(live()) if sys.argv[1:] == ["--live"] else asyncio.run(main()))

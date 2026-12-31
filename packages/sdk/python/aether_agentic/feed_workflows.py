@@ -72,8 +72,10 @@ async def session_for(prefix: str, *, handler=None):
     url = os.environ[prefix + "_URL"]
     if not url.startswith("https://"):
         raise ValueError("use HTTPS for MCP")
-    token = os.getenv(prefix + "_TOKEN")
-    headers = {"Authorization": "Bearer " + token} if token else {}
+    from aether_agentic.http_reads import authorize
+
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+        headers = await authorize(client, prefix, {})
     async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=False) as client:
         async with streamable_http_client(url, http_client=client) as streams:
             async with ClientSession(*streams[:2], message_handler=handler) as session:

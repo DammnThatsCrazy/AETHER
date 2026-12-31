@@ -58,11 +58,13 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
   const needsSubject = !anchored && recipe !== 'market';
   const needsReceipt = anchored || recipe === 'market';
   const models = recipe === 'liquidation' || recipe === 'propagation';
+  // Without an instrument, a named provider is the one that fails.
+  const outage = recipe === 'propagation' && !instrument && !!provider;
   const percent = shock.trim();
   const validShock = percent === '' || (/^-?\d{1,4}(\.\d{1,4})?$/.test(percent) && Number(percent) >= -100 && Number(percent) <= 1000);
   // Without a subject, completeness covers the public sources.
   const ready = (!needsSubject || actor(subject) || recipe === 'completeness')
-    && (!models || validShock) && (recipe !== 'propagation' || instrument) && (!anchored || receipt)
+    && (!models || outage || validShock) && (recipe !== 'propagation' || instrument || outage) && (!anchored || receipt)
     && (recipe !== 'compare' || (actor(compare) && compare !== subject))
     && (recipe !== 'wallet' || actor(subject)?.kind === 'wallet');
   function reset() {
@@ -78,8 +80,8 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
       const data = await api.graphIntelligence.investigate({
         recipe, subject: needsSubject ? actor(subject) : undefined, compare_to: recipe === 'compare' ? actor(compare) : undefined,
         receipt: needsReceipt && receipt ? receipt : undefined, instrument: instrument || undefined,
-        provider: provider || undefined, since: asInstant(since), until: asInstant(until), as_of: asInstant(asOf),
-        limit: 100, ...(models && percent && { shock: percent }), ...(cursor && { cursor }),
+        ...(outage ? { outage: provider } : { provider: provider || undefined }), since: asInstant(since), until: asInstant(until), as_of: asInstant(asOf),
+        limit: 100, ...(models && !outage && percent && { shock: percent }), ...(cursor && { cursor }),
       });
       setResult(data);
       setPrevious(data.state === 'withheld' ? [] : trail);
@@ -114,15 +116,15 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
         <datalist id="financial-receipts">{ids.map(v=><option key={v}>{v}</option>)}</datalist>
       </>}
       <input aria-label="Instrument" className={input} placeholder={recipe === 'propagation' ? 'Instrument to shock' : 'Exact instrument'} value={instrument} onChange={e=>setInstrument(e.target.value)} />
-      <input aria-label="Provider" className={input} placeholder="Provider" value={provider} onChange={e=>setProvider(e.target.value)} />
-      {models && <label>Price change % <input aria-label="Price change percent" inputMode="decimal"
+      <input aria-label="Provider" className={input} placeholder={recipe === 'propagation' && !instrument ? 'or provider that fails' : 'Provider'} value={provider} onChange={e=>setProvider(e.target.value)} />
+      {models && !outage && <label>Price change % <input aria-label="Price change percent" inputMode="decimal"
         className={input + ' w-20'} value={shock} onChange={e=>setShock(e.target.value)} /></label>}
       <label>From <input className={input} type="datetime-local" value={since} onChange={e=>setSince(e.target.value)} /></label>
       <label>Through <input className={input} type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)} /></label>
       <label>Known by <input className={input} type="datetime-local" value={asOf} onChange={e=>setAsOf(e.target.value)} /></label>
       <Button size="sm" disabled={!ready || busy} onClick={() => query()}>{busy ? 'Reading…' : 'Run investigation'}</Button>
     </fieldset>
-    <p className="text-xs text-text-secondary">Dates use your local time. Up to 100 results per page. Each scan checks 500 source records, newest imports first. Receipt history follows up to 12 explicit links. Current consent applies.</p>
+    <p className="text-xs text-text-secondary">Dates use your local time. Up to 100 results per page. Each scan checks 500 reports about the subject, newest imports first. Ownership and scenarios scan every actor. Receipt history follows up to 12 explicit links. Current consent applies.</p>
     {error && <p role="alert">{error}</p>}
     {result && <>
       <div role="status" className="flex items-center gap-3 flex-wrap">
@@ -185,7 +187,10 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
             {r.corrected && ' · replaced by a correction'}{r.is_correction && ' · corrects an earlier report'}</p>
           <p>{r.approximate && '≈ '}{Object.entries(r.metrics).map(([k,v])=>k+' '+v+' '+measurementUnit(r,k)).join(' · ')}</p>
           <p>{r.participants.map(p=>p.role+' '+p.kind+' '+p.id).join(' · ')}</p>
-          {r.delegation?.map(d=><p key={d.human+d.agent}>{d.human} → {d.agent} · {d.status} · action scope unchecked</p>)}
+          {r.delegation?.map(d=><p key={d.human+d.agent}>{d.human} → {d.agent} · {d.status}</p>)}
+          {r.authority?.map(a=><p key={a.agent}>{a.agent} · {a.status === 'inside' ? 'within recorded grant ' + a.grant
+            : a.status === 'outside' ? 'outside recorded grant ' + a.grant : 'recorded authority unknown'}
+            {[...a.reasons, ...a.notes].map(reason => ' · ' + reason.replace(/_/g, ' ')).join('')}</p>)}
           <p>{r.channel} · {r.source.server} / {r.source.tool} · {r.source.integration} · <button className="underline" onClick={()=>setFocus(r.id)}>{r.id}</button></p>
           {(['trace', 'outcome', 'market'] as const).map(next => <button key={next} className="underline mr-3" onClick={()=>{
             reset();setReceipt(r.id);setRecipe(next);setInstrument('');setProvider('');setSince('');setUntil('');

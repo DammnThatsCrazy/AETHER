@@ -37,7 +37,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:aca7c683a9395ba31c2b4c7cda587a2fd0585ee82dc9aff0881862e47b20378a"
+  "services/api/actions/agentic_observability/": "sha256:c9419ad7fe04b4eefd166f1f74d0e2217588c68da1f712f9473d9cca2c2bd4a1"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -58,7 +58,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/repositories/repos.py": "sha256:2c0f8800a99a09cb15a69df2d5f3a69943899cfadaff76fc3938163af99847c1"
+  "services/api/repositories/repos.py": "sha256:bf6baca19d61d0ce0a4468279790df24fa75e087e979e411a44c414b69cd1d7a"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:e46523b7ab969c57c253905bf5dae7a9d2fe1fb2045ded78f874b63021d6da92"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:69f2e8d8709e7877d1bab9c06a32933dc1daa3782860e695379618a22fcb19c1"
@@ -706,7 +706,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | AgentMail-style entity extraction observation | `services/api/actions/agent_comm_observability/extraction_models.py` — OTP, invoice, receipt, calendar intent, support routing |
 | x402 protocol observation (from observer perspective) | `services/api/graph/protocol_observability/` — observe challenges, requirements, signatures, verifications, settlements, resource access as seen by an external observer |
 | MCP receipt links and movements | Investigation reads expose explicit links only between visible receipts with a common actor. Unit and role mismatches limit corroboration. Primary-subject net flow excludes repeated or reversed references within the scan. |
-| MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Cost attribution distinguishes a payer and a payee from other participants. History cursors pin a cutoff and recheck access. Cost summaries cannot reconcile across scans. Fill commission aliases normalize at read time. Excluded amounts retain the field, reason and receipt. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement. Ten further recipes analyse holdings, liquidation distance, payment phases, profitability, transfers, recorded control, history, unusual activity, a chosen price scenario and source coverage. Corrected reports are kept and excluded from totals |
+| MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Cost attribution distinguishes a payer and a payee from other participants. History cursors pin a cutoff and recheck access. Cost summaries cannot reconcile across scans. Fill commission aliases normalize at read time. Excluded amounts retain the field, reason and receipt. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement. Ten further recipes analyse holdings, liquidation distance, payment phases, profitability, transfers, recorded control, history, unusual activity, a chosen price or provider failure scenario and source coverage. Corrected reports are kept and excluded from totals. Reported actions are compared with the period, amounts, daily limits and assets of recorded grants. Scans read the subject's own reports, except control and propagation |
 | MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject. The receipt endpoint exposes declared reader aliases for public samples to support display hints. No unit is added to stored evidence |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |
 | Agent risk signals | `services/api/actions/agentic_observability/risk_signals.py` — compute and record risk signals from observed activity |

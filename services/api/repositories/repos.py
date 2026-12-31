@@ -22,7 +22,7 @@ import uuid
 from abc import ABC
 from collections import Counter
 from datetime import datetime, time, timedelta, timezone
-from typing import Any, Iterable, Optional, TypeVar
+from typing import Any, Callable, Iterable, Optional, TypeVar
 
 from shared.cache.cache import TTL, CacheClient, CacheKey
 from shared.common.common import ConflictError, NotFoundError, utc_now
@@ -655,6 +655,7 @@ class BaseRepository(ABC):
         *,
         before: Optional[tuple[str, str]] = None,
         limit: int = 100,
+        condition: Optional[tuple[str, Any, Callable[[dict], bool]]] = None,
     ) -> list[dict]:
         """Keyset page, newest first by ``(created_at, id)``, strictly below ``before``.
 
@@ -662,14 +663,16 @@ class BaseRepository(ABC):
         page, so equal timestamps never skip or repeat a row. JSONB tables
         only: ``insert`` always writes ``created_at`` as ISO-8601 UTC, so its
         text order is its time order. Filters are equality filters, as in
-        ``find_many``.
+        ``find_many``. ``condition`` is one more test, for repository code only:
+        SQL with a ``{param}`` place, its value, and the same test in Python.
         """
         if not self._jsonb_mode:
             raise NotImplementedError("find_page_desc supports JSONB repositories only")
         limit = max(1, min(int(limit), 1000))
         pool = await self._ensure_pool()
         if pool is None:
-            rows = [r for r in self._store.values() if not filters or _matches_filters(r, filters)]
+            rows = [r for r in self._store.values() if (not filters or _matches_filters(r, filters))
+                    and (condition is None or condition[2](r))]
 
             def position(row: dict) -> tuple[str, str]:
                 return (str(row.get("created_at") or ""), str(row.get("id") or ""))
@@ -694,6 +697,10 @@ class BaseRepository(ABC):
                     continue
                 conditions.append(f"data->>'{key}' = ${idx}")
             params.append(_jsonb_text(value) if key != "tenant_id" else value)
+            idx += 1
+        if condition is not None:
+            conditions.append(condition[0].replace("{param}", f"${idx}"))
+            params.append(condition[1])
             idx += 1
         if before is not None:
             conditions.append(f"(COALESCE(data->>'created_at', ''), id) < (${idx}, ${idx + 1})")

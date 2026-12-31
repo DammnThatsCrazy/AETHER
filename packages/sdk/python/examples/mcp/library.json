@@ -567,6 +567,166 @@
         "bitquery",
         "covalent"
       ]
+    },
+    "token_approval": {
+      "category": "wallet",
+      "activity": "token_approval",
+      "metrics": {
+        "allowance": "USDC"
+      },
+      "public_sample": false,
+      "providers": [
+        "etherscan",
+        "metamask",
+        "safe",
+        "rabby",
+        "privy",
+        "turnkey"
+      ]
+    },
+    "gas_sponsorship": {
+      "category": "blockchain",
+      "activity": "sponsored_gas",
+      "metrics": {
+        "sponsored_amount": "ETH",
+        "operations": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "pimlico",
+        "alchemy",
+        "biconomy",
+        "zerodev",
+        "coinbase_cdp",
+        "gelato"
+      ]
+    },
+    "staking": {
+      "category": "defi",
+      "activity": "protocol_position",
+      "metrics": {
+        "collateral": "ETH",
+        "rewards": "ETH",
+        "yield_bps": "bps"
+      },
+      "public_sample": false,
+      "providers": [
+        "lido",
+        "rocket_pool",
+        "eigenlayer",
+        "figment",
+        "kiln",
+        "jito"
+      ]
+    },
+    "option": {
+      "category": "exchange",
+      "activity": "holding",
+      "metrics": {
+        "quantity": "contracts",
+        "strike": "USD",
+        "delta": "ratio",
+        "gamma": "ratio",
+        "theta": "USD",
+        "vega": "USD",
+        "implied_volatility": "ratio"
+      },
+      "public_sample": false,
+      "providers": [
+        "deribit",
+        "robinhood",
+        "alpaca",
+        "interactive_brokers",
+        "tradier"
+      ]
+    },
+    "corporate_action": {
+      "category": "exchange",
+      "activity": "corporate_action",
+      "metrics": {
+        "dividend": "USD",
+        "split_ratio": "ratio"
+      },
+      "public_sample": false,
+      "providers": [
+        "alpaca",
+        "robinhood",
+        "interactive_brokers",
+        "schwab",
+        "polygon"
+      ]
+    },
+    "currency_conversion": {
+      "category": "payment",
+      "activity": "currency_conversion",
+      "metrics": {
+        "sold": "USD",
+        "bought": "EUR",
+        "rate": "ratio",
+        "conversion_fee": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "wise",
+        "airwallex",
+        "stripe",
+        "circle",
+        "kraken"
+      ]
+    },
+    "settlement_batch": {
+      "category": "payment",
+      "activity": "settlement_batch",
+      "metrics": {
+        "gross": "USD",
+        "interchange": "USD",
+        "scheme_fee": "USD",
+        "net": "USD",
+        "transactions": "count"
+      },
+      "public_sample": false,
+      "providers": [
+        "stripe",
+        "adyen",
+        "checkout_com",
+        "marqeta",
+        "square"
+      ]
+    },
+    "fiat_ramp": {
+      "category": "payment",
+      "activity": "fiat_ramp",
+      "metrics": {
+        "paid": "USD",
+        "delivered": "USDC",
+        "ramp_fee": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "moonpay",
+        "transak",
+        "ramp_network",
+        "coinbase",
+        "stripe"
+      ]
+    },
+    "budget": {
+      "category": "other",
+      "activity": "budget",
+      "metrics": {
+        "budget_limit": "USD",
+        "spent": "USD",
+        "remaining": "USD"
+      },
+      "public_sample": false,
+      "providers": [
+        "ramp",
+        "brex",
+        "openai",
+        "anthropic",
+        "aws",
+        "langfuse"
+      ]
     }
   },
   "networks": [

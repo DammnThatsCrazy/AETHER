@@ -20,6 +20,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from actions.agentic_observability.financial_analytics import (
     ANALYTICS, BOOKED, REVERSED, analyse, booked_claims, canonical_metric, cost_fields, superseded,
 )
+from actions.agentic_observability.financial_authority import AuthorityReview
 from actions.agentic_observability.mcp_feed import (
     FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, payload_intact, read_report,
 )
@@ -28,6 +29,9 @@ from repositories.lake import BronzeRepository
 
 RECENT_LIMIT = 500
 TRACE_LIMIT = 12
+# These follow links between actors, so they need reports that do not name the subject.
+TENANT_WIDE = frozenset({"propagation", "control"})
+
 
 class EvidenceQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -45,6 +49,8 @@ class EvidenceQuery(BaseModel):
     as_of: AwareDatetime | None = None
     # A what-if price change in percent, for the liquidation and propagation scenarios.
     shock: Decimal | None = Field(None, ge=-100, le=1000, max_digits=8, decimal_places=4)
+    # A what-if provider failure, for the propagation scenario in place of a price change.
+    outage: str | None = Field(None, pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$")
     cursor: str | None = Field(None, min_length=1, max_length=1024)
     limit: int = Field(40, strict=True, ge=1, le=100)
 
@@ -67,8 +73,10 @@ class EvidenceQuery(BaseModel):
             raise ValueError("choose a wallet")
         if self.shock is not None and self.recipe not in ("liquidation", "propagation"):
             raise ValueError("this recipe does not model a price change")
-        if self.recipe == "propagation" and not self.instrument:
-            raise ValueError("choose an instrument")
+        if self.outage and (self.recipe != "propagation" or self.instrument or self.shock is not None or self.provider):
+            raise ValueError("model a provider failure on its own")
+        if self.recipe == "propagation" and not self.instrument and not self.outage:
+            raise ValueError("choose an instrument or a provider failure")
         if self.recipe not in ("market", "trace", "outcome", "completeness") and not self.subject:
             raise ValueError("choose a subject")
         return self
@@ -301,10 +309,10 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         if not instrument or (query.instrument and instrument != query.instrument):
             return {**_base_state(False, []), "gaps": ["missing_or_different_instrument"]}
 
-    records = await BronzeRepository("sdk_events").find_page_desc(
-        before=position.before,
-        filters={"tenant_id": tenant, "source": "agentic_observability", "source_tag": "mcp"},
-        limit=RECENT_LIMIT + 1,
+    records = await BronzeRepository("sdk_events").find_feed_page(
+        tenant, before=position.before, limit=RECENT_LIMIT + 1,
+        # Other actors' reports must not use up the scan for this one.
+        parties=[s.id for s in subjects] if query.recipe not in TENANT_WIDE | {"market"} else None,
     )
     gaps, candidates = set(), []
     if query.cursor:
@@ -314,7 +322,16 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             gaps.add("newer_corrections_not_checked")
     if len(records) > RECENT_LIMIT:
         gaps.add("recent_scan_limit")
-    for row in records[:RECENT_LIMIT]:
+    scanned, beyond = records[:RECENT_LIMIT], set()
+    if len(records) > RECENT_LIMIT and query.recipe in TENANT_WIDE:
+        # Other actors filled this scan. Analyse the subject's older reports too, and list them on their own page.
+        held = {row["id"] for row in scanned}
+        own = await BronzeRepository("sdk_events").find_feed_page(
+            tenant, before=position.before, limit=RECENT_LIMIT, parties=[s.id for s in subjects])
+        older = [row for row in own if row["id"] not in held]
+        beyond = {row["event_id"] for row in older}
+        scanned += older
+    for row in scanned:
         if row.get("tenant_id") != tenant or row.get("source") != "agentic_observability" or row.get("source_tag") != "mcp":
             continue
         if not payload_intact(row):
@@ -336,7 +353,7 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
                 continue
             if any(feed.dimensions.get(k) != v for k, v in market_scope.items()):
                 continue
-        elif query.recipe != "propagation" and not any(s in parties for s in subjects):
+        elif query.recipe not in TENANT_WIDE and not any(s in parties for s in subjects):
             continue
         if not _within(query, feed, row["received_at"], cutoff):
             continue
@@ -354,11 +371,14 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
     if query.recipe in ANALYTICS:
         analysis, found = await analyse(
             query.recipe, tenant=tenant, subject=query.subject, reports=evidence, cutoff=cutoff, allowed=allowed,
-            instrument=query.instrument, shock=query.shock,
+            instrument=query.instrument, shock=query.shock, outage=query.outage,
         )
         gaps |= found
+    authority = AuthorityReview(tenant, [r for r in evidence if r[0] not in replaced])
     for event_id, feed, received in evidence:
-        if query.recipe == "propagation" and query.subject not in feed.roles().values():
+        if query.recipe in TENANT_WIDE and query.subject not in feed.roles().values():
+            continue
+        if event_id in beyond:
             continue
         if query.recipe == "cost" and not cost_fields(feed):
             continue
@@ -379,6 +399,10 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
             item["delegation"] = await delegation_context(feed)
             if not item["delegation"] or any(d["status"] != "recorded" for d in item["delegation"]):
                 gaps.add("delegation_unconfirmed")
+            item["authority"] = await authority.check(event_id, feed)
+            for state, gap in (("outside", "outside_recorded_authority"), ("unknown", "authority_unknown")):
+                if any(a["status"] == state for a in item["authority"]):
+                    gaps.add(gap)
         if not feed.correlation_id and (query.recipe == "reconcile" or (not feed.public_sample and cost_fields(feed))):
             gaps.add("missing_event_reference")
         rows.append(item)
@@ -399,9 +423,12 @@ async def investigate(tenant: str, query: EvidenceQuery) -> dict:
         gaps.add("no_comparable_reports")
     if not rows:
         gaps.add("no_matches_in_scan" if query.cursor or "recent_scan_limit" in gaps else "no_accessible_reports")
+    corroborated = {m[end] for m in matches if m["state"] == "corroborated" for end in ("first", "second")}
     for row in rows:
         if row["id"] in conflicts:
             row["conflicting"] = True
+        elif row["id"] in corroborated:
+            row["corroborated"] = True
     groups = []
     for subject in subjects if query.recipe != "market" else []:
         group = [(key, feed) for key, feed in selected if subject in feed.roles().values()]

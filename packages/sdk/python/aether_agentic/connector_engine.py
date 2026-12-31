@@ -286,6 +286,9 @@ def _auth(document: dict, operation: dict) -> tuple[dict, list[str]]:
             notes.append(f"{where} API keys are unsupported because URLs and cookies can be logged")
         elif kind == "basic" or (kind == "http" and str(scheme.get("scheme")).lower() == "basic"):
             notes.append("set <PREFIX>_BASIC to username:password")
+        elif kind == "oauth2" and "clientCredentials" in (scheme.get("flows") or {}):
+            notes.append("set <PREFIX>_OAUTH_URL, <PREFIX>_CLIENT_ID and <PREFIX>_CLIENT_SECRET, "
+                         "with read-only scopes in <PREFIX>_OAUTH_SCOPE")
         elif kind in {"http", "oauth2", "openIdConnect"}:
             notes.append("set <PREFIX>_TOKEN to a read-only bearer token")
         else:

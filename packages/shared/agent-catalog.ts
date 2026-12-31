@@ -2002,7 +2002,7 @@ export const AGENT_CATALOG = {
     {
       "name": "get_delegation_evidence",
       "title": "get delegation evidence",
-      "description": "Compare reported participants with dated delegation records. Scope compliance remains unknown.",
+      "description": "Compare reported actions with recorded delegations: the period, amounts, daily limits and assets each grant allows. Missing evidence stays unknown.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -2383,7 +2383,7 @@ export const AGENT_CATALOG = {
     {
       "name": "get_ownership_and_control",
       "title": "get ownership and control",
-      "description": "Read recorded ownership and authority up to three steps away, apart from actors that only share a report.",
+      "description": "Read recorded ownership and authority up to three steps away, the wallets, funders and payees that connect several agents, and actors that only share a report.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -2865,7 +2865,7 @@ export const AGENT_CATALOG = {
     {
       "name": "model_risk_propagation",
       "title": "model risk propagation",
-      "description": "Model how a price change could reach the subject through holdings, booked transfers and ownership. A scenario, not a forecast.",
+      "description": "Model how a price change, or the failure of one provider, could reach the subject through holdings, booked transfers and ownership. Give an instrument or an outage. A scenario, not a forecast.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -2894,7 +2894,6 @@ export const AGENT_CATALOG = {
           },
           "instrument": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 64
           },
           "provider": {
@@ -2936,10 +2935,14 @@ export const AGENT_CATALOG = {
             "description": "Percent price change to model, from -100 to 1000. For example -20.",
             "type": "string",
             "pattern": "^-?\\d{1,4}(\\.\\d{1,4})?$"
+          },
+          "outage": {
+            "description": "Provider whose failure to model, without instrument, provider or shock.",
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$"
           }
         },
         "required": [
-          "instrument",
           "subject"
         ],
         "additionalProperties": false
@@ -3460,7 +3463,7 @@ export const AGENT_CATALOG = {
     {
       "name": "trace_capital_movement",
       "title": "trace capital movement",
-      "description": "Read booked transfers between named parties, and who requested, approved or operated them.",
+      "description": "Read booked transfers between named parties, bridge crossings with a shared reference, and who requested, approved or operated them.",
       "read_only": true,
       "destructive": false,
       "input_schema": {
@@ -3961,7 +3964,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "financial.delegation",
-      "description": "Compare reported participants with dated delegation records. Scope compliance remains unknown.",
+      "description": "Compare reported actions with recorded delegations: the period, amounts, daily limits and assets each grant allows. Missing evidence stays unknown.",
       "operation": "query",
       "required_server_permission": "read",
       "api": "POST /v1/observability/mcp/intelligence",
@@ -4104,7 +4107,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "financial.capital",
-      "description": "Read booked transfers between named parties, and who requested, approved or operated them.",
+      "description": "Read booked transfers between named parties, bridge crossings with a shared reference, and who requested, approved or operated them.",
       "operation": "query",
       "required_server_permission": "read",
       "api": "POST /v1/observability/mcp/intelligence",
@@ -4117,7 +4120,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "financial.control",
-      "description": "Read recorded ownership and authority up to three steps away, apart from actors that only share a report.",
+      "description": "Read recorded ownership and authority up to three steps away, the wallets, funders and payees that connect several agents, and actors that only share a report.",
       "operation": "query",
       "required_server_permission": "read",
       "api": "POST /v1/observability/mcp/intelligence",
@@ -4156,7 +4159,7 @@ export const AGENT_CATALOG = {
     },
     {
       "id": "financial.propagation",
-      "description": "Model how a price change could reach the subject through holdings, booked transfers and ownership. A scenario, not a forecast.",
+      "description": "Model how a price change, or the failure of one provider, could reach the subject through holdings, booked transfers and ownership. Give an instrument or an outage. A scenario, not a forecast.",
       "operation": "query",
       "required_server_permission": "read",
       "api": "POST /v1/observability/mcp/intelligence",

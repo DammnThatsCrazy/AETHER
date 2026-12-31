@@ -196,6 +196,29 @@ it('models a bounded price shock and labels only the actors the scenario reached
   expect(screen.getByText('1 exclusions')).toBeInTheDocument();
 });
 
+it('models a provider failure and shows who has no alternative', async () => {
+  const onMap = vi.fn();
+  investigate.mockResolvedValueOnce(analysed('propagation', {
+    affected: [
+      { actor: 'agent:b', reliance: 'holding', detail: '2 ETH', share_percent: null, alternatives: [], receipts: ['abc'] },
+      { actor: 'human:p', reliance: 'payments paid', detail: '75', share_percent: '75', alternatives: ['bank'], receipts: ['abc'] },
+    ],
+  }));
+  render(<InvestigationPanel nodes={[subject,person]} selected={subject} receipts={[]} onMap={onMap} onClose={vi.fn()} onImport={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Investigation'), { target: { value: 'propagation' } });
+  fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'kraken' } });
+  expect(screen.queryByLabelText('Price change percent')).toBeNull();
+  fireEvent.click(screen.getByText('Run investigation'));
+  expect(await screen.findByRole('columnheader', { name: 'reliance' })).toBeVisible();
+  const sent = investigate.mock.calls[investigate.mock.calls.length - 1]?.[0];
+  expect(sent).toMatchObject({ recipe: 'propagation', outage: 'kraken' });
+  expect(sent.provider).toBeUndefined();
+  expect(sent).not.toHaveProperty('shock');
+  const map = onMap.mock.calls[onMap.mock.calls.length - 1]?.[0];
+  expect(map.get('b')).toEqual({ label: 'Relies on this provider', color: '#fb7185' });
+  expect(map.get('p')).toEqual({ label: 'Relies on this provider 75%', color: '#fbbf24' });
+});
+
 it('replays graph frames and keeps later series unlabelled', async () => {
   const onMap = vi.fn();
   investigate.mockResolvedValueOnce(analysed('replay', { changes: [] }, { frames: [

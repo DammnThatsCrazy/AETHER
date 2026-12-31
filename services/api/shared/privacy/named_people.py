@@ -14,6 +14,8 @@ PERSON_KEYS = (
 )
 #: Who did the work and for whom, in the event's ``actor_context``.
 ACTOR_KEYS = ("principal", "reportedPrincipalRef", "initiator", "executor", "operator", "beneficiary")
+#: A financial report keeps its parties in ``properties.mcpFeed``: one subject, and one participant per role.
+FEED_ROLES = ("requester", "approver", "operator", "payer", "payee", "wallet", "principal")
 
 
 def _both(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -32,8 +34,18 @@ def _named(holder: Any, fields: tuple[str, ...]) -> set[str]:
     return {value for field in fields if isinstance(value := holder.get(field), str) and value}
 
 
+def named_in_feed(properties: Any) -> set[str]:
+    """The parties of a financial report."""
+    feed = properties.get("mcpFeed") if isinstance(properties, Mapping) else None
+    if not isinstance(feed, Mapping):
+        return set()
+    roles = feed.get("participants")
+    parties = [feed.get("subject"), *(roles.get(role) for role in FEED_ROLES if isinstance(roles, Mapping))]
+    return set().union(*(_named(party, ("id",)) for party in parties))
+
+
 def named_in_properties(properties: Any) -> set[str]:
-    return _named(properties, PROPERTY_FIELDS)
+    return _named(properties, PROPERTY_FIELDS) | named_in_feed(properties)
 
 
 def named_people(event: Any) -> set[str]:
@@ -54,9 +66,17 @@ def _any_of(holder: str, fields: tuple[str, ...], refs: str) -> str:
     return f"EXISTS (SELECT 1 FROM unnest(ARRAY[{names}]) AS field WHERE {holder}->>field = ANY({refs}))"
 
 
+def feed_names_sql(properties: str, refs: str) -> str:
+    """:func:`named_in_feed` as a predicate."""
+    paths = ["{mcpFeed,subject,id}", *(f"{{mcpFeed,participants,{role},id}}" for role in FEED_ROLES)]
+    paths = ", ".join(f"'{path}'" for path in paths)
+    # EXISTS, because comparing a field that is absent gives NULL instead of false.
+    return f"EXISTS (SELECT 1 FROM unnest(ARRAY[{paths}]) AS path WHERE ({properties})#>>path::text[] = ANY({refs}))"
+
+
 def properties_name_sql(properties: str, refs: str) -> str:
     """:func:`named_in_properties` as a predicate. ``properties`` is a JSONB expression, ``refs`` a text[] one."""
-    return _any_of(f"({properties})", PROPERTY_FIELDS, refs)
+    return f"({_any_of(f'({properties})', PROPERTY_FIELDS, refs)} OR {feed_names_sql(properties, refs)})"
 
 
 def event_names_sql(event: str, refs: str) -> str:

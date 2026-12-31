@@ -334,10 +334,12 @@ def trade(venue, n, price=1.5):
             {"symbol": "BTC/USD", "trade_id": n, "timestamp": NOW.isoformat(), "qty": 0.10, "price": price}]},
         "hyperliquid": {"channel": "trades", "data": [
             {"coin": "BTC", "tid": n, "time": MS, "sz": "1", "px": str(price), "users": ["0xmaker", "0xtaker"]}]},
+        "bybit_liquidations": {"topic": "allLiquidation.BTCUSDT", "type": "snapshot", "ts": MS, "data": [
+            {"T": MS + n, "s": "BTCUSDT", "S": "Buy", "v": "0.003", "p": str(price)}]},
     }[venue]
 
 
-SYMBOLS = {"coinbase": "BTC-USD", "kraken": "BTC/USD", "hyperliquid": "BTC"}
+SYMBOLS = {"coinbase": "BTC-USD", "kraken": "BTC/USD", "hyperliquid": "BTC", "bybit_liquidations": "BTCUSDT"}
 
 
 @pytest.mark.parametrize("venue", list(STREAMS))
@@ -346,7 +348,8 @@ def test_public_stream_capture(venue):
     socket = Socket([{"type": "subscriptions"}, trade(venue, 1), trade(venue, 1), trade(venue, 2), trade(venue, 3)])
     rows = asyncio.run(capture_stream(case, SCOPE, connect=connector(socket)))
     assert len(rows) == 2 and all(row["public_sample"] and row["channel"] == "sdk" for row in rows)
-    assert rows[0]["metrics"]["price"] == "1.5" and "0xmaker" not in str(rows)
+    price = "bankruptcy_price" if venue == "bybit_liquidations" else "price"
+    assert rows[0]["metrics"][price] == "1.5" and "0xmaker" not in str(rows)
     assert len(socket.sent) == 1 and "subscribe" in json.dumps(socket.sent[0])
     with pytest.raises(ValueError):
         asyncio.run(capture_stream({**case, "feed": {**case["feed"], "provider": "other"}}, SCOPE))
@@ -778,3 +781,75 @@ def test_payment_phases_keep_their_own_amounts(monkeypatch):
             major_units(bad[1], bad[0])
     with pytest.raises(ValueError):
         stripe_event(_charge("charge.refunded", amount_refunded=300))
+
+
+def oauth(monkeypatch, **values):
+    from aether_agentic import http_reads
+
+    monkeypatch.setattr(http_reads, "_ACCESS", {})
+    values = {"URL": "https://api.example.test/ledger", "OAUTH_URL": "https://login.example.test/token",
+              "CLIENT_ID": "reader", "CLIENT_SECRET": "local/secret", **values}
+    for name, value in values.items():
+        monkeypatch.setenv("BANK_" + name, value)
+    feed = dict(provider="bank", integration_id="bank-v1", server_name="rest", tool_name="ledger", category="payment",
+                activity="transfer", rows="", id_paths=["/id"], timestamp="/at", metrics={"amount": "/n"})
+    return {"reader": "rest", "env": "BANK", "feed": feed}
+
+
+def bank(request, _, **token):
+    if request.url.host == "login.example.test":
+        return {"access_token": "short-lived", "token_type": "Bearer", "expires_in": 3600, **token}
+    assert request.headers["authorization"] == "Bearer short-lived"
+    return [{"id": "1", "at": NOW.isoformat(), "n": "2"}]
+
+
+def test_client_credentials_are_exchanged_once_and_never_reach_the_source(monkeypatch):
+    import base64
+
+    case = oauth(monkeypatch, OAUTH_SCOPE="ledger:read")
+    calls = serve(monkeypatch, bank)
+    assert len(collect(case)) == len(collect(case)) == 1
+    assert [c.url.host for c in calls] == ["login.example.test", "api.example.test", "api.example.test"]
+    assert calls[0].content == b"grant_type=client_credentials&scope=ledger%3Aread"
+    assert base64.b64decode(calls[0].headers["authorization"][6:]) == b"reader:local%2Fsecret"
+    assert "local" not in str(calls[1].headers) + str(calls[1].url)
+    monkeypatch.setenv("BANK_TOKEN", "static")
+    with pytest.raises(ValueError, match="one authorization method"):
+        collect(case)
+    monkeypatch.delenv("BANK_TOKEN")
+    case = oauth(monkeypatch, OAUTH_URL="http://login.example.test/token")
+    with pytest.raises(ValueError, match="https token endpoint"):
+        collect(case)
+
+
+def test_a_rotated_refresh_token_is_kept_before_the_access_token_is_used(monkeypatch, tmp_path):
+    secret = tmp_path / "refresh"
+    secret.write_text("first\n")
+    case = oauth(monkeypatch, REFRESH_TOKEN_FILE=str(secret), OAUTH_CLIENT_AUTH="post")
+    calls = serve(monkeypatch, lambda request, n: bank(request, n, refresh_token="second", expires_in=30))
+    assert len(collect(case)) == 1
+    assert b"refresh_token=first" in calls[0].content and b"client_secret=local%2Fsecret" in calls[0].content
+    assert secret.read_text() == "second" and secret.stat().st_mode & 0o077 == 0
+    assert [p.name for p in tmp_path.iterdir()] == ["refresh"]
+    collect(case)  # a token that expires at once is not reused
+    assert b"refresh_token=second" in calls[2].content
+    serve(monkeypatch, lambda request, n: bank(request, n, access_token=None, refresh_token="third"))
+    with pytest.raises(ValueError, match="bearer access token"):
+        collect(case)
+    assert secret.read_text() == "third"
+
+
+def test_a_private_stream_exchanges_oauth_before_connecting(monkeypatch):
+    case = oauth(monkeypatch, URL="wss://api.example.test/ws")
+    case |= {"reader": "stream", "subscribe": {"op": "subscribe"}, "match": {"/channel": ["ledger"]}, "seconds": 1,
+             "max_records": 1, "feed": {**case["feed"], "rows": "/data"}}
+    serve(monkeypatch, bank)
+    seen = []
+
+    @asynccontextmanager
+    async def connect(url, headers):
+        seen.append(headers)
+        yield Socket([{"channel": "ledger", "data": [{"id": "1", "at": NOW.isoformat(), "n": "2"}]}])
+
+    assert len(asyncio.run(capture_stream(case, SCOPE, connect=connect))) == 1
+    assert seen == [{"Authorization": "Bearer short-lived"}]

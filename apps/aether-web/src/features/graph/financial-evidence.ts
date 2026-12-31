@@ -23,7 +23,7 @@ export const recipes = {
   control: 'Ownership and control',
   replay: 'Historical graph replay',
   anomalies: 'Unusual activity',
-  propagation: 'Price shock scenario',
+  propagation: 'Price shock or provider failure',
   completeness: 'Source completeness',
 };
 export type Recipe = keyof typeof recipes;
@@ -36,9 +36,12 @@ const evidence = z.object({
   public_sample: z.boolean(), approximate: z.boolean(), stage: z.string().nullable(),
   source: z.object({ server: z.string(), integration: z.string(), tool: z.string() }),
   dimensions: z.record(z.string()), metrics: z.record(z.string()), metric_units: z.record(z.string()),
-  participants: z.array(actor.extend({ role: z.string() })), freshness: z.string(), conflicting: z.boolean().optional(),
+  participants: z.array(actor.extend({ role: z.string() })), freshness: z.string(), conflicting: z.boolean().optional(), corroborated: z.boolean().optional(),
   corrected: z.boolean().optional(), is_correction: z.boolean().optional(),
   delegation: z.array(z.object({ human: z.string(), agent: z.string(), status: z.string() })).optional(),
+  authority: z.array(z.object({
+    agent: z.string(), status: z.enum(['inside', 'outside', 'unknown']), grant: z.string().nullable(), reasons: strings, notes: strings,
+  })).optional(),
 });
 const cell = z.union([z.string(), z.number(), z.boolean(), z.null(), strings]);
 const analysisRow = z.object({ receipts: strings }).catchall(cell);
@@ -93,7 +96,7 @@ export function graphActors(nodes: GraphNode[]) {
 export const perspectives = {
   quality: 'Evidence quality', flow: 'Capital flow', exposure: 'Exposure', delegation: 'Delegation',
   cost: 'Agent economics', liquidity: 'Liquidity', risk: 'Risk indicators', provenance: 'Provenance',
-  time: 'Time', dependency: 'Dependencies', analysis: 'Analysis result',
+  time: 'Time', network: 'Networks and crossings', dependency: 'Dependencies', analysis: 'Analysis result',
 };
 export type Perspective = keyof typeof perspectives;
 export type Marker = { label: string; color: string };
@@ -124,6 +127,7 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
       if (r.corrected) return mark('Replaced by a correction', '#94a3b8');
       if (r.conflicting) return mark('Conflicting', '#fb7185');
       if (r.freshness === 'stale') return mark('Stale', '#fbbf24');
+      if (r.corroborated) return mark('Corroborated by another source', '#34d399');
       return mark(r.basis + ' · ' + r.freshness, r.freshness === 'unknown' ? '#94a3b8' : '#60a5fa');
     case 'flow': {
       const amount = metric(/^(amount|amount_atomic|net_flow|transfer|volume)/, '#34d399');
@@ -137,7 +141,14 @@ export function marker(r: Evidence, view: Perspective): Marker | undefined {
         r.stage && returned.has(r.stage) ? '#fb7185' : r.stage === 'settled' ? '#34d399' : '#fbbf24');
     }
     case 'exposure': return mark(r.dimensions.instrument || r.dimensions.network || r.provider, '#c084fc');
-    case 'delegation': return r.delegation?.length ? mark(r.delegation.map(d => d.status).join(', '), '#fbbf24') : undefined;
+    case 'network': {
+      const bridge = r.activity === 'bridge_leg';
+      return r.dimensions.network ? mark(r.dimensions.network + (bridge ? ' · bridge leg' : ''), bridge ? '#fbbf24' : '#22d3ee') : undefined;
+    }
+    case 'delegation':
+      if (r.authority?.some(a => a.status === 'outside')) return mark('Outside a recorded limit', '#fb7185');
+      if (r.authority?.length && r.authority.every(a => a.status === 'inside')) return mark('Within a recorded grant', '#34d399');
+      return r.delegation?.length ? mark(r.delegation.map(d => d.status).join(', '), '#fbbf24') : undefined;
     case 'cost': return metric(/cost|commission|revenue|savings|fee|pnl/, '#34d399');
     case 'liquidity': return metric(/liquidity|tvl|open_interest|volume|bid|ask/, '#2dd4bf');
     case 'risk': return metric(/leverage|liquidation|volatility|severity|debt|risk|health_factor/, '#fb7185');
@@ -208,10 +219,21 @@ export function analysisMap(result: Investigation, frame: number): EvidenceMap {
     put(actor(row.actor), join(row.value_change ?? 'Unpriced exposure', row.unit),
       show(row.value_change).startsWith('-') ? '#fb7185' : '#34d399');
   }
+  for (const row of rows('affected')) {
+    const share = show(row.share_percent);
+    put(actor(row.actor), join('Relies on this provider', share && share + '%'),
+      Array.isArray(row.alternatives) && row.alternatives.length ? '#fbbf24' : '#fb7185');
+  }
+  for (const row of rows('crossings')) receipts(row, join(row.from_network, '→', row.to_network ?? 'unknown', row.state),
+    row.state === 'complete' ? '#34d399' : '#fbbf24');
   for (const row of rows('paths')) put(actor(row.to), 'Step ' + show(row.hop) + ' · ' + show(row.dependence_percent) + '%', '#fbbf24');
   for (const row of rows('movements')) {
     put(actor(row.payer), join('Paid', row.amount, row.unit), '#fbbf24');
     put(actor(row.payee), join('Received', row.amount, row.unit), '#34d399');
+  }
+  for (const row of rows('shared')) {
+    put(actor(row.through), 'Connects ' + show(row.agent_count) + ' agents', '#f97316');
+    if (Array.isArray(row.agents)) row.agents.forEach(agent => put(actor(agent), 'Shares ' + show(row.link), '#fbbf24'));
   }
   for (const row of rows('recorded')) {
     put(actor(row.from), show(row.relationship), '#c084fc');

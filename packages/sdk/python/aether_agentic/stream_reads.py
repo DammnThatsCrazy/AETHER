@@ -9,7 +9,7 @@ from collections import OrderedDict
 from decimal import Decimal
 
 from aether_agentic.assets import resolve_market
-from aether_agentic.http_reads import https_target
+from aether_agentic.http_reads import auth_headers, authorize, https_target
 from aether_agentic.mcp_feed import MCPFeed, _key, _read
 
 MAX_MESSAGE = 1_048_576
@@ -33,24 +33,44 @@ def _hyperliquid(symbol):
     return {"method": "subscribe", "subscription": {"type": "trades", "coin": symbol}}
 
 
-# Fixed public trade streams. None identifies an account.
+def _bybit(symbol):
+    return {"op": "subscribe", "args": [f"allLiquidation.{symbol}"]}
+
+
+# Fixed public streams. None identifies an account.
 STREAMS = {
     "coinbase": ("wss://ws-feed.exchange.coinbase.com", _coinbase, {"/type": ["match", "last_match"]}, "/trade_id"),
     "kraken": ("wss://ws.kraken.com/v2", _kraken, {"/channel": ["trade"], "/type": ["update", "snapshot"]}, "/trade_id"),
     "hyperliquid": ("wss://api.hyperliquid.xyz/ws", _hyperliquid, {"/channel": ["trades"]}, None),
+    # Forced closures. The venue reports the bankruptcy price, not the price of each fill.
+    "bybit_liquidations": ("wss://stream.bybit.com/v5/public/linear", _bybit, {"/type": ["snapshot"]}, None),
 }
 
 
 def _market(venue, symbol):
     if venue == "hyperliquid":
         return resolve_market(venue, symbol, "perp")
+    if venue == "bybit_liquidations":
+        return resolve_market("bybit", symbol, "perp")
     return resolve_market("coinbase", symbol.replace("/", "-"))
 
 
 def stream_plan(venue: str, symbol: str) -> dict:
-    """A public trade capture. The maker and taker stay unknown."""
+    """A public trade or liquidation capture. The accounts behind it stay unknown."""
     if venue not in STREAMS or not (market := _market(venue, symbol)):
         raise ValueError("choose a supported public stream and market")
+    if venue == "bybit_liquidations":
+        feed = {
+            "provider": "bybit", "integration_id": "bybit-liquidations-v1", "server_name": "stream-reader",
+            "tool_name": "public_liquidations", "category": "perpetuals", "activity": "liquidation",
+            # The source gives no ID, so two identical liquidations in one millisecond count once.
+            "rows": "/data", "shape": "list", "id_paths": ["/s", "/T", "/S", "/v", "/p"], "timestamp": "/T",
+            "public_sample": True, "instrument_path": "/s", "instruments": {symbol: market["instrument"]},
+            "metrics": {"quantity": "/v", "bankruptcy_price": "/p"},
+            "metric_units": {"quantity": market["base"], "bankruptcy_price": market["quote"]}, "max_age_seconds": 300,
+        }
+        return {f"{venue}_stream": {"reader": "stream", "stream": venue, "symbol": symbol, "seconds": 60,
+                                    "max_records": 50, "feed": feed}}
     paths = {"coinbase": ("", "object", "/product_id", "/trade_id", "/time", "/size", "/price"),
              "kraken": ("/data", "list", "/symbol", "/trade_id", "/timestamp", "/qty", "/price"),
              "hyperliquid": ("/data", "list", "/coin", "/tid", "/time", "/sz", "/px")}[venue]
@@ -95,8 +115,7 @@ def _setup(case: dict):
     messages = [subscribe]
     if login := os.getenv(case["env"] + "_LOGIN"):
         messages.insert(0, json.loads(login))
-    token = os.getenv(case["env"] + "_TOKEN")
-    return (feed, url, {"Authorization": "Bearer " + token} if token else {}, messages, match, sequence, seconds, limit)
+    return feed, url, auth_headers(case["env"], {}), messages, match, sequence, seconds, limit
 
 
 def _matches(message, match) -> bool:
@@ -128,6 +147,14 @@ class _Reader:
     def __init__(self, case, scope):
         self.feed, self.url, self.headers, self.messages, self.match, self.sequence, self.seconds, self.limit = _setup(case)
         self.scope, self.seen, self.last = scope, OrderedDict(), {}
+        self.env = case.get("env")
+
+    async def prepare(self):
+        """Exchange OAuth credentials before each connection, because a long follow outlives one token."""
+        if self.env and os.getenv(self.env + "_OAUTH_URL"):
+            import httpx
+            async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+                self.headers = await authorize(client, self.env, {})
 
     async def open(self, socket):
         for message in self.messages:
@@ -171,6 +198,7 @@ async def capture_stream(case, scope, *, connect=_connect) -> list[dict]:
     """Capture one bounded sample. A disconnect or sequence gap fails the whole sample."""
     reader, rows = _Reader(case, scope), []
     loop = asyncio.get_running_loop()
+    await reader.prepare()
     async with connect(reader.url, reader.headers) as socket:
         await reader.open(socket)
         deadline = loop.time() + reader.seconds
@@ -196,6 +224,7 @@ async def follow_stream(case, scope, *, on_event=lambda event: None, connect=_co
     while True:
         batch, missing = [], 0
         try:
+            await reader.prepare()
             async with connect(reader.url, reader.headers) as socket:
                 await reader.open(socket)
                 due = loop.time() + flush

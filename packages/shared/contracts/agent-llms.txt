@@ -56,12 +56,12 @@
 - explain_financial_outcome: Inspect a reported outcome and its receipt chain without inferring causation.
 - get_agent_costs: Read reported cost components, savings and revenue by unit. Repeated claims are excluded.
 - get_agent_financial_footprint: Read financial activity, providers, instruments and reported cost components for a graph subject.
-- get_delegation_evidence: Compare reported participants with dated delegation records. Scope compliance remains unknown.
+- get_delegation_evidence: Compare reported actions with recorded delegations: the period, amounts, daily limits and assets each grant allows. Missing evidence stays unknown.
 - get_economic_dependencies: Read reported tools, providers and instruments linked to an entity.
 - get_human_agent_relationships: Inspect co-reported participant roles. Association alone establishes no delegation.
 - get_market_context_at_time: Read public samples known by the cutoff. A receipt restricts the read to its instrument and execution time.
 - get_observation_gaps: Find stale reports, missing evidence and conflicting measurements for one subject.
-- get_ownership_and_control: Read recorded ownership and authority up to three steps away, apart from actors that only share a report.
+- get_ownership_and_control: Read recorded ownership and authority up to three steps away, the wallets, funders and payees that connect several agents, and actors that only share a report.
 - get_payment_lifecycle: Follow a payment from authorization to capture, settlement, refund or chargeback, with inconsistent phases listed.
 - get_portfolio_exposure: Read the latest reported positions and balances, with totals and concentration inside each unit.
 - get_wallet_exposure: Read a wallet’s reported balances, activities and dependencies.
@@ -71,7 +71,7 @@
 - governed_lineage: An agent's ancestors and direct children (sub-agents) from the persisted lineage fold, with the fold's disclosure. Agent ids of sub-agents look like orchestrator/child.
 - governed_sources: Every SDK app and provider connection for this tenant with its state and last evidence time, plus readiness blocking reasons. Read the state and limitations: a degraded answer means part of the picture could not be read.
 - model_liquidation_risk: Measure the distance to each venue’s reported liquidation price and test a price change.
-- model_risk_propagation: Model how a price change could reach the subject through holdings, booked transfers and ownership. A scenario, not a forecast.
+- model_risk_propagation: Model how a price change, or the failure of one provider, could reach the subject through holdings, booked transfers and ownership. Give an instrument or an outage. A scenario, not a forecast.
 - observe: Send one custom application track event through Aether POST /v1/batch. For local stdio, configure AETHER_PUBLISHABLE_KEY and its bound AETHER_SITE_ID. For hosted MCP, provide request-scoped X-Aether-Observe-Key and X-Aether-Site-ID headers on each MCP request. Aether validates the key/site binding and returns accepted, duplicate, or rejected decisions; no tenant override is accepted. (writes an observation)
 - origin_coverage: For a window of at most 31 days: per hop, how many requests have each evidence state, plus missing initiations, unknown users, children without their own model, replayed receipts and unrecognized client labels, and whether origins still arrive while agents work.
 - origin_explain: One request (request ID, entry record ID or receipt ID): its origin chain hop by hop, each field with its own evidence state, and the gaps. Report reported, candidate, conflicting and unknown fields as such; never present them as confirmed, and never infer a person from a name.
@@ -83,7 +83,7 @@
 - record_entity_get: Read everything known about one entity (or an agent, with subject_kind agent) in one governed read: sections composed from 360 frames with each slot's server-reported state and evidence, and activity split into direct, delegated (through an agent) and downstream. Partial and unknown slots are returned as-is and must not be read as complete.
 - record_relationship_get: Read what connects two entities, in one governed read: relationship graph, influence and risk sections from 360 frames, grants in both directions and lineage attribution between them. The pair is directed: source then target.
 - replay_financial_history: Step through reported history, with what Aether had received by each time.
-- trace_capital_movement: Read booked transfers between named parties, and who requested, approved or operated them.
+- trace_capital_movement: Read booked transfers between named parties, bridge crossings with a shared reference, and who requested, approved or operated them.
 - trace_payment_lineage: Trace explicit prior receipts for a payment, up to twelve steps.
 - trading_activity: Up to 50 recent trading observations where the entity is the actor, the owner or the principal: kind, mode (backtest, practice, paper, live), market family, route platforms and outcome. state suppressed means consent no longer holds; unavailable is not empty. execution_by_aether is always false.
 - trading_agent: An agent's reported trading decisions with their gates and review state, strategies, desk roles, the principals it acts for (with delegation IDs) and the platforms its routes touched. A decision marked inconsistent was approved while a gate failed or was stale.
@@ -108,7 +108,7 @@
 - financial.wallet: Read a wallet’s reported balances, activities and dependencies. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.wallet)
 - financial.trace: Trace explicit prior receipts for a payment, up to twelve steps. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.trace)
 - financial.compare: Compare two subjects’ reported activity, shared exposures and unit-separated costs in the same window. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.compare)
-- financial.delegation: Compare reported participants with dated delegation records. Scope compliance remains unknown. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.delegation)
+- financial.delegation: Compare reported actions with recorded delegations: the period, amounts, daily limits and assets each grant allows. Missing evidence stays unknown. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.delegation)
 - financial.market: Read public samples known by the cutoff. A receipt restricts the read to its instrument and execution time. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.market)
 - financial.gaps: Find stale reports, missing evidence and conflicting measurements for one subject. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.gaps)
 - financial.outcome: Inspect a reported outcome and its receipt chain without inferring causation. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.outcome)
@@ -119,11 +119,11 @@
 - financial.liquidation: Measure the distance to each venue’s reported liquidation price and test a price change. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.liquidation)
 - financial.lifecycle: Follow a payment from authorization to capture, settlement, refund or chargeback, with inconsistent phases listed. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.lifecycle)
 - financial.profitability: Attribute booked revenue, costs and trading profit to each source, per unit. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.profitability)
-- financial.capital: Read booked transfers between named parties, and who requested, approved or operated them. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.capital)
-- financial.control: Read recorded ownership and authority up to three steps away, apart from actors that only share a report. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.control)
+- financial.capital: Read booked transfers between named parties, bridge crossings with a shared reference, and who requested, approved or operated them. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.capital)
+- financial.control: Read recorded ownership and authority up to three steps away, the wallets, funders and payees that connect several agents, and actors that only share a report. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.control)
 - financial.replay: Step through reported history, with what Aether had received by each time. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.replay)
 - financial.anomalies: Find values, timing and counterparties that differ from earlier reports. Signals are not evidence of fraud. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.anomalies)
-- financial.propagation: Model how a price change could reach the subject through holdings, booked transfers and ownership. A scenario, not a forecast. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.propagation)
+- financial.propagation: Model how a price change, or the failure of one provider, could reach the subject through holdings, booked transfers and ownership. Give an instrument or an outage. A scenario, not a forecast. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.propagation)
 - financial.completeness: Check each source’s freshness, gaps, missing units and references. Omit the subject to check public sources. (POST /v1/observability/mcp/intelligence; needs read; CLI: aether access invoke financial.completeness)
 - account.context: Read the authenticated account context. (GET /v1/me; needs read; CLI: aether account context)
 - entities.list: Read a bounded tenant entity page; explicit offset uses stable ordering. (GET /v1/entities; needs read; CLI: aether entities list)

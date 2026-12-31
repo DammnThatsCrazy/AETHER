@@ -5,7 +5,7 @@ import os
 import re
 
 from aether_agentic.connector_engine import INTROSPECTION
-from aether_agentic.http_reads import Pages, auth_headers, https_target, read_json
+from aether_agentic.http_reads import Pages, authorize, https_target, read_json
 from aether_agentic.mcp_feed import _key, _read
 
 _TOKEN = re.compile(r'"""(?:\\"""|(?!""").)*"""|"(?:\\.|[^"\\\n])*"|#[^\n]*|[_A-Za-z][_0-9A-Za-z]*|\S', re.S)
@@ -58,16 +58,16 @@ async def _post(client, target, headers, query, variables):
 async def introspect(prefix: str) -> dict:
     """Fetch a schema from the operator's endpoint. Some providers turn this off."""
     async with _client() as client:
-        return await _post(client, https_target(prefix), auth_headers(prefix, {}), INTROSPECTION, {})
+        return await _post(client, https_target(prefix), await authorize(client, prefix, {}), INTROSPECTION, {})
 
 
 async def read_graphql(case, feed, args, scope):
     target, query = https_target(case["env"]), require_query(case["query"])
-    headers = {"Accept": "application/json", **auth_headers(case["env"], case)}
     pages = Pages(case, args, feed)
     seen = {_key(args[feed.cursor_arg])} if feed.cursor_arg in args else set()
     records = set()
     async with _client() as client:
+        headers = {"Accept": "application/json", **await authorize(client, case["env"], case)}
         for _ in range(10):
             data = await _post(client, target, headers, query, args)
             rows = feed.map_page(data, channel="rest", **scope)

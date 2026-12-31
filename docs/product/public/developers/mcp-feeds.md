@@ -18,7 +18,7 @@ belongs to the market. A fill may relate to a trading agent. A card
 authorization may relate to a person. Use one Python connector for all
 three and describe each source in a small mapping.
 
-The example pack includes 28 public reads, 265 starter mappings across 222 source names,
+The example pack includes 28 public reads, 314 starter mappings across 233 source names,
 14 experimental account history readers, seven blockchain readers, three live
 trade streams, account snapshots for nine venues, one payment history reader,
 23 detailed fixture mappings
@@ -340,6 +340,15 @@ header named in `api_key_header`. For a source with page numbers or offsets
 instead of cursors, set `page` beside `reader`, for example
 `{"arg": "page", "start": 1, "step": 1, "size": 100}`.
 
+For OAuth, set `_OAUTH_URL` to the provider's HTTPS token address with
+`_CLIENT_ID` and `_CLIENT_SECRET`. The reader requests a token when it needs one
+and again before it expires. `_OAUTH_SCOPE` is optional. Set
+`_OAUTH_CLIENT_AUTH=post` when the provider wants the client details in the
+request body. For a user grant, set `_REFRESH_TOKEN_FILE` to a private file that
+holds the refresh token. The reader saves a rotated token there. You obtain the
+first grant from the provider yourself. The same variables work for REST,
+GraphQL, streams and MCP servers.
+
 ### Read a database or warehouse
 
 One `SELECT` over SQLite, PostgreSQL or DuckDB can feed the graph. Install
@@ -389,6 +398,11 @@ sequence number. `--subscribe` keeps running, reconnects with a growing delay
 and reports a skipped sequence or disconnect. It never fills in the missing
 trades. Use a history reader for that. Hyperliquid sends no sequence number,
 so a gap there cannot be detected.
+
+Use `bybit_liquidations BTCUSDT` for forced liquidations. Each row has a
+quantity and a bankruptcy price. It leaves out the side, and has no ID from the
+venue, so identical liquidations in one millisecond count once. The format
+follows Bybit's documentation and has not been read live.
 
 For your own stream set `env`, a reviewed `subscribe` message and `match`, the
 fields that identify a record message. Put a login message in the environment
@@ -495,8 +509,8 @@ the reported gaps and time range. Never add paginated totals together.
 
 Choose a graph perspective to label matching series already on screen.
 Capital flow, exposure, delegation, agent economics, liquidity, risk
-indicators, provenance, evidence quality, time and dependencies each use
-the same receipts. Moving the time slider changes visible evidence.
+indicators, provenance, evidence quality, time, networks and dependencies
+each use the same receipts. Moving the time slider changes visible evidence.
 Labels use the newest visible report in each series. A reversal can
 replace a settled amount with its stage alone. When a metric is missing,
 the graph leaves it blank. Isolate an earlier receipt to inspect its values.
@@ -529,15 +543,17 @@ python examples/mcp/workflow.py --plan examples/mcp/story.plan.json
 | Liquidation distance | Percent move to the liquidation price each venue reported, with scenarios from -30 to 30 percent | The effect of cross margin, funding or a changing liquidation price |
 | Payment lifecycle | Authorized, captured, settled, refunded and disputed amounts per payment | Settlement of money that was only captured |
 | Profitability | Booked revenue minus booked costs by source and cost | Savings and trading profit inside the net. Both are listed separately |
-| Capital movement | Who paid whom, net of refunds, and where later spending came from | Movements without a named payer and payee |
-| Ownership and control | Relationships recorded in the graph, apart from actors that only appear together | Ownership from a shared report |
+| Capital movement | Who paid whom, net of refunds, where later spending came from, and bridge legs on two networks that share a reference | Movements without a named payer and payee. Bridge legs without a shared reference are not matched |
+| Ownership and control | Relationships recorded in the graph, wallets, funders and payees that connect several agents, and actors that only appear together | Ownership from a shared report or wallet |
 | Historical replay | The graph at up to 24 moments, and what Aether had received by each | Events no source reported |
-| Unusual activity | Values, gaps, bursts and new counterparties that differ from earlier reports | Fraud or intent |
-| Risk propagation | A price change you choose, followed through booked payments and recorded ownership for up to three steps | A forecast |
+| Unusual activity | Values, market moves larger than the usual step, gaps, bursts and new counterparties that differ from earlier reports | Fraud or intent |
+| Risk propagation | A price change or the failure of one provider, followed through booked payments and recorded ownership for up to three steps | A forecast |
 | Source completeness | Reports, gaps, missing units, corrections and freshness per source | Records a source never returned |
 
 **Price change percent** applies to liquidation and propagation. Propagation
-also needs an instrument. In a replay, drag **Replay the graph** to move
+needs an instrument. To model a provider failure, leave the instrument empty and
+name the provider. The result lists who relies on it and whether the reports
+name an alternative. In a replay, drag **Replay the graph** to move
 between moments. Expand the exclusions to see which receipts were left out
 and why. Each result covers one scan of up to 500 receipts. Check for further
 pages before treating a total as complete.
@@ -789,7 +805,7 @@ The same read is available through an authenticated
 | wallet | `get_wallet_exposure` | A wallet's reported activity and balances |
 | trace | `trace_payment_lineage` | Up to 12 explicit links starting at a receipt |
 | compare | `compare_agent_performance` | Two subjects, overlapping instruments and costs by unit |
-| delegation | `get_delegation_evidence` | Participants and dated delegation checks |
+| delegation | `get_delegation_evidence` | Participants, dated delegations and whether a reported action fits the recorded grant |
 | market | `get_market_context_at_time` | Public context, optionally anchored to a receipt |
 | gaps | `get_observation_gaps` | Missing fields, stale samples and scan limits |
 | outcome | `explain_financial_outcome` | Reported stage and predecessors. Causality remains unknown |
@@ -800,23 +816,25 @@ The same read is available through an authenticated
 | liquidation | `model_liquidation_risk` | Distance to reported liquidation prices and price scenarios |
 | lifecycle | `get_payment_lifecycle` | Payment phases joined by reference |
 | profitability | `attribute_profitability` | Booked revenue and costs by source |
-| capital | `trace_capital_movement` | Booked movements between named parties |
-| control | `get_ownership_and_control` | Recorded relationships and co-reported actors |
+| capital | `trace_capital_movement` | Booked movements between named parties and bridge crossings |
+| control | `get_ownership_and_control` | Recorded relationships, shared wallets, funders and payees, and co-reported actors |
 | replay | `replay_financial_history` | The graph at earlier moments |
 | anomalies | `detect_financial_anomalies` | Differences from earlier reports |
-| propagation | `model_risk_propagation` | A chosen price change followed through recorded links |
+| propagation | `model_risk_propagation` | A chosen price change or provider failure followed through recorded links |
 | completeness | `check_source_completeness` | Coverage and quality per source |
 
 The last ten return an `analysis` block with its method, sections and excluded
 receipts. `shock` is a price change in percent from -100 to 1000 for
-liquidation and propagation. Propagation needs `instrument`. Completeness
+liquidation and propagation. Propagation needs `instrument`, or `outage` with
+the name of the provider that fails. Completeness
 without a subject checks public sources.
 
 Use `subject` for private queries, `compare_to` for the second subject
 and `receipt` for trace or outcome. Actor kinds are human, agent, wallet
 and organization. Filter by provider, instrument, since, until and
 `as_of` with zoned timestamps. Reads check current access and consent.
-Each scan checks up to 500 tenant receipts in import order. Within that
+Each scan checks up to 500 receipts that name the subject, in import order.
+Control and propagation scan every actor's receipts. Within that
 scan, results use event time, newest first. Each page returns up to 40
 reports by default and 100 maximum. **Next page** finishes the current
 scan before advancing to earlier imports. Continue even through a page
@@ -1154,8 +1172,10 @@ PYTHONPATH=. python examples/mcp/run.py --config examples/mcp/relationship.json
    in this tenant and share a mapped participant.
 4. A dated delegation in the existing graph is checked separately with
    agent consent. A match describes the relationship at event time. The
-   requested operation's scope is unchecked. An unavailable or undated
-   relationship cannot establish authorization.
+   delegation investigation also compares the reported action with what each
+   grant allows: its period, amounts, daily limits and assets. It answers
+   inside, outside or unknown. An unavailable or undated relationship cannot
+   establish authorization.
 
 ### Choose the right intake path
 

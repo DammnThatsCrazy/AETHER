@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:381669d63a7f1abb9d5205a6003e5a9cec5263de29e28a7ca2bb47430ee8ee6c"
+  "services/api/actions/": "sha256:cf41012175b0036757cf540f908fbd1bb0b30afcc21c3ef1d9e8bf0b1fedec4f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
   "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
@@ -6061,6 +6061,12 @@ Agent events require `tenant_id`, `event_name`, `actor.actor_type`,
 **Event names (agentic family):** `agentic_account_observed`, `agentic_account_connected_observed`, `agentic_account_disconnected_observed`, `agent_budget_observed`, `agent_budget_changed_observed`, `agent_permission_observed`, `agent_mcp_connection_observed`, `agent_tool_observed`, `agent_tool_invocation_observed`, `agent_activity_observed`, `agent_risk_signal_observed`, `agent_notification_observed`
 
 #### Provider-independent MCP feeds
+
+Send `outage` with a provider name for `propagation` to model that provider
+failing. Do not combine it with `instrument`, `shock` or `provider`. Delegation
+reports carry `authority`, with `inside`, `outside` or `unknown` per agent.
+Each scan covers 500 reports that name the subject. Propagation and control
+scan every actor's reports.
 
 Intelligence responses include `lineage` between visible receipts with
 a shared actor and explicit reference. Reconciliation lists

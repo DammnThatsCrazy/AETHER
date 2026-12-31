@@ -55,6 +55,11 @@ test('price changes are bounded and limited to the scenario reads', () => {
     assert.equal(read('liquidation').safeParse({ subject, shock }).success, false);
   }
   assert.equal(read('portfolio').safeParse({ subject, shock: '-20' }).success, false);
+  assert.ok(read('propagation').safeParse({ subject, outage: 'kraken' }).success);
+  assert.equal(read('propagation').safeParse({ subject, outage: 'a b' }).success, false);
+  assert.equal(read('propagation').safeParse({ subject, outage: 'kraken', instrument: 'ETH' }).success, false);
+  assert.equal(read('propagation').safeParse({ subject, outage: 'kraken', shock: '-5' }).success, false);
+  assert.equal(read('capital').safeParse({ subject, outage: 'kraken' }).success, false);
   assert.equal(read('propagation').safeParse({ subject }).success, false);
   assert.ok(read('completeness').safeParse({}).success);
   assert.equal(read('capital').safeParse({}).success, false);

@@ -218,6 +218,25 @@ class BronzeRepository(BaseRepository):
         super().__init__(f"bronze_{domain}")
         self._domain = domain
 
+    async def find_feed_page(self, tenant_id: str, *, before: Optional[tuple[str, str]] = None, limit: int = 100,
+                             parties: Optional[list[str]] = None) -> list[dict]:
+        """One tenant's financial reports, newest import first.
+
+        With ``parties``, only reports that name one of them, so other actors' activity never uses up
+        the page. A row whose payload moved to object storage is kept: its parties cannot be read here.
+        """
+        from shared.privacy.named_people import feed_names_sql, named_in_feed
+
+        condition = None
+        if parties:
+            wanted, properties = set(parties), "data->'payload'->'properties'"
+            condition = (f"({properties} IS NULL OR {feed_names_sql(properties, '{param}::text[]')})", list(parties),
+                         lambda row: "properties" not in (row.get("payload") or {})
+                         or not wanted.isdisjoint(named_in_feed(row["payload"]["properties"])))
+        return await self.find_page_desc(
+            before=before, limit=limit, condition=condition,
+            filters={"tenant_id": tenant_id, "source": "agentic_observability", "source_tag": "mcp"})
+
     async def update(self, record_id: str, data: dict) -> dict:
         """Keep provider raw records immutable except for confirmation stamps.
 

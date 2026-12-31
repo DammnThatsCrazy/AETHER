@@ -14,14 +14,14 @@ nothing about a person's holdings, an agent's instructions or a trade.
 | Account history readers | 14 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit, Hyperliquid, Gemini, Bitget, KuCoin, Gate, Deribit and dYdX. Simulated account responses. No live account grants |
 | Account snapshots | 13 | Positions at seven venues and balances at six. Simulated account responses |
 | Payment history | 1 | Stripe charge and dispute events. Simulated responses |
-| Trade streams | 3 | Coinbase, Kraken and Hyperliquid public WebSocket trades. Captured live |
+| Public streams | 4 | Coinbase, Kraken and Hyperliquid trades, captured live. Bybit liquidations, built from the documentation and not read live |
 | Connector types | 5 | OpenAPI and GraphQL drafts, REST, SQL over SQLite, PostgreSQL and DuckDB, and WebSocket |
 | Blockchain history readers | 7 | Public mainnet reads on Bitcoin, Solana, Ethereum, Base, Optimism, Arbitrum and Polygon. The five EVM mappings track native USDC |
 | Account examples | 11 | Private mappings exercised with synthetic records |
-| Mapping library | 265 | Runnable normalized samples for 222 distinct source names across 25 profiles |
+| Mapping library | 314 | Runnable normalized samples for 233 distinct source names across 34 profiles |
 | Networks | 32 | Registry suggestions. The feed accepts custom network dimensions |
 | Investigation tools | 22 | Read operations over existing tenant evidence. Ten return an analysis |
-| Graph perspectives | 11 | Temporary labels on visible financial series |
+| Graph perspectives | 12 | Temporary labels on visible financial series |
 
 These counts overlap. A name can occur in several profiles. The public and blockchain rows describe external reads. The generic
 HTTPS example reuses Coinbase, already counted as a public source.
@@ -117,7 +117,8 @@ In **Pull from MCP → Connect private account history**, select an
 instrument to generate a local plan. Read the integration guide before
 using any account. Each direct reader targets one instrument, uses local
 credentials and stops above 100 rows or ten pages. There is no hosted
-account binding or automatic token renewal. Polling runs only in an
+account binding. REST, GraphQL, stream and MCP readers can renew an OAuth token
+from local credentials. Polling runs only in an
 operator-managed process.
 
 | Data path | Verification and limitation |
@@ -150,6 +151,15 @@ additional source slugs.
 | margin | Private | hyperliquid, binance, bybit, okx, deribit, dydx, alpaca |
 | warehouse | Private | postgresql, duckdb, sqlite, snowflake, bigquery, redshift, databricks, clickhouse, trino |
 | indexer | Private | the_graph, goldsky, subsquid, envio, ponder, bitquery, covalent |
+| token_approval | Private | etherscan, metamask, safe, rabby, privy, turnkey |
+| gas_sponsorship | Private | pimlico, alchemy, biconomy, zerodev, coinbase_cdp, gelato |
+| staking | Private | lido, rocket_pool, eigenlayer, figment, kiln, jito |
+| option | Private | deribit, robinhood, alpaca, interactive_brokers, tradier |
+| corporate_action | Private | alpaca, robinhood, interactive_brokers, schwab, polygon |
+| currency_conversion | Private | wise, airwallex, stripe, circle, kraken |
+| settlement_batch | Private | stripe, adyen, checkout_com, marqeta, square |
+| fiat_ramp | Private | moonpay, transak, ramp_network, coinbase, stripe |
+| budget | Private | ramp, brex, openai, anthropic, aws, langfuse |
 | rail | Private | rail, bridge, circle, moonpay, stripe_onramp, coinbase, transak, ramp_network, bvnk, zerohash, lightspark, coinbase_commerce, plaid, modern_treasury, wise, paypal, ach, sepa, wire, swift, fednow, rtp, lightning, pix, upi |
 | card | Private | stripe, lithic, marqeta, ramp, adyen, brex, visa, mastercard, amex |
 | perp | Private | hyperliquid, dydx, gmx, drift, jupiter_perps, aevo, lighter, paradex, vertex, aster, extended, binance, okx, bybit, deribit, kraken, coinbase_exchange, backpack, bitmex, apex, gains_network, synthetix, ethereal, variational, edge_x |
@@ -231,7 +241,8 @@ Custom network dimensions in a feed require no registry change.
   establish truth. Receipt integrity checks storage consistency. Review
   coverage, freshness, consent and unverified relationships separately.
 
-Each scan covers up to 500 tenant feed receipts. Continue through older
+Each scan covers up to 500 receipts that name the subject. Control and
+propagation scan every actor's receipts. Continue through older
 imports with `next_cursor` or the graph page controls. A page can be empty
 and still have a continuation. Totals and matches apply to the page.
 Duplicate and reversal detection does not span scans. Never sum pages.
@@ -263,10 +274,11 @@ causal inference or authorization decision is made.
 | Local pipeline | 92 initial receipts, 92 duplicate replays, 35 latest series and 35 source links. Newest-first backfill and the permission-checked report for each series agreed on the latest values |
 | Private simulation | All 11 account mappings and 12 base mappings submitted through a local tenant API with replay checks. Existing actor links were exercised with synthetic identities and consent |
 | MCP transports | Local stdio quote round trip. Chromium called all 28 public tools and a synthetic Robinhood export through the Streamable HTTP bridge. Wrong-origin and wrong-token requests were rejected |
-| Normalized templates | Generated all 265 synthetic examples, with and without a network. An earlier run ingested the first 233 in an isolated tenant. No upstream private accounts connected |
+| Normalized templates | Generated all 314 synthetic examples, with and without a network. An earlier run ingested the first 233 in an isolated tenant. No upstream private accounts connected |
 | Investigation | Local Chromium imported a synthetic Robinhood order, repeated the import, inspected the projected series, compared two identities and traced a receipt |
 | Schedules and notifications | Local examples cover backfill, snapshot and replay. Tests use simulated upstream discovery, resource notifications and authenticated research responses |
 | Browser flow | Component tests cover preview before submission, public isolation, human requester and agent subject, explicit confirmation, receipts and rejection of upstream identity injection |
+| Backtest | 400 real Kraken ETH trades, used as simulated payments, were imported out of order with 40 retries and 16 corrections. Totals, fees and every replayed moment matched separate arithmetic. Liquidation scenarios agreed with later prices in all 1,224 simulated BTC, ETH and SOL positions, each held for a week. The first run flagged 7 to 9 percent of ordinary daily prices as unusual, so market values are now judged by their usual step. That left 1 to 2 percent |
 | Boundaries | Local in-memory projection and test clients. No customer records, private brokerage credentials, live trading or production tenant writes. A running upstream service and compatible deployed Aether API are required for a hosted private import |
 
 ## QA follow-up
@@ -288,11 +300,20 @@ The earlier rerun used new responses from the 28 public readers. All 92 records
 were accepted in an isolated tenant. Repeating them queued no new records.
 The 35 series and 35 source edges agreed with the newest reports.
 
+## Limits to know about
+
+- Financial reports follow the tenant's event retention. There is no separate
+  retention period per source.
+- Withdrawing consent hides a person's reports from reads. An erasure request
+  removes the reports that name them in any role.
+- OKX liquidations arrive as nested lists that the stream reader cannot map.
+- No private account has been read live, and nothing here is deployed.
+
 ## Repeat the checks
 
 From the starter root, use a Python 3.11+ virtual environment. The first
-nine runs after installation are offline. The final run contacts public
-sources. Capture the separate source summaries when comparing runs.
+runs after installation are offline, except `--live` and the final one, which
+contact public sources. Capture the separate source summaries when comparing runs.
 
 ```bash
 python -m pip install ".[mcp]"
@@ -302,6 +323,7 @@ python examples/mcp/run.py --config examples/mcp/relationship.json
 python examples/mcp/run.py --stdio
 python examples/mcp/check_bridge.py
 python examples/mcp/check_connectors.py
+python examples/mcp/check_connectors.py --live
 python examples/mcp/workflow.py --catalog
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --snapshot evidence.jsonl
 python examples/mcp/workflow.py --replay evidence.jsonl

@@ -433,3 +433,185 @@ def test_analytics_through_the_api_respect_consent_corrections_and_scope(spine_o
                 {"recipe": "liquidation", "subject": BOT, "shock": "-101"},
                 {"recipe": "liquidation", "subject": BOT, "shock": "NaN"}):
         assert client.post(path, json=bad).status_code == 422, bad
+
+
+def test_control_finds_what_connects_agents():
+    book = Book()
+    peer = {"kind": "agent", "id": "peer"}
+    wallet = {"kind": "wallet", "id": "vault"}
+    first = book.pay("50", payer=OWNER, payee=BOT)
+    second = book.pay("20", payer=OWNER, payee=peer)
+    book.pay("5", payer=VENDOR, payee=peer)
+    for agent in (BOT, peer):
+        book.add(3, subject=agent, participants={"wallet": wallet}, metrics={"quantity": "1"}, activity="fill")
+    book.add(4, subject=None, participants={"operator": peer, "requester": OWNER}, metrics={"requests": "1"})
+    sections, _, _ = book.run("control")
+    shared = {(r["through"], r["link"]): r for r in sections["shared"]}
+    assert shared["human:owner", "booked funding"]["receipts"] == [first, second]
+    assert shared["wallet:vault", "wallet in the same reports"]["agents"] == ["agent:bot", "agent:peer"]
+    assert not any(through == "organization:vendor" for through, _ in shared)
+    # Another agent's own report is not something the subject took part in.
+    assert {r["actor"] for r in sections["reported_together"]} == {"human:owner", "wallet:vault"}
+    # The same pair seen from the funder.
+    assert book.run("control", subject=OWNER)[0]["shared"][0]["agent_count"] == 2
+
+
+def test_crossings_need_a_shared_reference_and_comparable_amounts():
+    book, ref = Book(), "c" * 64
+
+    def leg(network, amount, minutes, stage="settled", ref=ref, unit="USDC"):
+        return book.add(minutes, activity="bridge_leg", category="blockchain", dimensions={"network": network},
+                        metrics={"amount": amount}, metric_units={"amount": unit}, stage=stage, correlation_id=ref)
+
+    out, into = leg("base", "100", 0, "confirmed"), leg("solana", "99.5", 4)
+    leg("base", "7", 1, ref="d" * 64)
+    leg("base", "8", 1, ref=None)
+    leg("base", "9", 1, ref="e" * 64)
+    leg("arbitrum", "0.003", 2, ref="e" * 64, unit="ETH")
+    rows = {r["sent"]: r for r in book.run("capital")[0]["crossings"]}
+    assert len(rows) == 3
+    done = rows["100"]
+    assert (done["from_network"], done["to_network"], done["difference"], done["seconds"], done["state"]) == (
+        "base", "solana", "0.5", 240, "complete")
+    assert done["receipts"] == [out, into]
+    assert rows["7"]["state"] == "open" and rows["7"]["issues"] == ["other_side_not_reported"]
+    assert rows["9"]["difference"] is None and rows["9"]["issues"] == ["amounts_not_comparable"]
+
+
+def test_provider_failure_separates_reliance_from_alternatives():
+    book = Book()
+    held = book.add(activity="position", category="perpetuals", provider="venue-a", metrics={"quantity": "2"},
+                    metric_units={"quantity": "ETH"}, dimensions={"instrument": "ETH-PERP"})
+    book.pay("75", provider="venue-a")
+    book.pay("25", provider="venue-b")
+    book.add(1, activity="quote", category="market", provider="venue-a", metrics={"price": "1"})
+    sections, _, gaps = book.run("propagation", outage="venue-a")
+    mine = {(r["reliance"], r["detail"]): r for r in sections["affected"] if r["actor"] == "agent:bot"}
+    assert mine["holding", "2 ETH-PERP"]["receipts"] == [held]
+    assert mine["payments paid", "75"]["share_percent"] == "75"
+    assert mine["payments paid", "75"]["alternatives"] == ["venue-b"]
+    assert mine["activity", "quote"]["share_percent"] == "100" and not mine["activity", "quote"]["alternatives"]
+    assert sections["scenario"][0]["dependence_percent"] == "100"
+    assert not gaps & {"no_reported_dependency"}
+    assert {r["actor"] for r in sections["affected"]} == {"agent:bot", "organization:shop"}
+    assert "no_reported_dependency" in book.run("propagation", outage="venue-z")[2]
+
+
+def test_reported_actions_are_compared_with_recorded_limits():
+    from actions.agentic_observability.financial_authority import AuthorityReview
+    from governance.consent.authority import ConsentReceiptRepository
+    from repositories.repos import DelegationRepository
+
+    book = Book()
+    small = book.pay("40")
+    large = book.pay("150", 10)
+    second = book.pay("70", 20)
+    third = book.pay("10", 1441)
+    paid_to = book.pay("5000", 30, payer=OWNER, payee=BOT)
+    held = book.position("1", 40)
+    denied = book.pay("900", 50, stage="denied")
+    foreign = book.pay("1", 60, unit="EUR")
+
+    async def check(receipt):
+        return await AuthorityReview("tenant-a", book.reports).check(
+            receipt, next(f for r, f, _ in book.reports if r == receipt))
+
+    async def exercise():
+        assert (await check(small))[0]["reasons"] == ["no_recorded_grant"]
+        await DelegationRepository().grant(
+            "g1", "tenant-a", "owner", "bot", starts_at=(T0 - timedelta(days=1)).isoformat(),
+            scope={"actions": ["purchase"], "max_amount": "100", "daily_limit": "200", "limit_currency": "USD"})
+        # A grant whose maker has not agreed to share it is never described.
+        assert await check(large) == [
+            {"agent": "bot", "status": "unknown", "grant": None, "reasons": ["grant_withheld"], "notes": []}]
+        await ConsentReceiptRepository().record("yes", "tenant-a", "agent", "granted", subject_id="owner", mode="opt_in")
+        return {name: await check(r) for name, r in dict(
+            small=small, large=large, second=second, third=third, paid_to=paid_to, held=held, denied=denied,
+            foreign=foreign).items()}
+
+    found = _run(exercise())
+    assert (found["small"][0]["status"], found["small"][0]["grant"]) == ("inside", "g1")
+    assert found["large"][0]["reasons"] == ["max_transaction_exceeded"]
+    assert found["second"][0]["status"] == "outside" and "daily_limit_exceeded" in found["second"][0]["reasons"]
+    assert found["third"][0]["status"] == "inside"  # a new day
+    assert found["foreign"][0]["reasons"] == ["exchange_rate_not_stated"]
+    # Receiving money, holding a position and a denied request are not actions under a grant.
+    assert found["paid_to"] == found["held"] == found["denied"] == []
+
+
+def test_provider_failure_and_authority_through_the_route(spine_off):  # noqa: F811
+    client, path = _client(), "/v1/observability/mcp/intelligence"
+
+    async def seed():
+        await get_graph_client().connect()
+        await get_graph_client().add_vertex(Vertex(VertexType.AGENT, "bot", {"tenantId": "tenant-a"}))
+
+    _run(seed())
+    item = _feed_item(subject=BOT, activity="fill", metrics={"quantity": "2", "price": "50"}, stage="filled",
+                      metric_units={"quantity": "ETH", "price": "USD"})
+    assert client.post(_FEED_PATH, json=item).status_code == 201
+    row, = client.post(path, json={"recipe": "delegation", "subject": BOT}).json()["reports"] or [None]
+    assert row is None or row["authority"][0]["status"] == "unknown"
+    data = client.post(path, json={"recipe": "propagation", "subject": BOT, "outage": "unlisted-venue"}).json()
+    assert data["analysis"]["sections"]["affected"][0]["actor"] == "agent:bot"
+    for bad in ({"recipe": "capital", "outage": "x"}, {"recipe": "propagation", "outage": "x", "shock": "1"},
+                {"recipe": "propagation", "outage": "x", "instrument": "ETH"}):
+        assert client.post(path, json={"subject": BOT, **bad}).status_code == 422
+
+
+def test_a_drifting_market_is_judged_by_its_steps():
+    def signals(category, values):
+        book = Book()
+        for i, value in enumerate(values):
+            book.add(i, category=category, activity="quote", metrics={"price": str(value)}, metric_units={"price": "USD"})
+        return [(s["value"], s["typical"]) for s in book.run("anomalies")[0]["signals"] if s["signal"] == "unusual_value"]
+
+    trend = [100 + 3 * i + i * i % 7 for i in range(40)]
+    level = [100, 101, 99, 100, 102, 98, 100, 101, 99]
+    assert signals("payment", [*level, 160]) == [("160", "100")]
+    assert signals("market", trend) == []
+    (value, typical), = signals("market", [*trend, 400])
+    assert value == "400" and abs(Decimal(typical) - trend[-1]) < 6
+    assert signals("market", [100] * 12 + [250]) == []
+    assert signals("market", [100] * 12 + [300]) == [("300", "100")]
+
+
+def test_history_does_not_depend_on_arrival_order(spine_off):  # noqa: F811
+    """A backtest: shuffled imports, retries and corrections give one answer at every point in time."""
+    import random
+
+    client, path = _client(), "/v1/observability/mcp/intelligence"
+
+    async def seed():
+        await get_graph_client().connect()
+        for kind, item in ((VertexType.AGENT, BOT), (VertexType.ORGANIZATION, SHOP)):
+            await get_graph_client().add_vertex(Vertex(kind, item["id"], {"tenantId": "tenant-a"}))
+
+    _run(seed())
+    rng, originals, corrections, truth = random.Random(7), [], [], []
+    for i in range(120):
+        amount, at = Decimal(rng.randrange(1, 10**9)) / 10**6, (T0 + timedelta(minutes=i)).isoformat()
+        item = _feed_item(
+            record_id=f"{i + 1:064x}", observed_at=at, activity="charge", category="payment", stage="settled",
+            correlation_id=f"{i + 1:064x}", participants={"payer": BOT, "payee": SHOP},
+            metrics={"amount": str(amount)}, metric_units={"amount": "USD"})
+        truth.append((datetime.fromisoformat(at), amount))
+        if i % 15 == 0:
+            corrections.append({**item, "record_id": f"{i + 5001:064x}", "supersedes_record_id": item["record_id"]})
+            item = {**item, "metrics": {"amount": "999999"}}
+        originals.append(item)
+    rng.shuffle(originals)
+    for item in (*originals, *corrections, *originals[:20]):
+        assert client.post(_FEED_PATH, json=item).status_code == 201
+
+    def read(recipe, **query):
+        return client.post(path, json={"recipe": recipe, "subject": BOT, **query}).json()["analysis"]
+
+    for until in (truth[40][0], truth[90][0], truth[-1][0]):
+        movement, = read("capital", until=until.isoformat())["sections"]["movements"]
+        assert Decimal(movement["amount"]) == sum(amount for at, amount in truth if at <= until)
+    replay = read("replay")
+    for change in replay["sections"]["changes"]:
+        spent = sum(amount for at, amount in truth if at <= datetime.fromisoformat(change["at"]))
+        assert Decimal(change["net_transfers"][0].split()[0]) == -spent
+    assert read("replay")["frames"] == replay["frames"]

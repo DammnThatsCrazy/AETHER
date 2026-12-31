@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from aether_agentic.http_reads import Pages, auth_headers, https_target, read_json
+from aether_agentic.http_reads import Pages, authorize, https_target, read_json
 from aether_agentic.mcp_feed import _key, _read
 
 
@@ -11,11 +11,11 @@ async def read_rest(case, feed, args, scope):
     import httpx
 
     target = https_target(case["env"])
-    headers = {"Accept": "application/json", **auth_headers(case["env"], case)}
     pages = Pages(case, args, feed)
     seen = {_key(args[feed.cursor_arg])} if feed.cursor_arg in args else set()
     records = set()
     async with httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=os.getenv("AETHER_REST_TRUST_ENV") == "1") as client:
+        headers = {"Accept": "application/json", **await authorize(client, case["env"], case)}
         for _ in range(10):
             data = await read_json(client, lambda: client.build_request("GET", target, params=args, headers=headers))
             rows = feed.map_page(data, channel="rest", **scope)

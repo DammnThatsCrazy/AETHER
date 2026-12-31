@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
@@ -100,6 +101,83 @@ def auth_headers(prefix: str, case: dict) -> dict[str, str]:
             raise ValueError("choose a provider API key header")
         headers[name] = key
     return headers
+
+
+# Access tokens stay in this process: prefix and client -> (token, usable until).
+_ACCESS: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def _https(value: str) -> str:
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.fragment or parts.query:
+        raise ValueError("configure an https token endpoint without query or credentials")
+    return value
+
+
+async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
+    """Authorization headers, exchanging OAuth client credentials or a refresh token when they are configured."""
+    headers = auth_headers(prefix, case)
+    endpoint = os.getenv(prefix + "_OAUTH_URL")
+    if not endpoint:
+        return headers
+    if "Authorization" in headers:
+        raise ValueError("configure one authorization method")
+    client_id, secret = os.environ[prefix + "_CLIENT_ID"], os.getenv(prefix + "_CLIENT_SECRET")
+    known = _ACCESS.get((prefix, client_id))
+    if known and known[1] > time.monotonic():
+        return {**headers, "Authorization": "Bearer " + known[0]}
+    form, stored = {"grant_type": "client_credentials"}, os.getenv(prefix + "_REFRESH_TOKEN_FILE")
+    if stored:
+        with open(stored, encoding="utf-8") as file:
+            form = {"grant_type": "refresh_token", "refresh_token": file.read(8192).strip()}
+        if not form["refresh_token"]:
+            raise ValueError("the refresh token file is empty")
+    elif not secret:
+        raise ValueError("client credentials need a client secret")
+    if scope := os.getenv(prefix + "_OAUTH_SCOPE"):
+        form["scope"] = scope
+    auth = None
+    if secret and os.getenv(prefix + "_OAUTH_CLIENT_AUTH", "basic") == "basic":
+        import httpx
+        from urllib.parse import quote
+        auth = httpx.BasicAuth(quote(client_id, safe=""), quote(secret, safe=""))
+    else:
+        form |= {"client_id": client_id, **({"client_secret": secret} if secret else {})}
+    target = _https(endpoint)
+
+    def request():
+        built = client.build_request("POST", target, data=form, headers={"Accept": "application/json"})
+        return next(auth.auth_flow(built)) if auth else built
+
+    data = await read_json(client, request, limit=65_536)
+    token = data.get("access_token") if isinstance(data, dict) else None
+    if stored and isinstance(data, dict) and isinstance(rotated := data.get("refresh_token"), str) and rotated:
+        # The provider may have ended the old token. Keep the new one before anything else can fail.
+        _replace_secret(stored, rotated)
+    if not isinstance(token, str) or not re.fullmatch(r"[\x21-\x7e]{1,8192}", token) or str(
+            data.get("token_type", "bearer")).lower() != "bearer":
+        raise ValueError("expected a bearer access token")
+    lifetime = data.get("expires_in")
+    if type(lifetime) is int and lifetime > 60:
+        _ACCESS[prefix, client_id] = token, time.monotonic() + lifetime - 60
+    return {**headers, "Authorization": "Bearer " + token}
+
+
+def _replace_secret(path: str, value: str) -> None:
+    import tempfile
+
+    descriptor, name = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)))  # readable by its owner only
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(value)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, path)
+    except BaseException:
+        os.unlink(name)
+        raise
 
 
 class Pages:

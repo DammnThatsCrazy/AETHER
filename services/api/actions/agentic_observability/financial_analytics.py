@@ -48,10 +48,12 @@ METHODS = {
     "profitability": "Booked revenue minus booked costs in one unit. Savings and trading profit stay separate because "
                      "savings are estimates and a venue may already deduct fees from its profit figure.",
     "capital": "Booked transfers with a named payer and payee. A fill, fee or balance is not a transfer.",
-    "control": "Relationships recorded in the graph. Appearing in the same report is not ownership or authority.",
+    "control": "Relationships recorded in the graph. Appearing in the same report is not ownership or authority. "
+               "Shared links join agents only through one exact actor.",
     "replay": "What had happened by each time, and how much of it Aether had received by then.",
     "anomalies": "Statistical differences from the same source's earlier reports. A signal is not evidence of fraud.",
-    "propagation": "A what-if scenario over reported holdings, booked transfers and recorded ownership. Not a forecast.",
+    "propagation": "A what-if scenario over reported holdings, booked transfers and recorded ownership. Not a forecast. "
+                   "After a provider failure, another source counts as an alternative only for the same activity.",
     "completeness": "Coverage of the reports received. A source can still hold records it never returned.",
 }
 
@@ -642,7 +644,49 @@ def _capital(subject: FeedSubject, reports: list[Evidence]) -> tuple[dict, list,
         "attribution": [{"role": role, "actor": actor, "payer": payer, "unit": unit, "amount": _text(amount),
                          "receipts": receipts}
                         for (role, actor, payer, unit), (amount, receipts) in sorted(attributed.items())],
+        "crossings": _crossings(reports),
     }, excluded, {"excluded_movements"} if excluded else set()
+
+
+def _crossings(reports: list[Evidence]) -> list[dict]:
+    """Bridge legs that name one shared event. Matching amounts or times alone never join two networks."""
+    legs = defaultdict(list)
+    for item in reports:
+        feed = item[1]
+        if (feed.activity == "bridge_leg" and feed.correlation_id and feed.basis == "source_reported"
+                and "network" in feed.dimensions):
+            legs[feed.correlation_id].append(item)
+    rows = []
+    for group in legs.values():
+        group.sort(key=lambda r: (r[1].observed_at, r[0]))
+        networks = list(dict.fromkeys(f.dimensions["network"] for _, f, _ in group))
+        ends = [next(f for _, f, _ in reversed(group) if f.dimensions["network"] == n) for n in networks]
+        issues = set()
+        if len(networks) == 1:
+            issues.add("other_side_not_reported")
+        if len(networks) > 2:
+            issues.add("more_than_two_networks")
+        if any(f.stage in REVERSED | {"failed"} for f in ends):
+            issues.add("returned_or_failed")
+        elif any(f.stage not in BOOKED for f in ends):
+            issues.add("not_settled")
+        (sent, unit), (received, other) = _number(ends[0], "amount"), (
+            _number(ends[1], "amount") if len(ends) == 2 else (None, None))
+        same = sent is not None and received is not None and unit is not None and unit == other
+        if len(ends) == 2 and not same:
+            issues.add("amounts_not_comparable")
+        if same and received > sent:
+            issues.add("received_above_sent")
+        rows.append({
+            "from_network": networks[0], "to_network": networks[1] if len(networks) == 2 else None,
+            "providers": sorted({f.provider for _, f, _ in group}),
+            "sent": _text(sent), "sent_unit": unit, "received": _text(received), "received_unit": other,
+            "difference": _text(sent - received) if same else None,
+            "seconds": _seconds(ends[1].observed_at - ends[0].observed_at) if len(ends) == 2 else None,
+            "state": "complete" if len(ends) == 2 and not issues & {"returned_or_failed", "not_settled"} else "open",
+            "issues": sorted(issues), "receipts": [r[0] for r in group],
+        })
+    return rows
 
 
 # --- Recorded relationships ------------------------------------------------------------------------
@@ -733,16 +777,43 @@ def _control(subject: FeedSubject, reports: list[Evidence], links: list) -> dict
     direct = {a.id for _, _, s, t in links if subject in (s, t) for a in (s, t)}
     together: dict = defaultdict(lambda: [set(), []])
     for receipt, feed, _ in reports:
+        if subject not in feed.roles().values():
+            continue
         for role, actor in feed.roles().items():
             if actor != subject:
                 together[actor.id, _actor(actor)][0].add(role)
                 if receipt not in together[actor.id, _actor(actor)][1]:
                     together[actor.id, _actor(actor)][1].append(receipt)
-    return {"recorded": recorded, "reported_together": [
+    return {"recorded": recorded, "shared": _shared(subject, reports, links), "reported_together": [
         {"actor": name, "roles": sorted(roles), "reports": len(receipts),
          "relationship": "recorded" if key in direct else "none_recorded", "receipts": receipts}
         for (key, name), (roles, receipts) in sorted(together.items(), key=lambda e: -len(e[1][1]))
     ]}
+
+
+def _shared(subject: FeedSubject, reports: list[Evidence], links: list) -> list[dict]:
+    """Actors that connect the subject to more than one agent: a funder, a wallet, a payee or an owner."""
+    ties: dict = defaultdict(lambda: defaultdict(list))
+    for _, edge, source, target in links:
+        for hub, agent in ((source, target), (target, source)):
+            if agent.kind == "agent":
+                ties[_actor(hub), "recorded " + str(getattr(edge.edge_type, "value", edge.edge_type)).lower()][_actor(agent)] += []
+    for receipt, _, payer, payee, _, _ in _transfers(reports)[0]:
+        if payee.kind == "agent":
+            ties[_actor(payer), "booked funding"][_actor(payee)].append(receipt)
+        if payer.kind == "agent":
+            ties[_actor(payee), "booked payee"][_actor(payer)].append(receipt)
+    for receipt, feed, _ in reports:
+        wallet = feed.participants.get("wallet")
+        for actor in {_actor(a): a for a in feed.roles().values()}.values() if wallet else ():
+            if actor.kind == "agent":
+                ties[_actor(wallet), "wallet in the same reports"][_actor(actor)].append(receipt)
+    me = _actor(subject)
+    return [{
+        "through": hub, "link": link, "agents": sorted(agents), "agent_count": len(agents),
+        "receipts": list(dict.fromkeys(r for found in agents.values() for r in found)),
+    } for (hub, link), agents in sorted(ties.items(), key=lambda t: (-len(t[1]), t[0]))
+        if len(agents) > 1 and (hub == me or me in agents)]
 
 
 # --- Time ------------------------------------------------------------------------------------------
@@ -813,10 +884,14 @@ def _anomalies(reports: list[Evidence], cutoff: datetime) -> dict:
                        tuple(sorted(feed.dimensions.items())), metric, feed.metric_units.get(metric)].append(item)
     for (*_, metric, unit), items in series.items():
         values = [Decimal(feed.metrics[metric]) for _, feed, _ in items]
-        for i in range(8, len(values)):
-            prior = values[max(0, i - 50):i]
+        # A market drifts, so its usual level is the last one plus the usual step.
+        drifts = items[0][1].category == "market"
+        steps = [b - a for a, b in zip(values, values[1:])]
+        for i in range(9 if drifts else 8, len(values)):
+            prior = steps[max(0, i - 51):i - 1] if drifts else values[max(0, i - 50):i]
             middle = median(prior)
             spread = median([abs(v - middle) for v in prior])
+            middle += values[i - 1] if drifts else 0
             distance = abs(values[i] - middle)
             # With no usual spread, only a value at least three times the usual one stands out.
             if (spread and distance * Decimal("0.6745") > 5 * spread) or (
@@ -865,13 +940,66 @@ def _anomalies(reports: list[Evidence], cutoff: datetime) -> dict:
     return {"signals": sorted(signals, key=lambda s: s["at"], reverse=True)}
 
 
+def _holder(feed: MCPFeedObservation) -> str | None:
+    owner = feed.subject or feed.participants.get("wallet") or feed.participants.get("principal")
+    return _actor(owner) if owner else None
+
+
+def _outage(subject: FeedSubject, reports: list[Evidence], links: list, provider: str) -> tuple[dict, list, set]:
+    """Who relies on one provider: what they hold there, pay through it, or read from it."""
+    gaps: set = set()
+    affected, reached = [], {}
+
+    def add(actor, reliance, detail, unit, share, alternatives, receipts):
+        affected.append({
+            "actor": actor, "reliance": reliance, "detail": detail, "unit": unit,
+            "share_percent": None if share is None else _ratio(share, Decimal(1)),
+            "alternatives": sorted(alternatives), "receipts": receipts})
+        weight = Decimal(1) if share is None else share
+        if actor not in reached or reached[actor][1] < weight:
+            reached[actor] = (0, weight)
+
+    for owner, (receipt, feed, _) in _latest(reports, _holder)[0]:
+        quantity, unit = _number(feed, "quantity", "balance", "collateral")
+        if feed.provider == provider and quantity:
+            add(owner, "holding", f"{_text(quantity)} {feed.dimensions.get('instrument', '')}".strip(), unit, None, (), [receipt])
+    paid: dict = defaultdict(lambda: defaultdict(lambda: [Decimal(0), []]))
+    for receipt, feed, payer, payee, unit, amount in _transfers(reports)[0]:
+        for actor, side in ((payer, "paid"), (payee, "received")):
+            total = paid[_actor(actor), side, unit][feed.provider]
+            total[0] += amount
+            total[1].append(receipt)
+    for (actor, side, unit), sources in paid.items():
+        total = sum(amount for amount, _ in sources.values())
+        if provider in sources and total:
+            amount, receipts = sources[provider]
+            add(actor, "payments " + side, _text(amount), unit, amount / total, sources.keys() - {provider}, receipts)
+    read: dict = defaultdict(lambda: defaultdict(list))
+    for receipt, feed, _ in reports:
+        for actor in {_actor(a) for a in feed.subjects().values()} if feed.activity not in _HOLDINGS else ():
+            read[actor, feed.activity][feed.provider].append(receipt)
+    for (actor, activity), sources in read.items():
+        if provider in sources:
+            used = sum(len(r) for r in sources.values())
+            add(actor, "activity", activity, None, Decimal(len(sources[provider])) / used,
+                sources.keys() - {provider}, sources[provider])
+    paths = _spread(reports, links, reached)
+    if not affected:
+        gaps.add("no_reported_dependency")
+    affected.sort(key=lambda row: (row["actor"] != _actor(subject), -Decimal(row["share_percent"] or 100), row["actor"]))
+    return {"scenario": [{"provider_failure": provider, **_reach(subject, reached), "receipts": []}],
+            "affected": affected, "paths": paths}, [], gaps
+
+
+def _reach(subject: FeedSubject, reached: dict) -> dict:
+    hop, weight = reached.get(_actor(subject), (None, None))
+    return {"subject_reached": hop is not None, "steps_from_exposure": hop,
+            "dependence_percent": None if weight is None else _ratio(weight, Decimal(1)), "actors_reached": len(reached)}
+
+
 def _propagation(subject: FeedSubject, reports: list[Evidence], links: list, instrument: str,
                  shock: Decimal) -> tuple[dict, list, set]:
-    def holder(feed: MCPFeedObservation) -> str | None:
-        owner = feed.subject or feed.participants.get("wallet") or feed.participants.get("principal")
-        return _actor(owner) if owner else None
-
-    holdings, _, _ = _latest(reports, holder)
+    holdings, _, _ = _latest(reports, _holder)
     direct, excluded, gaps = [], [], set()
     reached: dict[str, tuple[int, Decimal]] = {}
     for owner, (receipt, feed, _) in holdings:
@@ -896,6 +1024,15 @@ def _propagation(subject: FeedSubject, reports: list[Evidence], links: list, ins
         })
         if change is None or change < 0 or crossed:
             reached[owner] = (0, Decimal(1))
+    paths = _spread(reports, links, reached)
+    summary = [{"instrument": instrument, "price_change_percent": _text(shock), **_reach(subject, reached), "receipts": []}]
+    if not direct:
+        gaps.add("no_reported_exposure")
+    return {"scenario": summary, "direct_exposure": direct, "paths": paths}, excluded, gaps
+
+
+def _spread(reports: list[Evidence], links: list, reached: dict[str, tuple[int, Decimal]]) -> list[dict]:
+    """Follow income and ownership from the actors already reached, and add everyone they lead to."""
     # A payee depends on a payer by the share of its reported income that the payer provided.
     transfers, _ = _transfers(reports)
     income: dict = defaultdict(Decimal)
@@ -927,15 +1064,7 @@ def _propagation(subject: FeedSubject, reports: list[Evidence], links: list, ins
                     following[target] = (hop, weighted)
         reached.update(following)
         frontier = following
-    hop, weight = reached.get(_actor(subject), (None, None))
-    summary = [{
-        "instrument": instrument, "price_change_percent": _text(shock), "subject_reached": hop is not None,
-        "steps_from_exposure": hop, "dependence_percent": None if weight is None else _ratio(weight, Decimal(1)),
-        "actors_reached": len(reached), "receipts": []}]
-    if not direct:
-        gaps.add("no_reported_exposure")
-    paths.sort(key=lambda row: (row["hop"], -Decimal(row["dependence_percent"])))
-    return {"scenario": summary, "direct_exposure": direct, "paths": paths}, excluded, gaps
+    return sorted(paths, key=lambda row: (row["hop"], -Decimal(row["dependence_percent"])))
 
 
 def _completeness(reports: list[Evidence], replaced: set[str], cutoff: datetime) -> tuple[dict, set]:
@@ -973,7 +1102,8 @@ def _completeness(reports: list[Evidence], replaced: set[str], cutoff: datetime)
 
 async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, reports: list[Evidence],
                   cutoff: datetime, allowed: Callable[[FeedSubject], Awaitable[bool]],
-                  instrument: str | None = None, shock: Decimal | None = None) -> tuple[dict, set[str]]:
+                  instrument: str | None = None, shock: Decimal | None = None,
+                  outage: str | None = None) -> tuple[dict, set[str]]:
     """Run one analytic recipe over every accessible report in this scan, not only the displayed page."""
     replaced = superseded(reports)
     current = [r for r in reports if r[0] not in replaced]
@@ -1010,6 +1140,8 @@ async def analyse(recipe: str, *, tenant: str, subject: FeedSubject | None, repo
             ctx.prec = 200
             if recipe == "control":
                 sections = _control(subject, current, links)
+            elif outage:
+                sections, more, found = _outage(subject, current, links, outage)
             else:
                 sections, more, found = _propagation(subject, current, links, instrument, Decimal(-10) if shock is None else shock)
     excluded += more
