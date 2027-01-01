@@ -32,6 +32,23 @@ the reason and keep the evidence scoped. Broad `make ci-check` and
 `make release-gate` remain for trusted-main, nightly, release, or explicitly
 requested evidence and must not become a second normal-PR authority.
 
+## Waiting for slow commands
+
+Agents have lost more time to waiting than to any single check. While working:
+
+- Iterate with the narrow command: `python scripts/docs_drift.py --strict` lists
+  stale docs in about two seconds. Run `make docs-check` once, after the edits.
+- Start anything that takes longer than a minute (`make verification-disposition`,
+  `make ci-check`, a broad test suite) in the background with its output sent to
+  a file, and keep working. Read that file instead of running the command again.
+- Do not hold a tool call open with `sleep` to watch a background command or
+  hosted CI. Where the harness reports that a background command finished, or
+  delivers pull request activity, wait for that. Otherwise check once, when the
+  work should be done.
+
+None of this removes a check: every gate this contract requires still runs, and
+its result is still read, before the work is called done.
+
 ## Required PR / Merge-Readiness Workflow
 
 This workflow applies when preparing a pull request or making a repository
