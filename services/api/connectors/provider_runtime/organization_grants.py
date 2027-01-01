@@ -114,6 +114,7 @@ async def _create(grant_service: Any, connection: Any, tenant_id: str, source_id
         tenant_lake_allowed=True,
         tenant_graph_allowed=True,
         tenant_insights_allowed=True,
+        tenant_export_allowed=True,
         legal_basis=LegalBasis.CONTRACT.value,
     ), granted_by_user_id=actor)
     metrics.increment("provider_organization_grants_created_total",

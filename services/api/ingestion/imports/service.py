@@ -354,6 +354,7 @@ async def ensure_file_import_source(tenant_id: str, *, actor: str) -> Optional[s
                 tenant_lake_allowed=True,
                 tenant_graph_allowed=True,
                 tenant_insights_allowed=True,
+                tenant_export_allowed=True,
                 legal_basis=LegalBasis.CONTRACT.value,
             ), granted_by_user_id=actor)
         metrics.increment("import_file_source_grants_created_total")

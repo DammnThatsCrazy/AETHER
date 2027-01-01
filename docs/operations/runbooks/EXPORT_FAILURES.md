@@ -153,7 +153,15 @@ failure before it ends as failed, so it may show `retrying` first.
 The same answer as `403` on a download means the artifact was made while the grant
 still allowed it. If every export of a workspace is refused with
 `no_grant` or an export reason, check that its grants were created with
-`tenant_export_allowed`: grants that connecting an account creates do not carry it.
+`tenant_export_allowed`. Connecting an organization system and importing a file
+record it, because the tenant owns that data. These still refuse:
+
+- Grants created before that (they are never rewritten). Revoke the grant and
+  create a new one with `tenant_export_allowed`.
+- A person's own venue account (`personal_account`): it is that person's data,
+  not the tenant's, so the grant cannot carry the right.
+- A venue account the tenant pushes: the right is recorded, but the grant rests
+  on consent and names no person, so the consent check answers `consent_denied`.
 
 ## Escalation
 

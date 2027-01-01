@@ -59,7 +59,7 @@ permitted uses. Field names below match `models.py`.
 | `tenant_lake_allowed` | boolean | May data be written to the tenant lake? (default `false`) |
 | `tenant_graph_allowed` | boolean | May data produce edges in the tenant graph? (default `false`) |
 | `tenant_insights_allowed` | boolean | May data feed tenant-scoped insights/computation? (default `false`) |
-| `tenant_export_allowed` | boolean, create only | May the tenant take this data out in exports? (default `false`). Stored as `generated_output_rights.tenant_license.export` and accepted only when `raw_data_owner` is `tenant`. Under `RIGHTS_EXPORT_ROLLOUT=enforce` a tenant with any source that lacks it cannot export |
+| `tenant_export_allowed` | boolean, create only | May the tenant take this data out in exports? (default `false`). Stored as `generated_output_rights.tenant_license.export` and accepted only when `raw_data_owner` is `tenant`. Grants made by connecting an organization system, pushing a venue account or importing a file set it. Under `RIGHTS_EXPORT_ROLLOUT=enforce` a tenant with any source that lacks it cannot export |
 | `olympus_baseline_allowed` | boolean | May data enter the Olympus shared baseline? (default `false`) |
 | `cross_tenant_aggregate_allowed` | boolean | May data be used in cross-tenant aggregates? (default `false`) |
 | `model_training_allowed` | boolean | May data be used for model training? (default `false`) |

@@ -813,9 +813,9 @@ class EffectiveRightsResolver:
             for token, attr in _TENANT_LICENSE_ATTRS:
                 if _flag(tenant_license, attr, False):
                     derivations.append(token)
-        else:
-            if self._source_use_flag(grant, "tenant_insights", "tenant_insights_allowed"):
-                derivations.append("derive")
+        # Insights permit derivation with or without output rights, as the decision itself does.
+        if self._source_use_flag(grant, "tenant_insights", "tenant_insights_allowed"):
+            derivations.append("derive")
 
         learning = self._effective_learning(grant)
         permitted_learning = [

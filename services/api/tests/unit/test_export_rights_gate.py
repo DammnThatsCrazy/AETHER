@@ -146,3 +146,25 @@ async def test_a_grant_can_allow_export_of_the_tenants_own_data_and_only_when_as
             tenant_id="t", tenant_export_allowed=True, **{**own, "raw_data_owner": "partner",
             "source_relationship": "partner_feed", "connector_class": "partner_feed", "contract_id": "c"},
         ), granted_by_user_id="u")
+
+
+async def test_connecting_a_tenant_system_allows_export_and_keeps_the_other_rights(monkeypatch):
+    """Owner decision 2027-01-01: grants made by connecting carry export, for tenant-owned data only."""
+    from connectors.integrations.data_rights.service import data_rights_service
+    from connectors.provider_runtime.organization_grants import ensure_organization_system_grant
+    from ingestion.imports.service import ensure_file_import_source
+    from tenancy.rights_authority.contracts import RightsDecisionRequest
+    from tenancy.rights_authority.resolver import effective_rights_resolver
+
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+    connection = SimpleNamespace(provider_identity="shopify.admin", connection_id="c1", tenant_id="t-conn")
+    await ensure_organization_system_grant(connection, "a1", actor="u")
+    await ensure_file_import_source("t-conn", actor="u")
+    grants = await data_rights_service.list_grants(tenant_id="t-conn")
+    assert len(grants) == 2
+    await S.enforce_export(tenant_id="t-conn", export_type="audit_log", job_id="j", actor="u")
+    for grant in grants:
+        decision = await effective_rights_resolver.resolve_request(RightsDecisionRequest(
+            tenant_id="t-conn", source_id=grant.source_id, actor="u",
+            requested_use="derive", purpose="tenant_analytics", destination="tenant"))
+        assert decision.allowed and "derive" in decision.permitted_derivations

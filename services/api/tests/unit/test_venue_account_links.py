@@ -288,6 +288,7 @@ async def test_wallet_link_is_a_personal_account_source(service):
     assert grant.raw_data_owner == "subject" and grant.subject_ref == "user_1"
     assert grant.consent_basis == "cr_1" and grant.granted_by_user_id == "admin_1"
     assert not grant.olympus_baseline_allowed and not grant.model_training_allowed
+    assert grant.generated_output_rights is None  # the person's data, not the tenant's to export
     connection = await _connection(link.connection_id)
     assert connection.state.value == "connected"
     assert connection.selected_accounts == [WALLET.lower()] and connection.credential_ref == ""
@@ -302,6 +303,7 @@ async def test_tenant_push_is_an_organization_system_source(service):
     grant = await _grant(link.grant_id)
     assert grant.source_relationship == "organization_system"
     assert grant.raw_data_owner == "tenant" and grant.subject_ref is None
+    assert grant.generated_output_rights.tenant_license.export is True
     assert (await _connection(link.connection_id)).state.value == "available"
 
 

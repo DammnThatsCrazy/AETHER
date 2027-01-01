@@ -48,16 +48,16 @@ source_hashes:
   "services/api/actions/": "sha256:7189fb825a4b3327336c7bd1f395ff1489259f0ababe8bba4ba52d04e2728127"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:f98d9b03942180051c3030bc08b7237f263a0ddc0f3fa74c473f79ffc4ec6219"
+  "services/api/connectors/": "sha256:f538bd8ef51cfec0e2b422182a7a947da611fcb604f5d58ca96cfdf87677d461"
   "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
-  "services/api/ingestion/": "sha256:f7ba3921f54fa5db9f2cb6627de33f3a90dd3fc4ec80842ce9dea72742d628f9"
+  "services/api/ingestion/": "sha256:0ff8b0606a53004a647004b986f3d572a9cca2bdc45713f4d5e7d4ff07dbe229"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:7a20d4f40fa9d5eb25d9b6448906a07323622e5e0b9a3d814a02a95495f88102"
-  "services/api/value/": "sha256:86f4ccee83e36417b2bbac1f3dfbbc1c21118fd3d9ba2a517a772d421d2b0766"
+  "services/api/tenancy/": "sha256:f97ed5cb162cc1ea695024343d939cc39b2636006391cf4b159eaf6974cdac2d"
+  "services/api/value/": "sha256:c45ed412cdacd2e87f2d00f6c1cca04188303dcd419eaf0e0d6bed6c6fb3158d"
   "services/api/workers/": "sha256:cae8d3408d7c84909cb56247b74573818afbfd7524bed72483d47e3fde1ae8b5"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -6790,7 +6790,7 @@ Tenant connection lifecycle (`/v1/provider-connections/*`, API key + tenant requ
   holds the same shop selected on a connection that is not revoked, disabled,
   or failed. A successful selection also creates the account's
   `organization_system` data-rights grant (`provider-account:<connection>:<account>`,
-  tenant lake, graph and insights only) unless one is already active, and
+  tenant lake, graph, insights and export only) unless one is already active, and
   returns its id as `source_grant_id`; the reserved `olympus` scope never gets one.
   The lookup and creation run under a short per-source claim in the shared cache,
   so overlapping selections create one grant; a selection that cannot take the
@@ -7792,7 +7792,8 @@ account capability (`<venue>.account.<capability>`, for example
 `polymarket.account.activity_read`) and a data-rights grant for the source
 `provider-account:<connection_id>:<account_ref>`. Wallet, key and OAuth links
 are `personal_account` sources owned by the subject; tenant-push links are
-`organization_system` sources owned by the tenant. Account records are stored
+`organization_system` sources owned by the tenant, and only their grant records
+`tenant_export_allowed`. Account records are stored
 only after the Rights Authority admits them under that grant. Each link
 response carries `connection_id`, `source_id`, `grant_id` and
 `source_relationship`; a key is never returned. Wallet venues (Hyperliquid,
