@@ -23,6 +23,7 @@ import os
 from typing import Optional
 
 from fastapi import APIRouter, Query, Request
+from shared.common.all_rows import ALL_ROWS
 from shared.decorators import api_response
 from shared.logger.logger import get_logger
 
@@ -80,13 +81,13 @@ async def rewards_health(request: Request):
         rail_summary = {"error": str(exc)}
 
     proof_repo = RewardProofRepository()
-    proofs = await proof_repo.find_many(filters={}, limit=10000)
+    proofs = await proof_repo.find_many(filters={}, limit=ALL_ROWS)
     proofs_by_status: dict[str, int] = {}
     for p in proofs:
         s = p.get("status", "unknown")
         proofs_by_status[s] = proofs_by_status.get(s, 0) + 1
 
-    receipts = await RewardReceiptRepository().find_many(filters={}, limit=10000)
+    receipts = await RewardReceiptRepository().find_many(filters={}, limit=ALL_ROWS)
 
     # Claim reconciliation status (proofs used vs receipts confirmed).
     from value.rewards.reconcile import get_reward_claim_reconciler

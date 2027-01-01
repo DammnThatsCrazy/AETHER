@@ -20,6 +20,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     APIResponse,
     BadRequestError,
@@ -334,7 +335,7 @@ async def get_funding_session(session_id: str, request: Request):
     # secret or raw sensitive payload. `delivery` is the latest receipt's stage
     # so a caller has a single at-a-glance delivery state.
     receipts = [
-        r for r in await service.repos.receipts.list_for_tenant(tenant_id, limit=1000)
+        r for r in await service.repos.receipts.list_for_tenant(tenant_id, limit=ALL_ROWS)
         if r.get("funding_session_id") == session_id
     ]
     receipts.sort(key=lambda r: r.get("last_attempted_at") or r.get("received_at") or "")

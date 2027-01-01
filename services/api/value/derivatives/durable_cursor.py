@@ -46,6 +46,7 @@ from value.derivatives.foundation import (
     deterministic_idempotency_key,
     utc_now_iso,
 )
+from shared.common.all_rows import ALL_ROWS
 
 GAP_DETECTED_EVENT = "derivatives_stream_gap_detected"
 GAP_RECOVERED_EVENT = "derivatives_stream_gap_recovered"
@@ -293,7 +294,7 @@ async def resolve_stream_gap(
         "canonical_market_id": canonical_market_id,
         "channel": channel,
         "status": "open",
-    }, limit=1000)
+    }, limit=ALL_ROWS)
     resolved = 0
     for row in rows:
         updated = await repo.update_by_key(

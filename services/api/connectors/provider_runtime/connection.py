@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.integration_contracts.acquisition import AcquisitionContext
 from shared.integration_contracts.lifecycle import ConnectionState, can_transition
@@ -246,7 +247,7 @@ class ConnectionOrchestrator:
         ref = str(connection.credential_ref or self.broker.provider_ref(
             connection.tenant_id, connection.provider_identity
         ))
-        rows = await self.connections.list_for_tenant(connection.tenant_id)
+        rows = await self.connections.list_for_tenant(connection.tenant_id, limit=ALL_ROWS)
         if any(
             other.connection_id != connection.connection_id
             and str(other.credential_ref or "") == ref

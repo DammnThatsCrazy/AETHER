@@ -29,6 +29,7 @@ from typing import Any, Optional
 from uuid import UUID
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.logger.logger import get_logger
 from shared.temporal.instant import MIN_INSTANT, coerce_utc_lenient
 
@@ -766,6 +767,7 @@ class MappingReviewRepository(_PoolBackedRepository):
         )
         return _row_to_dict(row) if row else None
 
+    @allows_all_rows
     async def list_by_status(
         self,
         tenant_id: str,

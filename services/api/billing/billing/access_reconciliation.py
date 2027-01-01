@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from billing.billing.revops import in_period
+from shared.common.all_rows import ALL_ROWS
 
 UNMETERED_CAPABILITIES = frozenset({"billing.usage.summary.read"})
 _READ_LIMIT = 10_000
@@ -98,7 +99,7 @@ def previous_utc_day(now: Optional[Any] = None) -> tuple[str, str]:
 async def _tenant_ids() -> list[str]:
     from repositories.repos import AdminRepository
 
-    rows = await AdminRepository().find_many(limit=10_000)
+    rows = await AdminRepository().find_many(limit=ALL_ROWS)
     return [r.get("id") or r.get("tenant_id") for r in rows if (r.get("id") or r.get("tenant_id"))]
 
 

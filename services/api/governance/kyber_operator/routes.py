@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from pydantic import BaseModel, Field
 
 from dependencies.providers import get_graph
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, ForbiddenError
 from shared.graph.graph import GraphClient
 from shared.logger.logger import get_logger
@@ -200,39 +201,46 @@ async def tenant_operational_envelope(
     """
     _require_kyber_operator(request)
 
+    unavailable: list[str] = []  # A failed read is named here, never shown as zero.
+
     # ── Graph health ──────────────────────────────────────────────────────────
     # Scoped to the path tenant: the cap bounds THAT tenant's rows, so an
     # envelope for a tenant sorting past a global page no longer reports zero.
-    tenant_verts = await graph.get_vertices_for_tenant(tenant_id, limit=10000)
-    graph_node_count = len(tenant_verts)
+    cap = 10_000
+    tenant_verts = await graph.get_vertices_for_tenant(tenant_id, limit=cap + 1)
+    graph_node_count = min(len(tenant_verts), cap)
 
     # Count edges for the sampled nodes
-    edge_count = 0
-    for v in tenant_verts[:100]:
-        try:
-            edges = await graph.get_edges(v.vertex_id, direction="out")
-            edge_count += len(edges)
-        except Exception:
-            pass
+    edge_count: Optional[int] = 0
+    try:
+        for v in tenant_verts[:100]:
+            edge_count += len(await graph.get_edges(v.vertex_id, direction="out"))
+    except Exception:
+        logger.warning("operational envelope: edge read failed", exc_info=True)
+        edge_count = None
+        unavailable.append("graph_edges")
 
     # ── Fraud volume (from fraud_networks) ────────────────────────────────────
-    fraud_network_count = 0
+    fraud_network_count: Optional[int] = None
     try:
         from repositories.repos import FraudNetworkRepository
         _fraud_repo = FraudNetworkRepository()
-        networks = await _fraud_repo.list_by_tenant(tenant_id, limit=200)
+        networks = await _fraud_repo.list_by_tenant(tenant_id, limit=ALL_ROWS)
         fraud_network_count = len(networks)
     except Exception:
-        pass
+        logger.warning("operational envelope: fraud network read failed", exc_info=True)
+        unavailable.append("fraud")
 
     # ── SDK health (from sdk_health events) ──────────────────────────────────
     sdk_health_score: Optional[float] = None
     try:
         from governance.data_quality.service import intelligence_quality_service
         report = await intelligence_quality_service.dimension_report("graph", tenant_id)
-        sdk_health_score = float(report.get("quality_score", 0.0))
+        score = report.get("quality_score")
+        sdk_health_score = None if score is None else float(score)
     except Exception:
-        pass
+        logger.warning("operational envelope: quality read failed", exc_info=True)
+        unavailable.append("sdk")
 
     computed_at = _utc_now()
 
@@ -242,6 +250,7 @@ async def tenant_operational_envelope(
             "computed_at": computed_at,
             "graph": {
                 "node_count": graph_node_count,
+                "node_count_truncated": len(tenant_verts) > cap,
                 "edge_count_sample": edge_count,
                 "has_data": graph_node_count > 0,
             },
@@ -251,6 +260,7 @@ async def tenant_operational_envelope(
             "sdk": {
                 "health_score": sdk_health_score,
             },
-            "status": "healthy" if graph_node_count > 0 else "no_data",
+            "unavailable": unavailable,
+            "status": "degraded" if unavailable else "healthy" if graph_node_count > 0 else "no_data",
         }
     ).to_dict()

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from repositories.repos import AdminRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, ForbiddenError, NotFoundError, utc_now
 from governance.security.request_context import require_kyber_operator
 from intelligence.intelligence.repositories import (
@@ -220,24 +221,24 @@ _account_plans = AccountPlanRepository()
 
 
 async def tenant_ids() -> list[str]:
-    rows = await _tenants.find_many(limit=500)
+    rows = await _tenants.find_many(limit=ALL_ROWS)
     ids = {str(r.get("tenant_id") or r.get("id")) for r in rows if r.get("tenant_id") or r.get("id")}
     for repo in (_recommendations, _decisions, _outcomes, _playbooks, _integrations):
-        for row in await repo.find_many(limit=1000):
+        for row in await repo.find_many(limit=ALL_ROWS):
             if row.get("tenant_id"):
                 ids.add(str(row["tenant_id"]))
     return sorted(ids)
 
 
 async def usage_metrics(tenant_id: str) -> dict[str, Any]:
-    recs = await _recommendations.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    decs = await _decisions.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    outs = await _outcomes.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    fb = await _feedback.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    playbooks = await _playbooks.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    runs = await _runs.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    integrations = await _integrations.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-    dispatches = await _dispatches.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+    recs = await _recommendations.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    decs = await _decisions.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    outs = await _outcomes.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    fb = await _feedback.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    playbooks = await _playbooks.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    runs = await _runs.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    integrations = await _integrations.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    dispatches = await _dispatches.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     viewed = sum(1 for r in recs if r.get("status") in {"viewed", "decided", "approved", "acted"})
     success = sum(1 for o in outs if o.get("label") == "success")
     observed = round(sum(num(o.get("value")) for o in outs), 2)
@@ -313,7 +314,7 @@ class EBRGenerator:
     async def generate(self, tenant_id: str, time_window: dict[str, str] | None = None) -> ExecutiveBusinessReview:
         metrics = await usage_metrics(tenant_id)
         account = await get_or_build_account(tenant_id)
-        opportunities = [ExpansionOpportunity(**o) for o in await _opportunities.find_many(filters={"tenant_id": tenant_id}, limit=50)]
+        opportunities = [ExpansionOpportunity(**o) for o in await _opportunities.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)]
         gaps = []
         if metrics["outcome_capture_rate"] < 0.5: gaps.append("Outcome capture below target")
         if metrics["playbook_adoption_rate"] < 0.5: gaps.append("Playbook adoption below target")
@@ -419,9 +420,9 @@ async def overview(request: Request):
     require_admin(request)
     ids = await tenant_ids()
     accounts = [await get_or_build_account(tid) for tid in ids]
-    triggers = await _triggers.find_many(limit=1000)
-    risks = await _renewal_risks.find_many(limit=1000)
-    ops = await _opportunities.find_many(limit=1000)
+    triggers = await _triggers.find_many(limit=ALL_ROWS)
+    risks = await _renewal_risks.find_many(limit=ALL_ROWS)
+    ops = await _opportunities.find_many(limit=ALL_ROWS)
     data = {"total_customers": len(accounts), "active_customers": sum(1 for a in accounts if a.lifecycle_stage != "churned"), "value_proven_customers": sum(1 for a in accounts if a.lifecycle_stage == "value_proven"), "expansion_ready_customers": sum(1 for a in accounts if a.expansion_score >= 0.55), "at_risk_customers": sum(1 for a in accounts if a.renewal_risk_score >= 0.55 or a.lifecycle_stage == "at_risk"), "open_triggers": sum(1 for t in triggers if t.get("status") == "open"), "open_renewal_risks": sum(1 for r in risks if r.get("status") == "open"), "open_expansion_opportunities": sum(1 for o in ops if o.get("status") == "open"), "estimated_expansion_pipeline": round(sum(num(o.get("estimated_revenue_potential")) for o in ops if o.get("status") == "open"), 2), "generated_at": now_iso()}
     return APIResponse(data=data).to_dict()
 
@@ -450,7 +451,7 @@ async def patch_account(tenant_id: str, body: AccountPatch, request: Request):
 @admin_router.get("/triggers")
 async def triggers(request: Request):
     require_admin(request)
-    return APIResponse(data={"items": await _triggers.find_many(limit=1000)}).to_dict()
+    return APIResponse(data={"items": await _triggers.find_many(limit=ALL_ROWS)}).to_dict()
 
 
 @admin_router.post("/triggers/{trigger_id}/resolve")
@@ -471,13 +472,13 @@ async def generate_triggers(request: Request):
 @admin_router.get("/expansion-opportunities")
 async def expansion_opportunities(request: Request):
     require_admin(request)
-    return APIResponse(data={"items": await _opportunities.find_many(limit=1000)}).to_dict()
+    return APIResponse(data={"items": await _opportunities.find_many(limit=ALL_ROWS)}).to_dict()
 
 
 @admin_router.get("/renewal-risks")
 async def renewal_risks(request: Request):
     require_admin(request)
-    return APIResponse(data={"items": await _renewal_risks.find_many(limit=1000)}).to_dict()
+    return APIResponse(data={"items": await _renewal_risks.find_many(limit=ALL_ROWS)}).to_dict()
 
 
 @admin_router.get("/ebr/{tenant_id}")
@@ -500,7 +501,7 @@ async def generate_ebr(tenant_id: str, request: Request):
 @admin_router.get("/account-plans")
 async def account_plans(request: Request):
     require_admin(request)
-    return APIResponse(data={"items": await _account_plans.find_many(limit=1000)}).to_dict()
+    return APIResponse(data={"items": await _account_plans.find_many(limit=ALL_ROWS)}).to_dict()
 
 
 @admin_router.get("/account-plans/{tenant_id}")
@@ -533,7 +534,7 @@ async def patch_account_plan(tenant_id: str, body: AccountPlanInput, request: Re
 async def value_review_payload(tenant_id: str) -> dict[str, Any]:
     account = await get_or_build_account(tenant_id)
     metrics = await usage_metrics(tenant_id)
-    triggers = await _triggers.find_many(filters={"tenant_id": tenant_id}, limit=100)
+    triggers = await _triggers.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     source_counts = Counter([t.get("trigger_type") for t in triggers])
     return {"tenant_id": tenant_id, "observed_value": metrics["observed_value_total"], "expected_value": metrics["expected_value_total"], "pending_value": metrics["pending_value_total"], "recommendations_acted_upon": metrics["decisions_recorded"], "outcomes_observed": metrics["outcomes_observed"], "top_playbooks": [], "outcome_capture_rate": metrics["outcome_capture_rate"], "incomplete_loops": metrics["incomplete_loop_count"], "recommended_next_steps": [account.next_recommended_action] if account.next_recommended_action else [], "setup_gaps": ["complete onboarding blockers"] if metrics["blocker_count"] else [], "integration_gaps": ["repair failed integrations"] if metrics["failed_integrations"] else [], "trigger_summary": dict(source_counts)}
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 
 class TenantImplementationPlanRepository(BaseRepository):
@@ -15,7 +16,8 @@ class TenantImplementationPlanRepository(BaseRepository):
     async def list_for_tenant(self, tenant_id: str, limit: int = 50) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
 
-    async def list_all_admin(self, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_all_admin(self, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={}, limit=limit)
 
 
@@ -23,7 +25,8 @@ class ImplementationStepRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("implementation_steps")
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 500) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit, sort_by="created_at", sort_order="asc")
 
 
@@ -31,10 +34,12 @@ class ImplementationBlockerRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("implementation_blockers")
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 500) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit, sort_by="created_at", sort_order="desc")
 
-    async def list_open_admin(self, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_open_admin(self, limit: int = ALL_ROWS) -> list[dict]:
         items = await self.find_many(filters={}, limit=limit, sort_by="created_at", sort_order="desc")
         return [b for b in items if b.get("status") in {"open", "in_progress"}]
 
@@ -58,6 +63,7 @@ class CustomerSuccessTriggerRepository(BaseRepository):
     async def list_for_tenant(self, tenant_id: str, limit: int = 200) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit, sort_by="created_at", sort_order="desc")
 
-    async def list_open_admin(self, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_open_admin(self, limit: int = ALL_ROWS) -> list[dict]:
         items = await self.find_many(filters={}, limit=limit, sort_by="created_at", sort_order="desc")
         return [t for t in items if not t.get("resolved_at")]

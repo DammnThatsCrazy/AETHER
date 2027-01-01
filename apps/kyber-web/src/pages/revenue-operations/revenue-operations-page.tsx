@@ -22,7 +22,13 @@ function useRevops() {
 }
 
 function Metric({ label, value }: { readonly label: string; readonly value: unknown }) {
-  return <Card><CardContent><div className="text-xs text-text-muted font-mono">{label}</div><div className="mt-1 text-2xl font-semibold text-text-primary">{String(value ?? 0)}</div></CardContent></Card>;
+  return <Card><CardContent><div className="text-xs text-text-muted font-mono">{label}</div><div className="mt-1 text-2xl font-semibold text-text-primary">{String(value ?? '—')}</div></CardContent></Card>;
+}
+
+/** One figure per currency: different currencies never add up to one number. */
+function valueCreated(byCurrency: Record<string, string> | undefined): string {
+  if (!byCurrency) return '—';
+  return Object.entries(byCurrency).map(([currency, total]) => `${total} ${currency}`).join(' · ') || '0';
 }
 
 export function RevenueOperationsPage() {
@@ -45,7 +51,7 @@ export function RevenueOperationsPage() {
       <Metric label="Pilot tenants" value={overview.pilot_tenants} />
       <Metric label="Tenants with overages" value={overview.tenants_with_overages} />
       <Metric label="Estimated billable usage" value={overview.estimated_billable_usage} />
-      <Metric label="Value-created total" value={overview.value_created_total} />
+      <Metric label="Value-created total" value={valueCreated(overview.value_created_by_currency)} />
       <Metric label="Previews pending review" value={overview.invoice_previews_pending_review} />
     </div>
 

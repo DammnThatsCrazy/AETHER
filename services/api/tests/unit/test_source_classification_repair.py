@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from shared.common.all_rows import ALL_ROWS
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -156,7 +157,7 @@ async def test_repair_forces_rebuild_recompute_and_measurement_restatement(
         "profile-1",
         identity_type="profile",
         attribution_eligible_only=True,
-        limit=10000,
+        limit=ALL_ROWS,
     )
     fakes.attribution.run_for_conversion.assert_awaited_once_with(
         "tenant-a",
@@ -246,7 +247,7 @@ async def test_cluster_identity_rebuild_and_conversion_date_expand_restatement(
         "cluster-1",
         identity_type="cluster",
         attribution_eligible_only=True,
-        limit=10000,
+        limit=ALL_ROWS,
     )
     assert backfill.await_args.args[1:] == (
         date(2026, 7, 1),

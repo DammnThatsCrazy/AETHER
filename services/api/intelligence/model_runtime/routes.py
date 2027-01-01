@@ -58,6 +58,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import coerce_utc_lenient
 
 from intelligence.model_runtime.config import ModelRuntimeSettings
@@ -545,7 +546,7 @@ async def _build_usage() -> UsageResponseOut:
     now = datetime.now(timezone.utc)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     repo = UsageMeteringEventRepository()
-    events = await repo.find_many(limit=10000)
+    events = await repo.find_many(limit=ALL_ROWS)
     if len(events) >= 10000:
         raise HTTPException(status_code=503, detail={"code": "model_usage_window_incomplete"})
     by_model: dict[str, dict[str, float]] = {}

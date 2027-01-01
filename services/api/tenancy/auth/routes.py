@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from config.settings import settings
 from governance.security.request_context import require_platform_operator
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import PlanTier
 from shared.common.common import (
     APIResponse,
@@ -465,7 +466,7 @@ async def _evict_tenant_api_keys(tenant_id: str, *, fail_closed: bool = False) -
         from shared.cache.cache import CacheKey
         from dependencies.providers import get_registry
         cache = get_registry().cache
-        keys = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=500)
+        keys = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         for rec in keys:
             key_hash = rec.get("key_hash", "")
             if key_hash:
@@ -499,7 +500,7 @@ async def _evict_tenant_api_keys(tenant_id: str, *, fail_closed: bool = False) -
 
 async def _revoke_tenant_api_keys(tenant_id: str) -> int:
     """Mark every durable tenant API key revoked before cleanup succeeds."""
-    records = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+    records = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     revoked = 0
     failures: list[str] = []
     for record in records:

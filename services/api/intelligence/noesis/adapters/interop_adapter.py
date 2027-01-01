@@ -12,6 +12,7 @@ from collections import Counter
 from decimal import Decimal
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.noesis.adapters.interop")
@@ -61,7 +62,7 @@ class InteropNoesisAdapter:
                     "tenant_id": tenant_id,
                     "interop_message_id": message["interop_message_id"],
                 },
-                limit=200,
+                limit=ALL_ROWS,
             )
             timeline.sort(key=lambda t: str(t.get("observed_at") or ""))
             return {
@@ -99,7 +100,7 @@ class InteropNoesisAdapter:
         filters: dict[str, Any] = {"tenant_id": tenant_id}
         if target:
             filters["path_id"] = target
-        messages = await InteropMessageRepo().find_many(filters, limit=2000)
+        messages = await InteropMessageRepo().find_many(filters, limit=ALL_ROWS)
 
         per_path: dict[str, Counter] = {}
         for message in messages:

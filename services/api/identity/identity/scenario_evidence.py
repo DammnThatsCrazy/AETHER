@@ -14,6 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import utc_now
 from config.settings import settings
 
@@ -238,6 +239,7 @@ class IdentityScenarioEvidenceRepository:
             raise ValueError("execution result is immutable once recorded")
         return result
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, deployment_id: str, *, limit: int = 100
     ) -> list[dict[str, Any]]:

@@ -23,6 +23,7 @@ import asyncio
 import uuid
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from repositories.repos import BaseRepository
 
@@ -467,7 +468,7 @@ class IdentityResolutionRepository:
     ) -> list[dict]:
         rows = await self._aliases.find_many(
             filters={"tenant_id": tenant_id, "canonical_entity_id": canonical_entity_id},
-            limit=500,
+            limit=ALL_ROWS,
         )
         if not include_revoked:
             rows = [r for r in rows if not r.get("revoked_at")]
@@ -534,7 +535,7 @@ class IdentityResolutionRepository:
         """
         rows = await self._observations.find_many(
             filters={"tenant_id": tenant_id, "source_event_id": source_event_id},
-            limit=500,
+            limit=ALL_ROWS,
         )
         updated = 0
         for row in rows:
@@ -676,11 +677,11 @@ class IdentityResolutionRepository:
     async def get_entity_graph(self, tenant_id: str, canonical_entity_id: str) -> list[dict]:
         as_source = await self._edges.find_many(
             filters={"tenant_id": tenant_id, "source_entity_id": canonical_entity_id},
-            limit=200,
+            limit=ALL_ROWS,
         )
         as_target = await self._edges.find_many(
             filters={"tenant_id": tenant_id, "target_entity_id": canonical_entity_id},
-            limit=200,
+            limit=ALL_ROWS,
         )
         seen: set[str] = set()
         result: list[dict] = []
@@ -700,7 +701,7 @@ class IdentityResolutionRepository:
                 "source_entity_id": from_entity_id,
                 "edge_type": edge_type.value,
             },
-            limit=500,
+            limit=ALL_ROWS,
         )
         revoked_ids: list[str] = []
         for e in edges:
@@ -709,8 +710,9 @@ class IdentityResolutionRepository:
                 revoked_ids.append(e["id"])
         return revoked_ids
 
+    @allows_all_rows
     async def list_identity_edges(
-        self, tenant_id: str, limit: int = 500, include_revoked: bool = True
+        self, tenant_id: str, limit: int = ALL_ROWS, include_revoked: bool = True
     ) -> list[dict]:
         """List identity edges for a tenant (read-only, tenant-scoped).
 
@@ -998,12 +1000,14 @@ class IdentityResolutionRepository:
             limit=limit,
         )
 
+    @allows_all_rows
     async def get_recent_merges(self, tenant_id: str, limit: int = 50) -> list[dict]:
         """All merge events for a tenant (no entity filter) — used for operator audit."""
         rows = await self._merges.find_many(filters={"tenant_id": tenant_id}, limit=limit)
         rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
         return rows[:limit]
 
+    @allows_all_rows
     async def get_recent_splits(self, tenant_id: str, limit: int = 50) -> list[dict]:
         """All split events for a tenant (no entity filter) — used for operator audit."""
         rows = await self._splits.find_many(filters={"tenant_id": tenant_id}, limit=limit)
@@ -1127,16 +1131,18 @@ class IdentityResolutionRepository:
 
     # ── Signal observation lookups ────────────────────────────────────────
 
+    @allows_all_rows
     async def get_observations_for_entity(
-        self, tenant_id: str, canonical_entity_id: str, limit: int = 500
+        self, tenant_id: str, canonical_entity_id: str, limit: int = ALL_ROWS
     ) -> list[dict]:
         return await self._observations.find_many(
             filters={"tenant_id": tenant_id, "canonical_entity_id": canonical_entity_id},
             limit=limit,
         )
 
+    @allows_all_rows
     async def get_event_ids_for_canonical_entity(
-        self, tenant_id: str, canonical_entity_id: str, limit: int = 10000
+        self, tenant_id: str, canonical_entity_id: str, limit: int = ALL_ROWS
     ) -> list[str]:
         """Return source event IDs currently owned by an entity or its fragments.
 
@@ -1171,8 +1177,9 @@ class IdentityResolutionRepository:
             )
         return sorted(event_ids)[:limit]
 
+    @allows_all_rows
     async def get_observations_for_events(
-        self, tenant_id: str, event_ids: list[str], limit: int = 500
+        self, tenant_id: str, event_ids: list[str], limit: int = ALL_ROWS
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
@@ -1413,7 +1420,7 @@ class IdentityResolutionRepository:
     async def get_claims_for_source(self, source_identity_id: str) -> list[dict]:
         """Get all claims for a source identity."""
         filters = {"source_identity_id": source_identity_id}
-        return await self._claims.find_many(filters=filters)
+        return await self._claims.find_many(filters=filters, limit=ALL_ROWS)
 
     async def find_claims_by_value(
         self,

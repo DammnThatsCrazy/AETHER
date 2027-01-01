@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from replay.projections.syndicates_restatement_capability import is_syndicates_group
+from shared.common.all_rows import ALL_ROWS
 
 
 def _is_active(row: dict[str, Any]) -> bool:
@@ -46,7 +47,7 @@ async def restate_syndicates_merge(
         membership_repository = membership_repository or membership_repo
         governor = governor or PopulationMembershipGovernor(graph_client=get_graph_client())
 
-    groups = await population_repository.query_populations(tenant_id, limit=10000)
+    groups = await population_repository.query_populations(tenant_id, limit=ALL_ROWS)
     opted_groups = [group for group in groups if is_syndicates_group(group)]
     rewritten = 0
     changed_groups: set[str] = set()
@@ -57,7 +58,7 @@ async def restate_syndicates_merge(
         if not group_id:
             continue
         rows = await membership_repository.get_members(
-            group_id, limit=10000, include_inactive=True
+            group_id, limit=ALL_ROWS, include_inactive=True
         )
         for row in rows:
             source_id = str(row.get("entity_id") or "")
@@ -237,7 +238,7 @@ async def restate_syndicates_split(
             return "resulting"
         return None
 
-    groups = await population_repository.query_populations(tenant_id, limit=10000)
+    groups = await population_repository.query_populations(tenant_id, limit=ALL_ROWS)
     opted_groups = [group for group in groups if is_syndicates_group(group)]
     rewritten = 0
     changed_groups: set[str] = set()
@@ -249,7 +250,7 @@ async def restate_syndicates_split(
         if not group_id:
             continue
         rows = await membership_repository.get_members(
-            group_id, limit=10000, include_inactive=True
+            group_id, limit=ALL_ROWS, include_inactive=True
         )
         for row in rows:
             if (

@@ -23,6 +23,7 @@ from intelligence.intelligence.repositories import (
 )
 from governance.reliability.models import TenantStatusSummary, now_iso
 from governance.reliability.service import incident_service
+from shared.common.all_rows import ALL_ROWS
 
 _recommendations = RecommendationRepository()
 _dispatches = ActionDispatchRepository()
@@ -73,12 +74,12 @@ class TenantImpactAnalyzer:
 
     async def compute(self, tenant_id: str) -> dict[str, Any]:
         """Full per-tenant impact detail (internal). Strictly single-tenant scoped."""
-        recommendations = await _recommendations.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        dispatches = await _dispatches.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        outcomes = await _outcomes.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        audit_exports = await _audit_exports.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        metering = await _metering.find_many(filters={"tenant_id": tenant_id}, limit=1000)
-        integrations = await _integrations.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        recommendations = await _recommendations.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+        dispatches = await _dispatches.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+        outcomes = await _outcomes.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+        audit_exports = await _audit_exports.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+        metering = await _metering.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+        integrations = await _integrations.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         incidents = await self._tenant_incidents(tenant_id)
 
         failed_dispatches = [d for d in dispatches if d.get("status") in ("failed", "dead_letter")]

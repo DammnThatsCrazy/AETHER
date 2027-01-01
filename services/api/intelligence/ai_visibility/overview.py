@@ -37,6 +37,7 @@ from .store import (
     latest_site_report,
     stored_listings,
 )
+from shared.common.all_rows import ALL_ROWS
 
 
 def _section(data: Any, *, empty: bool) -> dict[str, Any]:
@@ -78,7 +79,7 @@ async def visibility_360(tenant_id: str, *, set_id: Optional[str] = None, source
     # Gaps come from each agent and task's latest run: a later certified run
     # supersedes an earlier failure.
     latest_harness = await HarnessService().latest(tenant_id)
-    fixes = await FixRepository().list(tenant_id, limit=500)
+    fixes = await FixRepository().list(tenant_id, limit=ALL_ROWS)
     authority = await sources.authority(tenant_id) if sources is not None else {}
     landscape = source_landscape(all_rows, own_domains, competitor_domains, authority=authority)
     listicles = listicle_targets(all_rows, own) if own else []

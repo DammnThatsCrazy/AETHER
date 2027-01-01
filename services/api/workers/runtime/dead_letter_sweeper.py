@@ -41,6 +41,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Coroutine
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 
@@ -180,7 +181,7 @@ async def _interop_dead_letter_depth() -> int:
     from repositories.interop_repos import InteropProviderCheckpointRepo
 
     repo = InteropProviderCheckpointRepo()
-    rows = await repo.find_many({}, limit=10000)
+    rows = await repo.find_many({}, limit=ALL_ROWS)
     depth = 0
     for row in rows:
         evidence = row.get("evidence")

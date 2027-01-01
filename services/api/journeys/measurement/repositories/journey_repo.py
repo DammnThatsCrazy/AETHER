@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import allows_all_rows
 from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
@@ -424,6 +425,7 @@ class JourneyRepository:
             )
             return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_current(
         self,
         tenant_id: str,
@@ -465,6 +467,7 @@ class JourneyRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,

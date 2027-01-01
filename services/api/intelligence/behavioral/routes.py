@@ -18,6 +18,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Query
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, utc_now
 from shared.cache.cache import CacheClient
 from shared.graph.graph import GraphClient
@@ -105,7 +106,7 @@ async def behavioral_summary(request: Request):
     signals_for = signal_repo.for_tenant(tenant.tenant_id)
     family_counts = {}
     for family in SignalFamily:
-        signals = await signals_for.find_many(filters={"signal_family": family.value}, limit=10000)
+        signals = await signals_for.find_many(filters={"signal_family": family.value}, limit=ALL_ROWS)
         family_counts[family.value] = len(signals)
 
     total = sum(family_counts.values())

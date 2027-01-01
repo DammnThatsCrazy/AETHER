@@ -26,6 +26,7 @@ from intelligence.agent_choice.case_files import CaseFileReleaseRepository, Case
 from intelligence.agent_choice.people import PeopleRuleRepository
 from intelligence.agent_choice.world_recipes import WorldRecipeRepository
 from repositories.repos import APIKeyRepository, AdminRepository, DelegationRepository, UserRepository, _EventStore, get_pool
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.password import hash_password, verify_password
 
 CONFIRMATION = "RESET agent-city"
@@ -196,7 +197,7 @@ class AgentCitySeeder:
         """What visitors and background jobs stored in this company: keys, sealed files, what-ifs and worked-out lineage."""
         for repo in (APIKeyRepository(), CaseFileReleaseRepository(), CaseFileRepository(), WorldRecipeRepository(),
                      BehaviorSnapshotRepository(), LineageFleetStatusRepository(), LineageInvestigationRepository()):
-            for row in await repo.find_many(filters={"tenant_id": company.tenant_id}, limit=10_000):
+            for row in await repo.find_many(filters={"tenant_id": company.tenant_id}, limit=ALL_ROWS):
                 await repo.delete(row["id"])
         pool = await get_pool()
         for table in _WORKED_OUT if pool is not None else ():

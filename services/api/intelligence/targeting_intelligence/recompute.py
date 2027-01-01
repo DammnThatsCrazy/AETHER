@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import metrics
 
 from intelligence.targeting_intelligence.leakage import detect_leakage
@@ -54,7 +55,7 @@ async def recompute_leakage(
     )
     # Remove prior findings for this observation, then re-detect.
     prior = await repos.leakage.list_for_tenant(
-        tenant_id, campaignId=observation.campaignId, limit=500
+        tenant_id, campaignId=observation.campaignId, limit=ALL_ROWS
     )
     for finding in prior:
         refs = {r.get("id") for r in finding.get("evidenceRefs", [])}

@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, NotFoundError
 
 # Hard cap per artifact. Larger exports must stream/paginate at the exporter
@@ -257,6 +258,7 @@ class ArtifactRepository:
         meta, content = await self.get_content(tenant_id, artifact_id)
         return hashlib.sha256(content).hexdigest() == meta["sha256"]
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, *, limit: int = 50, offset: int = 0
     ) -> list[dict]:

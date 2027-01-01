@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from decimal import Decimal
 from typing import Any, Iterable, Optional
 
 _FIELD = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -162,6 +163,33 @@ async def group_count_where(repo: Any, group_field: str, field: str, value: str,
         f"WHERE {_expr(field)} = $1 GROUP BY 1 HAVING COUNT(*) >= $2 ORDER BY n DESC, g LIMIT $3",
         value, int(min_count), limit)
     return [{"id": r["g"], "count": int(r["n"])} for r in rows]
+
+
+async def sum_by(repo: Any, amount_field: str, group_field: str, *, where: Optional[tuple[str, str]] = None,
+                 ) -> dict[str, Decimal]:
+    """Exact totals of ``amount_field`` per ``group_field`` value, over rows where ``where`` holds.
+
+    ``where`` is ``(field, text)``; JSON booleans read as ``true`` and ``false``.
+    """
+    pool = await _pool_for(repo)
+    if pool is None:
+        totals: dict[str, Decimal] = {}
+        for r in _rows(repo):
+            if where is not None:
+                held = r.get(where[0])
+                if (str(held).lower() if isinstance(held, bool) else str(held)) != where[1]:
+                    continue
+            if re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", str(r.get(amount_field))):
+                key = str(r.get(group_field) or "")
+                totals[key] = totals.get(key, Decimal(0)) + Decimal(str(r[amount_field]))
+        return totals
+    amount = _expr(amount_field)
+    rows = await pool.fetch(
+        f"SELECT COALESCE({_expr(group_field)}, '') AS g, "
+        f"SUM(CASE WHEN {amount} ~ {_NUMERIC} THEN ({amount})::numeric END) AS t FROM {repo.table_name} "
+        + (f"WHERE {_expr(where[0])} = $1 " if where else "") + "GROUP BY 1",
+        *([where[1]] if where else []))
+    return {r["g"]: r["t"] for r in rows if r["t"] is not None}
 
 
 async def spend_by_group(repo: Any, group_field: str, amount_field: str) -> dict[str, Any]:

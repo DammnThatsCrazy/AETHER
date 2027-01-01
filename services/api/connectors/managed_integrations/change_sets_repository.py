@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import (
@@ -314,6 +315,7 @@ class ChangeSetRepository:
         )
         return _cs_from(dict(record)) if record is not None else None
 
+    @allows_all_rows
     async def list(
         self,
         *,

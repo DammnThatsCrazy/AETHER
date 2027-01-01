@@ -28,6 +28,7 @@ from journeys.measurement.repositories.journey_repo import JourneyRepository
 from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import metrics
 from journeys.measurement.row_values import parse_ts
 
@@ -115,7 +116,7 @@ class JourneyCompiler:
             profile_id,
             identity_type=identity_type,
             attribution_eligible_only=False,
-            limit=500,
+            limit=ALL_ROWS,
         )
         activities, conversions = await self._with_handoff_continuation(
             tenant_id, profile_id, identity_type, activities, conversions,
@@ -193,7 +194,7 @@ class JourneyCompiler:
                 merged_activities.append(row)
             for row in await self._conversion_repo.list_by_profile(
                 tenant_id, anonymous_id, identity_type="anonymous",
-                attribution_eligible_only=False, limit=500,
+                attribution_eligible_only=False, limit=ALL_ROWS,
             ):
                 key = str(row.get("conversion_id"))
                 if key in seen_conversion or owned_elsewhere(row):

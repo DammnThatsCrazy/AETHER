@@ -14,6 +14,7 @@ from typing import Any, Optional
 
 from .models import SemanticObservation, SentimentObservation
 from .repositories.base_fact_repo import SemanticFactRepository
+from shared.common.all_rows import ALL_ROWS
 
 _OBSERVATIONS_TABLE = "silver_semantic_observations"
 _SENTIMENT_TABLE = "silver_sentiment_observations"
@@ -68,7 +69,7 @@ class DurableSemanticSentimentStore:
     async def list_semantic(
         self, tenant_id: str, subject: Optional[str] = None
     ) -> list[SemanticObservation]:
-        rows = await self.observations.list_by_tenant(tenant_id, subject, limit=2000)
+        rows = await self.observations.list_by_tenant(tenant_id, subject, limit=ALL_ROWS)
         return sorted(
             (SemanticObservation(**r) for r in rows if r),
             key=lambda o: o.occurred_at,
@@ -77,7 +78,7 @@ class DurableSemanticSentimentStore:
     async def list_sentiment(
         self, tenant_id: str, subject: Optional[str] = None
     ) -> list[SentimentObservation]:
-        rows = await self.sentiment.list_by_tenant(tenant_id, subject, limit=2000)
+        rows = await self.sentiment.list_by_tenant(tenant_id, subject, limit=ALL_ROWS)
         return sorted(
             (SentimentObservation(**r) for r in rows if r),
             key=lambda o: o.occurred_at,

@@ -17,6 +17,7 @@ from journeys.measurement.engine.attribution_engine import _touchpoint_exclusion
 from journeys.measurement.repositories import activity_repo, touchpoint_repo
 from journeys.measurement.web3_actions import SOLANA, is_solana, tx_key, wallet_key
 from journeys.measurement.web3_receipts import evidence_id
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import parse_event_time, utc_now
 from shared.measurement.context import in_window
 
@@ -672,7 +673,7 @@ async def ownership(tenant, profile, items):
         return
     records = await VerificationEvidenceRepository().list_for_tenant(
         tenant,
-        limit=500,
+        limit=ALL_ROWS,
         extra={
             "canonical_entity_id": profile,
             "identifier_type": "wallet",

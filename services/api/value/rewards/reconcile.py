@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable, Callable, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 from .repositories import (
@@ -242,12 +243,12 @@ class RewardClaimReconciler:
 
     async def claim_reconciliation_status(self, tenant_id: str) -> dict:
         """Snapshot of proof vs receipt state for operator diagnostics."""
-        proofs = await self._proofs.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        proofs = await self._proofs.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         by_status: dict[str, int] = {}
         for p in proofs:
             s = p.get("status", "unknown")
             by_status[s] = by_status.get(s, 0) + 1
-        receipts = await self._receipts.list(tenant_id, limit=1000)
+        receipts = await self._receipts.list(tenant_id, limit=ALL_ROWS)
         return {
             "tenant_id": tenant_id,
             "proofs_total": len(proofs),

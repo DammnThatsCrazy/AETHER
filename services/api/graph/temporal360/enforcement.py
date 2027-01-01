@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 
 CACHE_SECONDS = 60.0
 
@@ -82,7 +83,7 @@ async def promoted_tenants(*, repo: Optional[GatewayPromotionRepository] = None,
         return _cache["tenants"]
     repo = repo or GatewayPromotionRepository()
     try:
-        rows = await repo.find_many(filters=None, limit=100_000)
+        rows = await repo.find_many(filters=None, limit=ALL_ROWS)
         tenants = frozenset(str(r.get("tenant_id")) for r in rows if r.get("tenant_id"))
     except Exception:  # an unreadable store keeps the last known set
         tenants = _cache["tenants"]

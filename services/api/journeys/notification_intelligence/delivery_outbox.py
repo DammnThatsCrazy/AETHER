@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from typing import Any, Coroutine, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 from shared.outbox import GenericOutboxWorker, STATUS_DELIVERED, STATUS_QUEUED
@@ -150,7 +151,7 @@ async def queue_access_interaction_event(tenant_id: str, event: dict[str, Any]) 
         raise ValueError("unsupported or unidentified Access Kit webhook event")
 
     hooks = await WebhookRepository().find_many(
-        filters={"tenant_id": tenant_id}, limit=200,
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS,
     )
     repo = get_delivery_outbox_repository()
     rows: list[dict] = []

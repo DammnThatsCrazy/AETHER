@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Query
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -415,10 +416,10 @@ async def get_cross_domain_profile(request: Request, entity_id: str) -> dict:
 @router.get("/coverage/status")
 async def get_coverage_status(request: Request) -> dict:
     request.state.tenant.require_permission("read")
-    institutions = await institution_reg.for_tenant(request.state.tenant_id).find_many(limit=5000)
-    accounts = await account_reg.for_tenant(request.state.tenant_id).find_many(limit=10000)
-    instruments = await instrument_reg.for_tenant(request.state.tenant_id).find_many(limit=10000)
-    links = await link_repo.for_tenant(request.state.tenant_id).find_many(limit=10000)
+    institutions = await institution_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    accounts = await account_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    instruments = await instrument_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    links = await link_repo.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
     return {
         "coverage": {
             "institutions": len(institutions),
@@ -432,7 +433,7 @@ async def get_coverage_status(request: Request) -> dict:
 @router.get("/coverage/health")
 async def coverage_health(request: Request) -> dict:
     request.state.tenant.require_permission("read")
-    inst_count = len(await institution_reg.for_tenant(request.state.tenant_id).find_many(limit=100))
+    inst_count = len(await institution_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS))
     return {
         "status": "healthy" if inst_count > 0 else "unseeded",
         "institutions": inst_count,

@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 
 ContractStatus = Literal['draft','active','pending_signature','expired','cancelled','renewal_pending']
@@ -215,7 +216,8 @@ class TenantContractProfileRepository(BaseRepository):
 
 class TenantEntitlementRepository(BaseRepository):
     def __init__(self) -> None: super().__init__('tenant_entitlements')
-    async def list_for_tenant(self, tenant_id: str, limit: int = 1000) -> list[dict]: return await self.find_many(filters={'tenant_id': tenant_id}, limit=limit)
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]: return await self.find_many(filters={'tenant_id': tenant_id}, limit=limit)
 
 class UsageMeteringEventRepository(BaseRepository):
     def __init__(self) -> None: super().__init__('usage_metering_events')
@@ -400,7 +402,7 @@ class ExpansionBillingService:
         self.values = ValueCreatedEventRepository()
     async def opportunities(self, tenant_id: str | None = None, start: str | None = None, end: str | None = None) -> list[dict]:
         filters = {'tenant_id': tenant_id} if tenant_id else None
-        signals = await self.leakage.find_many(filters=filters, limit=1000)
+        signals = await self.leakage.find_many(filters=filters, limit=ALL_ROWS)
         opportunities = []
         for s in signals:
             if s.get('resolved_at'): continue

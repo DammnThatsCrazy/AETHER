@@ -8,6 +8,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from governance.security.request_context import require_platform_operator
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse
 from shared.diagnostics.error_registry import error_registry, ErrorCategory, ErrorSeverity
 from shared.logger.logger import get_logger
@@ -187,7 +188,7 @@ async def commerce_duplicate_payments(request: Request, window_seconds: int = 36
     from repositories.repos import SettlementEventRepository
     repo = SettlementEventRepository()
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=window_seconds)).isoformat()
-    rows = await repo.find_many(filters={"tenant_id": tenant_id}, limit=5000)
+    rows = await repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     recent = [r for r in rows if r.get("occurred_at", "") >= cutoff]
 
     groups: dict[str, list] = defaultdict(list)
@@ -217,8 +218,8 @@ async def commerce_reconciliation_drift(request: Request):
     intents_repo = PaymentIntentRepository()
     settlements_repo = SettlementEventRepository()
 
-    intents = await intents_repo.find_many(filters={"tenant_id": tenant_id}, limit=5000)
-    settlements = await settlements_repo.find_many(filters={"tenant_id": tenant_id}, limit=5000)
+    intents = await intents_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
+    settlements = await settlements_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     settled_intent_ids = {s.get("intent_id") for s in settlements}
 
     drifted = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 from uuid import UUID
@@ -329,13 +330,14 @@ class ActivityRepository:
         except (IndexError, ValueError):
             return 0
 
+    @allows_all_rows
     async def list_by_profile(
         self,
         tenant_id: str,
         profile_id: str,
         *,
         identity_type: str = "profile",
-        limit: int = 2000,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
         statuses: Optional[list[str]] = None,
         after: Optional[datetime] = None,
@@ -400,12 +402,13 @@ class ActivityRepository:
             rows = await conn.fetch(sql, *params)
         return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_anonymous(
         self,
         tenant_id: str,
         anonymous_id: str,
         *,
-        limit: int = 2000,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
         statuses: Optional[list[str]] = None,
     ) -> list[dict[str, Any]]:
@@ -442,12 +445,13 @@ class ActivityRepository:
             rows = await conn.fetch(sql, *params)
         return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_wallet(
         self,
         tenant_id: str,
         wallet_id: str,
         *,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()

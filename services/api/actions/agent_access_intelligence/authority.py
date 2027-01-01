@@ -47,6 +47,7 @@ import re
 import uuid
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.logger.logger import get_logger
@@ -411,6 +412,7 @@ class CapabilityAuthorityService:
             raise NotFoundError("capability_authorization")
         return self._public(record)
 
+    @allows_all_rows
     async def list(
         self,
         *,

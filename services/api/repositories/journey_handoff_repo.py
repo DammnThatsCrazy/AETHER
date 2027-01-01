@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 
 JOURNEY_HANDOFFS_DDL = """
@@ -229,8 +230,9 @@ class JourneyHandoffRepository:
         )
         return [_public(dict(r)) for r in rows]
 
+    @allows_all_rows
     async def redeemed_for_sessions(
-        self, tenant_id: str, session_ids: list[str], limit: int = 500
+        self, tenant_id: str, session_ids: list[str], limit: int = ALL_ROWS
     ) -> list[dict[str, Any]]:
         """Redeemed handoffs where either end is one of ``session_ids`` (tenant-scoped)."""
         wanted = {s for s in session_ids if s}

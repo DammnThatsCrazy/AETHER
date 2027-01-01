@@ -33,6 +33,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional, get_args
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, parse_iso
 from shared.logger.logger import get_logger, metrics
 from shared.temporal.clock import SYSTEM_CLOCK, Clock
@@ -202,7 +203,7 @@ class AccessScopeService:
         never returned as live merely because the sweep has not run yet.
         """
         now = self._now()
-        rows = await self._repo.find_many({"session_id": session_id, "status": "active"}, limit=50)
+        rows = await self._repo.find_many({"session_id": session_id, "status": "active"}, limit=ALL_ROWS)
         newest: Optional[AccessScope] = None
         for row in rows:
             scope = self._to_model(row)
@@ -228,7 +229,7 @@ class AccessScopeService:
         was.
         """
         now = self._now()
-        rows = await self._repo.find_many({"session_id": session_id}, limit=200)
+        rows = await self._repo.find_many({"session_id": session_id}, limit=ALL_ROWS)
         if not rows:
             return None, "scope_missing"
 
@@ -325,7 +326,7 @@ class AccessScopeService:
         )
 
     async def _revoke_matching(self, filters: dict[str, Any], reason: str) -> int:
-        rows = await self._repo.find_many({**filters, "status": "active"}, limit=1000)
+        rows = await self._repo.find_many({**filters, "status": "active"}, limit=ALL_ROWS)
         revoked = 0
         for row in rows:
             await self._close(self._to_model(row), status="revoked", actor_id="system", reason=reason)
@@ -349,7 +350,7 @@ class AccessScopeService:
         """Close scopes whose TTL has elapsed. Returns the count expired."""
         now = self._now()
         expired = 0
-        for row in await self._repo.find_many({"status": "active"}, limit=1000):
+        for row in await self._repo.find_many({"status": "active"}, limit=ALL_ROWS):
             scope = self._to_model(row)
             expires = _parse(scope.expires_at)
             if expires is None or now >= expires:

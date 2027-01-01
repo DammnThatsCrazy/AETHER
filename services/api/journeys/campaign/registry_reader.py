@@ -28,6 +28,7 @@ from journeys.campaign.repository import (
     CampaignRegistryRepository,
     _row_to_dict,
 )
+from shared.common.all_rows import ALL_ROWS
 
 _CANONICAL_FIELDS = (
     "name", "channel", "status", "start_date", "end_date", "budget_usd",
@@ -139,7 +140,7 @@ class CampaignRegistryReader:
         ]
 
     async def count(self, filters: Optional[dict[str, Any]] = None) -> int:
-        return len(await self.find_many(filters, limit=10_000))
+        return len(await self.find_many(filters, limit=ALL_ROWS))
 
     async def insert(self, campaign_id: Any, record: dict[str, Any]) -> dict:
         """Create a registry campaign with this id (demo seed)."""

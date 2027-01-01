@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from repositories.repos import BaseRepository
 from connectors.providers.credentials.schema import CredentialState
+from shared.common.all_rows import ALL_ROWS
 
 
 class CredentialVersionRepo(BaseRepository):
@@ -30,7 +31,7 @@ class CredentialVersionRepo(BaseRepository):
                 "environment": environment,
                 "slot_name": slot_name,
             },
-            limit=500,
+            limit=ALL_ROWS,
         )
 
     async def active_version(
@@ -64,7 +65,7 @@ class CredentialVersionRepo(BaseRepository):
 
     async def for_tenant(self, tenant_id: str) -> list[dict]:
         """All non-tombstoned versions for a tenant (connection views)."""
-        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         return [r for r in rows if r.get("state") != CredentialState.TOMBSTONED]
 
     async def next_version_number(

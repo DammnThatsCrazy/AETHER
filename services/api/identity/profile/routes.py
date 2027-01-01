@@ -54,6 +54,7 @@ from repositories.repos import (
     IdentityRepository,
     TransferRepository,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.cache.cache import CacheClient
 from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
 from shared.graph.graph import GraphClient
@@ -2003,7 +2004,7 @@ async def get_agent_executions(
         from repositories.repos import AgentConfigRepository, AgentExecutionRepository
         config_repo = AgentConfigRepository()
         configs = await config_repo.find_many(
-            {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=200
+            {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS
         )
         agent_ids = list({
             *(c.get("agent_id") or c.get("id")
@@ -2485,7 +2486,7 @@ async def get_entity_stablecoin_activity(
     from repositories.stablecoin_repos import StablecoinObservationRepo
 
     rows = await StablecoinObservationRepo().find_many(
-        {"tenant_id": tenant.tenant_id}, limit=2000,
+        {"tenant_id": tenant.tenant_id}, limit=ALL_ROWS,
     )
     matched = []
     for row in rows:
@@ -2541,7 +2542,7 @@ async def get_entity_derivatives_trading(
     from repositories.derivatives_repos import FillRepo, PositionRepo, TradingAccountRepo
 
     accounts = await TradingAccountRepo().find_many(
-        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=200,
+        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS,
     )
     account_ids = {a["trading_account_id"] for a in accounts}
     items: list[dict] = []
@@ -2549,7 +2550,7 @@ async def get_entity_derivatives_trading(
     for repo in (PositionRepo(), FillRepo()):
         if len(items) > limit:
             break
-        rows = await repo.find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+        rows = await repo.find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
         for row in rows:
             if row.get("trading_account_id") not in account_ids:
                 continue
@@ -2602,7 +2603,7 @@ async def get_entity_interop_activity(
     providers: set[str] = set()
     paths: set[str] = set()
 
-    intents = await InteropIntentRepo().find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+    intents = await InteropIntentRepo().find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
     for intent in intents:
         initiator = intent.get("initiator_entity_ref") or {}
         if initiator.get("id") != user_id and intent.get("initiator_address") != user_id:
@@ -2613,7 +2614,7 @@ async def get_entity_interop_activity(
             for key, value in intent.items()
         })
 
-    legs = await InteropAssetLegRepo().find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+    legs = await InteropAssetLegRepo().find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
     for leg in legs:
         if user_id not in (leg.get("from_address"), leg.get("to_address")):
             continue

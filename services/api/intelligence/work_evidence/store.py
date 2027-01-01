@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from repositories.repos import BaseRepository, tenant_record_id
+from shared.common.all_rows import ALL_ROWS
 
 TABLES = (
     "work_evidence_cases",
@@ -89,7 +90,7 @@ class _TenantRepo(BaseRepository):
             offset += PAGE_SIZE
 
     async def purge_tenant(self, tenant_id: str) -> int:
-        rows = await self.find_many({"tenant_id": tenant_id}, limit=100000)
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
         if not rows:
             return 0
         return await self.delete_for_tenant_where(tenant_id, "id", [r["id"] for r in rows])

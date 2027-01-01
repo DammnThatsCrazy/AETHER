@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Iterable, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from shared.measurement.money import evidenced_rate, normalized_amount, stored_rate
@@ -382,6 +383,7 @@ class ConversionRepository:
                 "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND order_id = ANY($2::text[])", tenant_id, wanted)
         return [dict(row) for row in rows]
 
+    @allows_all_rows
     async def list_by_profile(
         self,
         tenant_id: str,
@@ -611,6 +613,7 @@ class ConversionRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,
@@ -626,7 +629,7 @@ class ConversionRepository:
         after_occurred: Optional[datetime] = None,
         before_occurred: Optional[datetime] = None,
         include_unattributed: bool = False,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return conversions linked to a campaign.
@@ -801,6 +804,7 @@ class ConversionRepository:
         )
         return campaign_conversion_totals(summary)
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,

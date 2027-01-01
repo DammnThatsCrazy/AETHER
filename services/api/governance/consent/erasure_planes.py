@@ -126,6 +126,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 from shared.privacy.named_people import event_names_sql, named_in_properties, named_people, properties_name_sql
 
@@ -1768,7 +1769,7 @@ async def _erase_fanout_signals(tenant_id: str, refs: Iterable[str]) -> int:
     store = RiskSignalRepository()
     deleted = 0
     for ref in sorted(refs):
-        for row in await store.list_by_subject(tenant_id, "entity", ref, limit=500):
+        for row in await store.list_by_subject(tenant_id, "entity", ref, limit=ALL_ROWS):
             if str(row.get("source") or "").startswith(f"{SOURCE}.") and await store.delete_scoped(
                 tenant_id, row["signal_id"],
             ):

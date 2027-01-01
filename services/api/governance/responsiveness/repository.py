@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 
 
 def _now() -> str:
@@ -113,7 +114,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_heartbeat_states(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -143,7 +144,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_provider_sync_states(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -191,7 +192,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_projection_states(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -237,7 +238,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_lens_projection_states(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -301,7 +302,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_background_jobs(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -331,7 +332,7 @@ class ResponsivenessRepository(BaseRepository):
         return await self._put(rid, tenant_id, payload, already_exists=existing)
 
     async def list_surface_readiness(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -373,7 +374,7 @@ class ResponsivenessRepository(BaseRepository):
     # ── performance budgets ──────────────────────────────────────────────
 
     async def get_performance_budgets(self) -> list[dict]:
-        rows = await self.find_many(limit=500)
+        rows = await self.find_many(limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             model = {
@@ -397,7 +398,7 @@ class ResponsivenessRepository(BaseRepository):
 
 
     async def list_timeline_projection_states_for_tenant(self, tenant_id: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id})
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         out: list[dict] = []
         for r in rows:
             if not r.get("id", "").startswith(f"{tenant_id}:timeline_projection:"):

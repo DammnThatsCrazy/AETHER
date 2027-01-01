@@ -38,6 +38,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import SecretStr
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.credentials.types import (
     ApiKeyWebhookSecretCredential,
@@ -302,7 +303,7 @@ async def list_projectable(
         connections = ProviderConnectionRepository()
     migrated_identities: set[str] = set()
     try:
-        for existing in await connections.list_for_tenant(tenant_id, limit=1000):
+        for existing in await connections.list_for_tenant(tenant_id, limit=ALL_ROWS):
             migrated_identities.add(getattr(existing, "provider_identity", ""))
     except Exception:  # pragma: no cover - best-effort tenant read
         pass

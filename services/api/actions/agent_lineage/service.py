@@ -19,6 +19,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.agent_lineage import vocabulary as vocab
 from shared.agent_lineage.models import Disclosure, LineageSummary, TreeNode
 from shared.logger.logger import get_logger, metrics
@@ -776,7 +777,7 @@ class AgentLineageService:
                 points.append({"signals": fanout_signals(summary), "confirmed": confirmed})
         automated = []
         for row in await CalibrationLabelRepository().find_many(
-                filters={"tenant_id": tenant_id, "source": "automated"}, limit=10_000):
+                filters={"tenant_id": tenant_id, "source": "automated"}, limit=ALL_ROWS):
             if row.get("principal_entity_id") in labels:
                 continue  # a human verdict outranks an automated label
             automated.append({"signals": row.get("signals") or {}, "confirmed": row.get("label") == "malicious"})

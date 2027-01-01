@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.integration_contracts.acquisition import (
     AcquisitionContext,
@@ -197,7 +198,7 @@ class AcquisitionCoordinator:
             )
         shop_domain = selected.metadata.get("shop_domain")
         rows = await self.accounts.find_many(
-            filters={"provider_identity": connection.provider_identity}, limit=10000,
+            filters={"provider_identity": connection.provider_identity}, limit=ALL_ROWS,
         )
         for row in rows:
             other = _account_from_row(row)

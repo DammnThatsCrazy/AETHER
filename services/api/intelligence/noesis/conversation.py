@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from shared.common.all_rows import allows_all_rows
 from shared.cache.cache import CacheClient, CacheKey
 from shared.logger.logger import get_logger
 
@@ -124,6 +125,7 @@ class NoesisConversationStore:
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"Noesis conversation register failed: {exc}")
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, limit: int = 20, *, user_id: str = "",
     ) -> list[dict]:

@@ -29,6 +29,7 @@ from typing import Iterable, Optional
 from governance.policy import signal_use_matrix as matrix
 from governance.security.repositories import _ScopedRepo
 from governance.security.contracts import now_iso
+from shared.common.all_rows import ALL_ROWS
 
 FENCE_RANK: dict[str, int] = {"picket": 10, "wrought_iron": 20, "electric": 30, "vault": 40}
 
@@ -172,7 +173,7 @@ class FenceResolver:
 
     # -- overrides ---------------------------------------------------------
     async def list_overrides(self, tenant_id: str) -> list[dict]:
-        return await self._repo.list_for_tenant(tenant_id, limit=500)
+        return await self._repo.list_for_tenant(tenant_id, limit=ALL_ROWS)
 
     async def _raises(self, tenant_id: str) -> list[dict]:
         """The tenant's raises, read once per TTL. Raises if unreadable."""

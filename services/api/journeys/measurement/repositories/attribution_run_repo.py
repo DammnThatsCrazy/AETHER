@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import allows_all_rows
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
@@ -446,6 +447,7 @@ class AttributionRunRepository:
             )
             return dict(row) if row else None
 
+    @allows_all_rows
     async def list_runs(
         self,
         tenant_id: str,

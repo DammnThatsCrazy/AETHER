@@ -24,6 +24,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import Permissions
 from shared.common.common import APIResponse, BadRequestError, ServiceUnavailableError
 from shared.logger.logger import get_logger, metrics
@@ -808,14 +809,14 @@ async def _activation_signals(tenant_id: str) -> dict[str, Any]:
     try:
         from journeys.comms.identity_bridge import ProviderIdentityRepository
         signals["provisional_identities"] = len(
-            await ProviderIdentityRepository().list_provisional(tenant_id, limit=1000)
+            await ProviderIdentityRepository().list_provisional(tenant_id, limit=ALL_ROWS)
         )
     except Exception:  # pragma: no cover - best-effort
         pass
     try:
         from journeys.comms.suppression_authority import SuppressionAuthorityService
         signals["active_suppressions"] = len(
-            await SuppressionAuthorityService().list_for_tenant(tenant_id, limit=1000)
+            await SuppressionAuthorityService().list_for_tenant(tenant_id, limit=ALL_ROWS)
         )
     except Exception:  # pragma: no cover - best-effort
         pass

@@ -31,6 +31,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 from tenancy.rights_authority.generalization import (
@@ -381,7 +382,7 @@ async def revocation_pipeline(
     recheck_ids: list[str] = []
     unresolved: list[str] = []
     artifacts = await generalized_artifact_repository.find_many(
-        filters={"tenant_id": tenant_id}, limit=500
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS
     )
     for row in artifacts or []:
         refs = row.get("source_grant_refs") or []

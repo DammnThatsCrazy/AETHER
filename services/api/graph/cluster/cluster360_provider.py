@@ -26,6 +26,7 @@ from graph.temporal360.history_replay import (
     SubjectEvent,
     SubjectHistory,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.contracts_models.epistemic import EpistemicStatus
 from shared.graph.graph import Edge, EdgeType, Vertex, VertexType
 from shared.graph.mutation_gateway import GraphReplayState
@@ -152,7 +153,7 @@ class LedgerClusterReadAuthority:
     async def populations(self, *, tenant_id: str) -> list[dict[str, Any]]:
         from identity.population.registry import population_repo
 
-        return await population_repo.query_populations(tenant_id, limit=1000)
+        return await population_repo.query_populations(tenant_id, limit=ALL_ROWS)
 
 
 @dataclass(frozen=True)

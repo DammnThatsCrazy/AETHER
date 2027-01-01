@@ -62,6 +62,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
@@ -475,7 +476,7 @@ class ExceptionService:
 
     async def open_counts_by_bucket(self) -> dict[str, int]:
         """Live exception counts per bucket, for the operator briefing."""
-        rows = await self._repo.list_by_status("open", limit=2000)
+        rows = await self._repo.list_by_status("open", limit=ALL_ROWS)
         counts = {name: 0 for name in BUCKET_ORDER}
         for row in rows:
             bucket = str(row.get("bucket") or "informational")

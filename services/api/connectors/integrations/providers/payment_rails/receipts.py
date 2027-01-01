@@ -24,6 +24,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.logger.logger import get_logger
 from shared.store import get_store
 
@@ -268,6 +269,7 @@ class ProviderReceiptRepository:
         await self._store.set(key, record)
         return record
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, provider: Optional[str] = None, *, limit: int = 200
     ) -> list[dict]:
@@ -276,7 +278,7 @@ class ProviderReceiptRepository:
             filters["provider"] = provider
         records = await self._store.find(**filters)
         records.sort(key=lambda r: r.get("received_at") or "", reverse=True)
-        return records[: max(1, min(limit, 1000))]
+        return records[: max(1, limit)]
 
     async def list_all(self) -> list[dict]:
         """Cross-tenant listing — operator aggregates + repair worker only."""

@@ -27,6 +27,7 @@ import logging
 from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Optional
+from shared.common.all_rows import ALL_ROWS
 
 logger = logging.getLogger("aether.agent_communication.projection")
 
@@ -277,7 +278,7 @@ async def message_view(tenant_id: str, observation_id: str, *, observations: Any
             tenant_id, observation_id)
         cache = translations or TranslationCacheRepository()
         cached = await cache.find_many(filters={"tenant_id": tenant_id, "payload_digest": row.get("payload_digest")},
-                                       limit=50) if row.get("payload_digest") else []
+                                       limit=ALL_ROWS) if row.get("payload_digest") else []
     except Exception as exc:  # noqa: BLE001
         return _unavailable(exc)
     return {

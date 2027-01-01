@@ -18,6 +18,7 @@ from repositories.stablecoin_repos import (
     StablecoinRemediationAuditRepository,
     StablecoinSupportAssertionRepository,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 
@@ -73,7 +74,7 @@ class StablecoinOperationsService:
         bronze_count = await self.bronze.count(filters={"tenant_id": tenant_id})
         silver_count = await self.silver.count(filters={"tenant_id": tenant_id})
         observation_count = await self.observations.count(filters={"tenant_id": tenant_id})
-        reconciliation_rows = await self.reconciliation.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        reconciliation_rows = await self.reconciliation.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         support_count = await self.support.count(filters={"tenant_id": tenant_id})
         gold_count = await self.gold.count(filters={"tenant_id": tenant_id})
         mismatches = sum(1 for row in reconciliation_rows if row.get("state") not in {"matched", "pending_finality"})

@@ -16,6 +16,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import ensure_aware_utc
 from typing import Any, Optional
 
@@ -1041,7 +1042,7 @@ class PaymentRailsService:
         Bronze row), so repeated repair runs never double-emit. Returns per-run
         counts for observability.
         """
-        sessions = await self.repos.sessions.list_for_tenant(tenant_id)
+        sessions = await self.repos.sessions.list_for_tenant(tenant_id, limit=ALL_ROWS)
         scanned = repaired = reemitted = 0
         for record in sessions[:limit]:
             adapter = ADAPTERS.get(record.get("provider"))
@@ -1162,10 +1163,10 @@ class PaymentRailsService:
     async def health(self, tenant_id: str) -> list[PaymentRailHealth]:
         now = datetime.now(timezone.utc)
         cutoff = (now - timedelta(hours=24)).isoformat()
-        sessions = await self.repos.sessions.list_for_tenant(tenant_id)
+        sessions = await self.repos.sessions.list_for_tenant(tenant_id, limit=ALL_ROWS)
         events = await self.repos.events.list_for_tenant(tenant_id)
         reconciliations = await self.repos.reconciliation.list_for_tenant(tenant_id)
-        audits = await self.repos.audit.list_for_tenant(tenant_id, limit=1000)
+        audits = await self.repos.audit.list_for_tenant(tenant_id, limit=ALL_ROWS)
 
         results: list[PaymentRailHealth] = []
         for name, adapter in ADAPTERS.items():

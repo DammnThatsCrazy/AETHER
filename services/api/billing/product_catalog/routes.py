@@ -15,6 +15,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import TenantContext
 from shared.common.common import APIResponse, ForbiddenError, NotFoundError
 from shared.logger.logger import get_logger
@@ -151,6 +152,6 @@ async def validate_manifest_route(request: Request, payload: ManifestValidateIn)
     if errors:
         return APIResponse(data={"valid": False, "errors": errors, "diff": None})
     desired = manifest_to_nodes(payload.manifest, tenant.tenant_id)
-    existing = await _nodes.list_nodes(tenant.tenant_id, limit=500)
+    existing = await _nodes.list_nodes(tenant.tenant_id, limit=ALL_ROWS)
     diff = dry_run_diff(desired, existing)
     return APIResponse(data={"valid": True, "errors": [], "diff": diff})

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 from shared.temporal.instant import coerce_utc_lenient
 
@@ -721,12 +722,12 @@ class AdminIdentityService:
 
         health = await self._repo.get_identity_health(tenant_id)
         identity_sources = await self._repo._source_identities.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS
         )
         imports = ImportsRepository()
-        sessions = await imports.list_sessions(tenant_id, limit=1000)
+        sessions = await imports.list_sessions(tenant_id, limit=ALL_ROWS)
         commits = await imports.commits.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS
         )
         committed_statuses = {"committed", "partially_committed"}
         committed_sessions = [
@@ -784,7 +785,7 @@ class AdminIdentityService:
                 "connected" if age <= timedelta(hours=24) else "stale"
             )
 
-        pending_rows = await self._pending_reviews.list_for_review(tenant_id, limit=1000)
+        pending_rows = await self._pending_reviews.list_for_review(tenant_id, limit=ALL_ROWS)
         pending_review_counts: dict[str, int] = {
             "open": 0,
             "approving": 0,
@@ -797,10 +798,10 @@ class AdminIdentityService:
                 pending_review_counts[status] += 1
 
         resolved_conflicts = await self._repo.get_conflicts(
-            tenant_id, status=ConflictStatus.RESOLVED.value, limit=10000
+            tenant_id, status=ConflictStatus.RESOLVED.value, limit=ALL_ROWS
         )
         dismissed_conflicts = await self._repo.get_conflicts(
-            tenant_id, status=ConflictStatus.DISMISSED.value, limit=10000
+            tenant_id, status=ConflictStatus.DISMISSED.value, limit=ALL_ROWS
         )
 
         flags = settings.identity_continuity

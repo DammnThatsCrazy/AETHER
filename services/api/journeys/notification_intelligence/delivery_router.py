@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 from journeys.notification_intelligence.channel_gateway import get_gateway, DeliveryResult
 
@@ -59,7 +60,7 @@ class DeliveryRouter:
         if self._channel_repo is None:
             return []
         try:
-            return await self._channel_repo.find_many(filters={"tenant_id": tenant_id, "active": True})
+            return await self._channel_repo.find_many(filters={"tenant_id": tenant_id, "active": True}, limit=ALL_ROWS)
         except Exception as exc:
             logger.error("load_channels_failed tenant=%s error=%s", tenant_id, exc)
             return []

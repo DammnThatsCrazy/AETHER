@@ -25,6 +25,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Request
 
+from shared.common.all_rows import ALL_ROWS
 from shared.certification.readiness import readiness_rank
 from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.integration_contracts.catalog import (
@@ -204,7 +205,7 @@ async def list_tenant_integrations(request: Request):
     """
     tenant_id = _tenant_id(request)
     stored = await connector_service.repo.find_many(
-        filters={"tenant_id": tenant_id}, limit=1000
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS
     )
     configured = {r["connector_type"] for r in stored}
     rows = await connector_service.list_for_tenant(tenant_id)
@@ -255,7 +256,7 @@ async def get_tenant_integration(integration_id: str, request: Request):
     """One tenant integration (404 unless the tenant has a record for it)."""
     tenant_id = _tenant_id(request)
     stored = await connector_service.repo.find_many(
-        filters={"tenant_id": tenant_id}, limit=1000
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS
     )
     configured = {r["connector_type"] for r in stored}
     if integration_id not in configured:

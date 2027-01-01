@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Iterable, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal
@@ -188,6 +189,7 @@ class AdjustmentRepository:
         rows = await self.list_for_conversion(tenant_id, conversion_id)
         return sum((to_decimal(r.get("normalized_amount") or r.get("amount")) or Decimal("0") for r in rows), Decimal("0"))
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -195,7 +197,7 @@ class AdjustmentRepository:
         adjustment_type: Optional[str] = None,
         after: Optional[datetime] = None,
         before: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()

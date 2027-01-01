@@ -30,6 +30,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional
 
 from pydantic import BaseModel, ConfigDict
+from shared.common.all_rows import ALL_ROWS
 
 if TYPE_CHECKING:
     from graph.assets.registry import UniversalAssetRegistry
@@ -242,7 +243,7 @@ class StablecoinCanonicalIdentityResolver:
             if target:
                 candidates = await self.universal.deployments.find_many(
                     {"asset_id": target, "chain_id": chain, "deployment_status": "active"},
-                    limit=1000,
+                    limit=ALL_ROWS,
                 )
                 if len(candidates) == 1:
                     asset = await self.universal.get_asset(target)

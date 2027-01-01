@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from shared.measurement.money import normalized_amount, stored_rate
 from shared.measurement.context import in_window as _in_window
@@ -186,6 +187,7 @@ class SpendRepository:
             )
         return row
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,
@@ -194,7 +196,7 @@ class SpendRepository:
         snapshot: ReportSnapshot | None = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict[str, Any]]:
         pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
@@ -266,7 +268,7 @@ class SpendRepository:
             tenant_id, campaign_id,
             period_start=period_start,
             period_end=period_end,
-            limit=10000,
+            limit=ALL_ROWS,
         )
         usd = Decimal("0")
         unpriced: dict[str, Decimal] = {}
@@ -297,7 +299,7 @@ class SpendRepository:
             tenant_id, campaign_id,
             period_start=period_start,
             period_end=period_end,
-            limit=10000,
+            limit=ALL_ROWS,
         )
         by_day: dict[str, Decimal] = {}
         for r in rows:
@@ -320,6 +322,7 @@ class SpendRepository:
             ],
         }
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -327,7 +330,7 @@ class SpendRepository:
         platform: Optional[str] = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()

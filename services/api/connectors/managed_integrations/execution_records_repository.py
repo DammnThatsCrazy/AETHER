@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import (
@@ -648,6 +649,7 @@ class ChangeSetApprovalRepository(_ExecutionRepo):
         )
         return [_approval_row(dict(r)) for r in records]
 
+    @allows_all_rows
     async def list(
         self,
         *,
@@ -737,6 +739,7 @@ class ActionRequiredRepository(_ExecutionRepo):
         )
         return row
 
+    @allows_all_rows
     async def list(
         self,
         *,

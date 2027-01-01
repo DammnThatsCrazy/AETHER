@@ -10,6 +10,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.noesis.adapters.stablecoin")
@@ -40,7 +41,7 @@ class StablecoinNoesisAdapter:
         flows = await FlowAggregateRepo().find_many(flow_filters, limit=limit)
 
         valuations = await ValuationSnapshotRepo().find_many(
-            {"tenant_id": tenant_id}, limit=200,
+            {"tenant_id": tenant_id}, limit=ALL_ROWS,
         )
         if target:
             # Valuations key on deployment_id; keep tenant-wide peg view when

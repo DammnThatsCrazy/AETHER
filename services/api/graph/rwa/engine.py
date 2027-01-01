@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from repositories.repos import TenantOwnedRepository
 from repositories.lake import silver_onchain
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 from graph.rwa.models import (
@@ -95,11 +96,11 @@ async def compute_exposure(
     """Compute RWA exposure for a wallet/entity/profile."""
     # Direct holdings from holder records
     direct_holdings = await holder_repo.for_tenant(tenant_id).find_many(
-        filters={"entity_id": entity_id}, limit=100
+        filters={"entity_id": entity_id}, limit=ALL_ROWS
     )
 
     # Get all assets
-    all_assets = await asset_repo.for_tenant(tenant_id).find_many(limit=1000)
+    all_assets = await asset_repo.for_tenant(tenant_id).find_many(limit=ALL_ROWS)
     asset_map = {a["id"]: a for a in all_assets}
 
     exposures = []
@@ -173,7 +174,7 @@ async def simulate_transfer(
         return {"permitted": False, "reason": "asset_not_found", "violations": []}
 
     policies = await policy_repo.for_tenant(tenant_id).find_many(
-        filters={"asset_id": asset_id}, limit=50
+        filters={"asset_id": asset_id}, limit=ALL_ROWS
     )
 
     violations = []
@@ -259,7 +260,7 @@ async def score_reserve_credibility(asset_id: str, tenant_id: str) -> dict:
         return {"asset_id": asset_id, "credibility_score": 0.0, "reason": "asset_not_found"}
 
     cashflows = await cashflow_repo.for_tenant(tenant_id).find_many(
-        filters={"asset_id": asset_id}, limit=500
+        filters={"asset_id": asset_id}, limit=ALL_ROWS
     )
 
     attestations = [c for c in cashflows if c.get("cashflow_type") == CashflowType.ATTESTATION.value]
@@ -302,9 +303,9 @@ async def score_redemption_pressure(asset_id: str, tenant_id: str) -> dict:
     """Score redemption pressure on an asset."""
     cashflows = await cashflow_repo.for_tenant(tenant_id).find_many(
         filters={"asset_id": asset_id, "cashflow_type": CashflowType.REDEMPTION.value},
-        limit=200,
+        limit=ALL_ROWS,
     )
-    holders = await holder_repo.for_tenant(tenant_id).find_many(filters={"asset_id": asset_id}, limit=1000)
+    holders = await holder_repo.for_tenant(tenant_id).find_many(filters={"asset_id": asset_id}, limit=ALL_ROWS)
 
     redemption_count = len(cashflows)
     holder_count = len(holders)

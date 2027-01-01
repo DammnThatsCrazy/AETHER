@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
@@ -208,6 +209,7 @@ class TouchpointRepository:
 
     # ── Read ─────────────────────────────────────────────────────────────────
 
+    @allows_all_rows
     async def list_by_profile(
         self,
         tenant_id: str,
@@ -217,7 +219,7 @@ class TouchpointRepository:
         after_occurred: Optional[datetime] = None,
         before_occurred: Optional[datetime] = None,
         campaign_ids: Optional[list[str]] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return touchpoints for a profile or explicitly typed identity."""
@@ -281,13 +283,14 @@ class TouchpointRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_canonical_profile(
         self,
         tenant_id: str,
         profile_id: str,
         *,
         before_occurred: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict[str, Any]]:
         """Touchpoints of one canonical profile, across its SDK user ids.
 
@@ -368,6 +371,7 @@ class TouchpointRepository:
                 canonical.add(entity)
         return canonical
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,
@@ -377,7 +381,7 @@ class TouchpointRepository:
         before_occurred: Optional[datetime] = None,
         channel: Optional[str] = None,
         touchpoint_type: Optional[str] = None,
-        limit: int = 1000,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return touchpoints for a campaign — uses explicit pagination, no silent cap."""

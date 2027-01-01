@@ -10,6 +10,7 @@ import json
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, ConflictError, utc_now
 from shared.logger.logger import get_logger, metrics
 from identity.population.models import (
@@ -78,7 +79,7 @@ class PopulationDefinitionRepository(BaseRepository):
     async def history(self, population_id: str) -> list[dict]:
         """Definition versions oldest -> newest (version order, not write order)."""
         rows = await self.find_many(
-            filters={"population_id": population_id}, limit=10000
+            filters={"population_id": population_id}, limit=ALL_ROWS
         )
         return sorted(rows, key=lambda r: int(r.get("definition_version") or 0))
 
@@ -310,13 +311,13 @@ class MembershipRepository(BaseRepository):
     async def count_active_members(self, population_id: str) -> int:
         """Count *active* memberships (governed materialisation)."""
         rows = await self.find_many(
-            filters={"population_id": population_id}, limit=10000
+            filters={"population_id": population_id}, limit=ALL_ROWS
         )
         return sum(1 for r in rows if _membership_is_active(r))
 
     async def get_populations_for_entity(self, entity_id: str) -> list[dict]:
         """Get all populations an entity *actively* belongs to."""
-        rows = await self.find_many(filters={"entity_id": entity_id}, limit=100)
+        rows = await self.find_many(filters={"entity_id": entity_id}, limit=ALL_ROWS)
         return [r for r in rows if _membership_is_active(r)]
 
     async def active_memberships_for_subject(
@@ -328,7 +329,7 @@ class MembershipRepository(BaseRepository):
         subject's memberships are discovered without crossing tenants.
         """
         rows = await self.find_many(
-            filters={"tenant_id": tenant_id, "entity_id": entity_id}, limit=10000
+            filters={"tenant_id": tenant_id, "entity_id": entity_id}, limit=ALL_ROWS
         )
         return [r for r in rows if _membership_is_active(r)]
 

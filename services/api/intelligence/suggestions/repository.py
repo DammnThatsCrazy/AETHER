@@ -6,6 +6,7 @@ import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import NotFoundError, utc_now
 from shared.logger.logger import get_logger
 
@@ -108,7 +109,7 @@ class SuggestionRepository(BaseRepository):
     ) -> list[dict]:
         rows = await self.find_many(
             filters={"tenant_id": tenant_id},
-            limit=200,
+            limit=ALL_ROWS,
         )
         return [
             r for r in rows
@@ -121,7 +122,7 @@ class SuggestionRepository(BaseRepository):
     ) -> Optional[dict]:
         rows = await self.find_many(
             filters={"tenant_id": tenant_id, "source": source},
-            limit=200,
+            limit=ALL_ROWS,
         )
         for r in rows:
             ref = r.get("source_ref") or {}
@@ -196,7 +197,7 @@ class SuggestionRepository(BaseRepository):
         if filters:
             base_filters.update(filters)
 
-        rows = await self.find_many(filters=base_filters, limit=5000)
+        rows = await self.find_many(filters=base_filters, limit=ALL_ROWS)
 
         open_statuses = {
             SuggestionStatus.DETECTED.value,

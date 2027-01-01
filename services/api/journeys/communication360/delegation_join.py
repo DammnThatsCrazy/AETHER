@@ -15,6 +15,7 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 from graph.operational_intelligence.models import EvidenceRef
+from shared.common.all_rows import allows_all_rows
 
 
 MAX_AUTHOR_DELEGATION_READS = 50
@@ -25,6 +26,7 @@ _ACTION = "communication.author"
 class DelegationLookup(Protocol):
     async def find_by_id(self, record_id: str) -> dict[str, Any] | None: ...
 
+    @allows_all_rows
     async def find_many(
         self, filters: dict[str, Any], limit: int
     ) -> list[dict[str, Any]]: ...

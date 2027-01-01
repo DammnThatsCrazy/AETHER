@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from weakref import WeakKeyDictionary
 from typing import AsyncIterator, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 from governance.security.repositories import _ScopedRepo
@@ -119,7 +120,7 @@ class VerificationChallengeRepository(_ScopedRepo):
         self, tenant_id: str, identifier_hash: str
     ) -> list[dict]:
         rows = await self.list_for_tenant(
-            tenant_id, extra={"identifier_hash": identifier_hash}
+            tenant_id, extra={"identifier_hash": identifier_hash}, limit=ALL_ROWS
         )
         return [r for r in rows if r.get("state") in _ACTIVE_CHALLENGE_STATES]
 
@@ -401,7 +402,7 @@ class VerificationEvidenceRepository(_ScopedRepo):
         self, tenant_id: str, canonical_entity_id: str
     ) -> list[dict]:
         return await self.list_for_tenant(
-            tenant_id, extra={"canonical_entity_id": canonical_entity_id}
+            tenant_id, extra={"canonical_entity_id": canonical_entity_id}, limit=ALL_ROWS
         )
 
     async def revoke(

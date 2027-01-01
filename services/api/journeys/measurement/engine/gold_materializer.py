@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID
 
+from shared.common.all_rows import ALL_ROWS
 from shared.cis.clickhouse import ClickHouseClient
 from intelligence.computation.campaign import (
     CampaignAggregates,
@@ -74,7 +75,7 @@ async def materialize_campaign_performance_daily(
         tenant_id,
         period_start=period_start,
         period_end=period_end,
-        limit=10000,
+        limit=ALL_ROWS,
     )
 
     by_campaign: dict[str, dict[str, Any]] = {}
@@ -509,7 +510,7 @@ async def backfill_tenant(
         current += timedelta(days=1)
 
     try:
-        journeys = await journey_repo.list_current(tenant_id, limit=10000)
+        journeys = await journey_repo.list_current(tenant_id, limit=ALL_ROWS)
         for journey in journeys:
             jid = journey.get("journey_id")
             try:

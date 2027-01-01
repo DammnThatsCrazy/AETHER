@@ -2163,7 +2163,10 @@ async def graph_health(
         effective_tenant_id = tenant.tenant_id
 
     # Scoped to the resolved tenant (own tenant, or a Kyber-authorised target).
-    all_verts = await graph.get_vertices_for_tenant(effective_tenant_id, limit=10000)
+    cap = 10_000
+    all_verts = await graph.get_vertices_for_tenant(effective_tenant_id, limit=cap + 1)
+    truncated = len(all_verts) > cap
+    all_verts = all_verts[:cap]
     all_edges: list[Edge] = []
     for v in all_verts:
         all_edges.extend(await graph.get_edges(v.vertex_id, direction="out"))
@@ -2181,6 +2184,8 @@ async def graph_health(
             "backend_mode": "neptune" if getattr(graph, "_mode", "local") == "neptune" else "local",
             "node_count": total_nodes,
             "edge_count": total_edges,
+            # True: the graph is larger than this read, so the counts are a floor.
+            "truncated": truncated,
             "layer_counts": layer_counts,
             "layers_with_data": layers_with_data,
             "all_four_layers_present": all_layers_present,

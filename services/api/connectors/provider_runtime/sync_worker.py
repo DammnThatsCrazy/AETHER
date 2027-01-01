@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from connectors.provider_runtime.connection import SCHEDULED_SYNC_STATES
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 from shared.temporal import try_parse_instant
 
@@ -146,7 +147,7 @@ class ProviderSyncRunner:
             "skipped": 0,
         }
         try:
-            rows = await self._connections().find_many(filters={}, limit=10000)
+            rows = await self._connections().find_many(filters={}, limit=ALL_ROWS)
         except Exception as exc:  # pragma: no cover - best-effort sweep
             logger.warning(f"provider sync scheduler scan failed: {exc}")
             metrics.increment("provider_sync_scheduler_scan_error_total")

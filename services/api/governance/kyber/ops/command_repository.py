@@ -32,6 +32,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 #: Command statuses that mean the command has not reached a resting state.
 #: ``executed_unverified`` is deliberately in this set: a command whose
@@ -103,13 +104,14 @@ class CommandRepository(BaseRepository):
         if not command_type or not idempotency_key:
             return None
         rows = await self.find_many(
-            {"command_type": command_type, "idempotency_key": idempotency_key}, limit=50
+            {"command_type": command_type, "idempotency_key": idempotency_key}, limit=ALL_ROWS
         )
         if not rows:
             return None
         rows.sort(key=lambda row: str(row.get("created_at") or ""))
         return rows[0]
 
+    @allows_all_rows
     async def list_by_status(
         self,
         status: Optional[str] = None,

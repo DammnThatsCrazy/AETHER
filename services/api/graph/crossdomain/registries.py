@@ -11,6 +11,7 @@ import uuid
 from typing import Optional
 
 from repositories.repos import TenantOwnedRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -32,7 +33,7 @@ class InstitutionRegistry(TenantOwnedRepository):
         return await self.find_many(filters={"institution_type": institution_type}, limit=limit)
 
     async def search(self, query: str, limit: int = 50) -> list[dict]:
-        all_records = await self.find_many(limit=2000)
+        all_records = await self.find_many(limit=ALL_ROWS)
         q = query.lower()
         return [r for r in all_records
                 if q in r.get("canonical_name", "").lower()
@@ -87,7 +88,7 @@ class InstrumentRegistry(TenantOwnedRepository):
         return await self.find_many(filters={"issuer_id": issuer_id}, limit=limit)
 
     async def search(self, query: str, limit: int = 50) -> list[dict]:
-        all_records = await self.find_many(limit=5000)
+        all_records = await self.find_many(limit=ALL_ROWS)
         q = query.lower()
         return [r for r in all_records
                 if q in r.get("symbol", "").lower()
@@ -214,12 +215,13 @@ class CrossDomainLinkRepository(TenantOwnedRepository):
         data.setdefault("created_at", utc_now())
         return await self.upsert(record_id, data, self._owner(tenant_id))
 
+    @allows_all_rows
     async def list_for_entity(self, entity_id: str, limit: int = 100) -> list[dict]:
-        all_links = await self.find_many(limit=5000)
+        all_links = await self.find_many(limit=ALL_ROWS)
         return [l for l in all_links
                 if l.get("source_entity_id") == entity_id
                 or l.get("target_entity_id") == entity_id][:limit]
 
     async def list_high_confidence(self, min_confidence: float = 0.7, limit: int = 200) -> list[dict]:
-        all_links = await self.find_many(limit=5000)
+        all_links = await self.find_many(limit=ALL_ROWS)
         return [l for l in all_links if l.get("confidence", 0) >= min_confidence][:limit]

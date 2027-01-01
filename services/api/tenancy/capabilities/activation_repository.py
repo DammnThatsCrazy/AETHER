@@ -15,6 +15,7 @@ import uuid
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 ACTIVATION_TABLE = "capability_activation_states"
@@ -51,13 +52,13 @@ class ActivationStateRepo(BaseRepository):
                 "environment": environment,
                 "capability": capability,
             },
-            limit=500,
+            limit=ALL_ROWS,
         )
         return sorted(rows, key=lambda r: int(r.get("state_version", 0)), reverse=True)
 
     async def current_for_tenant(self, tenant_id: str) -> list[dict]:
         return await self.find_many(
-            filters={"tenant_id": tenant_id, "superseded": False}, limit=1000
+            filters={"tenant_id": tenant_id, "superseded": False}, limit=ALL_ROWS
         )
 
     async def current_page(

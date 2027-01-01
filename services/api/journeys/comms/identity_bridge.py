@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from repositories.repos import BaseRepository
 from journeys.comms.mailbox import build_email_alias, identity_confidence_for_alias
+from shared.common.all_rows import ALL_ROWS
 
 # resolved: linked to a canonical entity · provisional: preserved, awaiting
 # review · unresolved: no evidence to link yet · superseded: repointed by merge
@@ -260,7 +261,7 @@ class ProviderIdentityBridge:
         state rebuild for the surviving entity so Profile360/Campaign360 reflect
         the merged identity.
         """
-        rows = await self.repo.list_for_entity(tenant_id, from_entity_id, limit=1000)
+        rows = await self.repo.list_for_entity(tenant_id, from_entity_id, limit=ALL_ROWS)
         for row in rows:
             row["canonical_entity_id"] = to_entity_id
             row["resolution_method"] = "identity_merge"

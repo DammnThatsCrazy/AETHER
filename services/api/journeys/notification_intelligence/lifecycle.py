@@ -13,6 +13,7 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 from journeys.notification_intelligence.models import (
     NotificationLifecycleState,
@@ -174,7 +175,7 @@ async def start_sla_worker(repo=None, producer=None, config_repo=None) -> None:
             now_iso = datetime.now(timezone.utc).isoformat()
             overdue = await _repo.find_many(filters={
                 "lifecycle_state": NotificationLifecycleState.OPERATOR_REVIEW.value,
-            })
+            }, limit=ALL_ROWS)
             for record in overdue:
                 expires_at = record.get("expires_at")
                 if not expires_at:

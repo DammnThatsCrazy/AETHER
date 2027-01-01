@@ -16,6 +16,7 @@ import uuid
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import ForbiddenError, NotFoundError, utc_now
 from shared.logger.logger import get_logger
 
@@ -80,7 +81,7 @@ class RewardCampaignRepository(BaseRepository):
 
     async def get_active_for_event(self, tenant_id: str, project_id: Optional[str] = None) -> list[dict]:
         filters: dict = {"tenant_id": tenant_id, "status": "active"}
-        records = await self.find_many(filters=filters, limit=200)
+        records = await self.find_many(filters=filters, limit=ALL_ROWS)
         if project_id:
             records = [r for r in records if r.get("project_id") in (None, project_id)]
         return records
@@ -112,7 +113,7 @@ class RewardRuleRepository(BaseRepository):
         return record
 
     async def list_for_campaign(self, campaign_id: str, tenant_id: str) -> list[dict]:
-        records = await self.find_many(filters={"tenant_id": tenant_id, "campaign_id": campaign_id}, limit=100)
+        records = await self.find_many(filters={"tenant_id": tenant_id, "campaign_id": campaign_id}, limit=ALL_ROWS)
         return sorted(records, key=lambda r: (r.get("priority", 0), r.get("created_at", "")))
 
     async def set_active(self, rule_id: str, tenant_id: str, active: bool) -> dict:
@@ -175,7 +176,7 @@ class RewardDecisionRepository(BaseRepository):
         actor_key = user_id or wallet_address or ""
         records = await self.find_many(
             filters={"tenant_id": tenant_id, "campaign_id": campaign_id, "eligible": True},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         if not actor_key:
             return len(records)
@@ -196,7 +197,7 @@ class RewardDecisionRepository(BaseRepository):
             return None
         records = await self.find_many(
             filters={"tenant_id": tenant_id, "campaign_id": campaign_id, "eligible": True},
-            limit=10000,
+            limit=ALL_ROWS,
             sort_by="created_at",
             sort_order="desc",
         )
@@ -450,7 +451,7 @@ class RewardAuditEvidenceRepository(BaseRepository):
         """Return a non-revoked evidence entry for (tenant, chain, contract), or None."""
         records = await self.find_many(
             filters={"tenant_id": tenant_id, "contract_address": (contract_address or "").lower()},
-            limit=100,
+            limit=ALL_ROWS,
         )
         for r in records:
             if int(r.get("chain_id", -1)) == int(chain_id) and r.get("status") != "revoked":

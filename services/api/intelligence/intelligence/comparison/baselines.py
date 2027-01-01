@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 from intelligence.expectations.baseline_builder import BaselineBuilder
@@ -87,7 +88,7 @@ class StoredBaselineRepository(TenantScopedComparisonRepository):
         return await self.get_scoped(tenant_id, self._key(baseline_id, version))
 
     async def latest(self, tenant_id: str, baseline_id: str) -> Optional[dict[str, Any]]:
-        rows = await self.list_scoped(tenant_id, {"baseline_id": baseline_id}, limit=500)
+        rows = await self.list_scoped(tenant_id, {"baseline_id": baseline_id}, limit=ALL_ROWS)
         if not rows:
             return None
         return max(rows, key=lambda r: int(r.get("version", 0)))
@@ -345,7 +346,7 @@ class BaselineResolver:
         # Self-history projection via the expectations statistical builder.
         target = spec.subject or subject
         events = await self._collector._analytics.query_events(
-            tenant_id, {"user_id": target.subject_id}, limit=500
+            tenant_id, {"user_id": target.subject_id}, limit=ALL_ROWS
         )
         history = [
             {"ts": _epoch(e), "model": e.get("event_type", ""), "batch_size": 1}

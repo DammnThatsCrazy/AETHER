@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import NotFoundError, utc_now
 from shared.logger.logger import get_logger, metrics
 from journeys.notification_intelligence.models import NotificationSeverity
@@ -205,7 +206,7 @@ async def _find_dedupe_target(
     """Unread, non-archived row for (tenant, dedupe_key) created within the
     dedupe window — or None."""
     candidates = await repo.find_many(
-        filters={"tenant_id": tenant_id, "dedupe_key": dedupe_key}, limit=50
+        filters={"tenant_id": tenant_id, "dedupe_key": dedupe_key}, limit=ALL_ROWS
     )
     window_start = now - timedelta(hours=DEDUPE_WINDOW_HOURS)
     for row in candidates:

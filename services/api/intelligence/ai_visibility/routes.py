@@ -67,6 +67,7 @@ from .store import (
     stored_listings,
     now_iso,
 )
+from shared.common.all_rows import ALL_ROWS
 
 PREFIX = "/v1/ai-visibility"
 router = APIRouter()
@@ -100,7 +101,7 @@ async def _set(tenant_id: str, set_id: str) -> QuestionSet:
 
 
 async def _facts(tenant_id: str) -> list[BrandFact]:
-    return [BrandFact.from_dict(r) for r in await BrandFactRepository().list(tenant_id, limit=1000)]
+    return [BrandFact.from_dict(r) for r in await BrandFactRepository().list(tenant_id, limit=ALL_ROWS)]
 
 
 async def _own(tenant_id: str) -> Optional[Brand]:
@@ -207,7 +208,7 @@ async def install_tenant_zero(request: Request, body: TenantZeroBody) -> dict[st
     if not await QuestionSetRepository().save(tenant_id, qs.to_dict(), expected_revision=None):
         raise HTTPException(status_code=409, detail="the tenant-zero question set is already installed")
     repo = BrandFactRepository()
-    have = {r.get("fact_id") for r in await repo.list(tenant_id, limit=1000)}
+    have = {r.get("fact_id") for r in await repo.list(tenant_id, limit=ALL_ROWS)}
     added = [f for f in facts if f.fact_id not in have]
     for f in added:
         await repo.put(tenant_id, f.fact_id, f.to_dict())
@@ -315,7 +316,7 @@ async def put_facts(request: Request, body: FactsBody) -> dict[str, Any]:
         raise _bad(exc) from exc
     repo = BrandFactRepository()
     keep = {f.fact_id for f in facts}
-    stale = [r["id"] for r in await repo.list(tenant_id, limit=1000) if r.get("fact_id") not in keep]
+    stale = [r["id"] for r in await repo.list(tenant_id, limit=ALL_ROWS) if r.get("fact_id") not in keep]
     if stale:
         await repo.delete_for_tenant_where(tenant_id, "id", stale)
     for f in facts:
@@ -643,7 +644,7 @@ async def transition_fix(request: Request, fix_id: str, body: TransitionBody) ->
 async def list_fixes(request: Request, state: Optional[str] = Query(default=None, max_length=20)) -> dict[str, Any]:
     require_permission(request, "analytics")
     filters = {"state": state} if state else {}
-    return {"fixes": await FixRepository().list(active_tenant_id(request), limit=500, **filters)}
+    return {"fixes": await FixRepository().list(active_tenant_id(request), limit=ALL_ROWS, **filters)}
 
 
 # ---------------------------------------------------------------- harness

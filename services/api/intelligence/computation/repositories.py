@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.freshness.source_watermarks import advances_watermark
 
 # --------------------------------------------------------------------------- #
@@ -380,6 +381,7 @@ class ComputedResultsRepository:
         )
         return json.loads(row["data"]) if row else None
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, *, definition_id: Optional[str] = None,
         include_superseded: bool = False, limit: int = 100,
@@ -406,6 +408,7 @@ class ComputedResultsRepository:
             got = await pool.fetch(q, tenant_id, limit)
         return [json.loads(r["data"]) for r in got]
 
+    @allows_all_rows
     async def list_for_subject(
         self, tenant_id: str, subject_type: str, subject_id: str, *,
         include_superseded: bool = False, limit: int = 100,

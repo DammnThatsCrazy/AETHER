@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.service.commerce.analytics")
@@ -71,7 +72,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id, "provider": service_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         settled = [
             r for r in rows
@@ -104,7 +105,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         matching = [
             r for r in rows
@@ -155,7 +156,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window("30d")
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         settled_30d = [
             r for r in rows
@@ -193,7 +194,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         if cutoff:
             rows = [r for r in rows if r.get("occurred_at", "") >= cutoff.isoformat()]

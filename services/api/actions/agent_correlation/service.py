@@ -17,6 +17,7 @@ from actions.agent_correlation.repository import (
     CorrelationVerdictRepository,
 )
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.agents.pause import refuse_when_paused
 from shared.integration_contracts.correlation import CorrelationObservation
 from shared.integration_contracts.correlation_token import issue_correlation_token, verify_correlation_token
@@ -64,7 +65,7 @@ class AccountBindingRepository(BaseRepository):
         })
 
     async def all_for(self, tenant_id: str) -> dict[str, AccountBinding]:
-        rows = await self.find_many({"tenant_id": tenant_id}, limit=200)
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
         return {
             r["provider_family"]: AccountBinding(r["source_account_key"], r["source_account_realm"])
             for r in rows

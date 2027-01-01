@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 from .audit_ledger import audit_ledger
@@ -47,7 +48,7 @@ class TenantIsolationVerifier:
     async def _check_resource(self, scope: str, table: str) -> dict[str, Any]:
         repo = _TableRepo(table)
         try:
-            rows = await repo.find_many(limit=2000)
+            rows = await repo.find_many(limit=ALL_ROWS)
         except Exception as exc:  # pragma: no cover - defensive
             return {
                 "check": scope, "table": table, "status": "warn",

@@ -28,6 +28,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger, metrics
 from shared.outbox import (
     GenericOutboxWorker,
@@ -100,6 +101,7 @@ class CardLinkedGraphOutboxRepository:
 
     # ── GenericOutboxWorker repo contract ────────────────────────────────────
 
+    @allows_all_rows
     async def find_many(
         self,
         *,
@@ -122,7 +124,8 @@ class CardLinkedGraphOutboxRepository:
     async def get(self, outbox_id: str) -> Optional[dict]:
         return await self._store.get(outbox_id)
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 100_000) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         rows = await self._store.find(tenant_id=tenant_id)
         rows.sort(key=lambda r: r.get("created_at") or "")
         return rows[:limit]
@@ -215,7 +218,7 @@ class CardLinkedGraphProjectionOutbox:
         )
 
         flows = await get_card_linked_repositories().flows.list_for_tenant(
-            tenant_id, limit=100_000
+            tenant_id, limit=ALL_ROWS
         )
         return [f for f in flows if should_project(f)]
 

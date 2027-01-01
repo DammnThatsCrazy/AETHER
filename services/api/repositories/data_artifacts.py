@@ -53,6 +53,7 @@ from ingestion.data_exchange.retention import (
     DURABLE_BYTE_STATUSES,
     TOMBSTONE_STATUSES,
 )
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, ConflictError, NotFoundError
 from shared.temporal.instant import coerce_utc_lenient
 
@@ -473,6 +474,7 @@ class DataArtifactRepository:
             raise NotFoundError("data exchange artifact")
         return self._meta_from(dict(record))
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,

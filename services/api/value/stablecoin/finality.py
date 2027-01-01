@@ -29,6 +29,7 @@ from value.stablecoin.foundation import (
     make_event,
     utc_now_iso,
 )
+from shared.common.all_rows import ALL_ROWS
 
 _REORGABLE_STATES = ("provisional", "confirmed")
 
@@ -106,7 +107,7 @@ class FinalityEngine:
         for state in _REORGABLE_STATES:
             rows = await self.observations.find_many(
                 {"tenant_id": tenant_id, "chain_id": chain_id, "finality_status": state},
-                limit=10_000,
+                limit=ALL_ROWS,
             )
             for row in rows:
                 block = row.get("block_number")
@@ -134,7 +135,7 @@ class FinalityEngine:
         for state in _REORGABLE_STATES:
             rows = await self.observations.find_many(
                 {"tenant_id": tenant_id, "chain_id": chain_id, "finality_status": state},
-                limit=10_000,
+                limit=ALL_ROWS,
             )
             for row in rows:
                 block = row.get("block_number")

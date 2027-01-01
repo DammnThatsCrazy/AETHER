@@ -21,6 +21,7 @@ from fastapi import APIRouter, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from governance.security.request_context import require_kyber_operator
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     APIResponse,
     BadRequestError,
@@ -289,7 +290,7 @@ async def _shopify_tenant_for(raw_body: bytes, headers: dict[str, str]) -> Optio
     except (TypeError, ValueError, AttributeError):
         return None
     rows = await connector_service.repo.find_many(
-        filters={"connector_type": "shopify"}, limit=10000,
+        filters={"connector_type": "shopify"}, limit=ALL_ROWS,
     )
     tenants = {
         row["tenant_id"] for row in rows

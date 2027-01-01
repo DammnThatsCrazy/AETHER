@@ -13,6 +13,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from repositories.repos import _IN_MEMORY_STORES, get_pool
+from shared.common.all_rows import allows_all_rows
 
 _TABLE = "semantic_replay_jobs"
 
@@ -82,6 +83,7 @@ class SemanticReplayJobRepository:
             "progress": _as_dict(row["progress"]),
         }
 
+    @allows_all_rows
     async def list_by_tenant(self, tenant_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         pool = await self._pool()
         if pool is None:

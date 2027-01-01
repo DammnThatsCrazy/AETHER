@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from contextvars import ContextVar
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import ConflictError
 from shared.logger.logger import get_logger
 
@@ -1273,9 +1274,11 @@ class _InMemoryGraphBackend:
                 return matched[:cap], True
         return matched, False
 
+    @allows_all_rows
     async def get_all_vertices(self, limit: int = 1000) -> list["Vertex"]:
         return list(self._vertices.values())[:limit]
 
+    @allows_all_rows
     async def get_vertices_for_tenant(
         self, tenant_id: str, limit: int = 1000, *, vertex_type: Optional[str] = None
     ) -> list["Vertex"]:
@@ -1773,6 +1776,7 @@ class _PostgresGraphBackend:
         truncated = len(rows) > cap
         return [self._edge_from_row(row) for row in rows[:cap]], truncated
 
+    @allows_all_rows
     async def get_all_vertices(self, limit: int = 1000) -> list[Vertex]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -1780,6 +1784,7 @@ class _PostgresGraphBackend:
             )
         return [self._vertex_from_row(r) for r in rows]
 
+    @allows_all_rows
     async def get_vertices_for_tenant(
         self, tenant_id: str, limit: int = 1000, *, vertex_type: Optional[str] = None
     ) -> list[Vertex]:
@@ -2031,9 +2036,8 @@ class _NeptuneGraphBackend:
             )
         except StopIteration:
             return None
-        except Exception as e:
-            logger.error(f"Neptune get_vertex error for {vertex_id}: {e}")
-            return None
+        except Exception as exc:
+            raise RuntimeError(f"Neptune vertex read failed for {vertex_id}") from exc
 
     async def get_vertex_for_tenant(
         self, tenant_id: str, vertex_id: str,
@@ -2188,8 +2192,8 @@ class _NeptuneGraphBackend:
                         if k not in (T.id, T.label)
                     },
                 ))
-        except Exception as e:
-            logger.error(f"Neptune get_neighbors error for {vertex_id}: {e}")
+        except Exception as exc:
+            raise RuntimeError(f"Neptune neighbor read failed for {vertex_id}") from exc
         return results
 
     async def k_hop_neighbors(
@@ -2224,8 +2228,8 @@ class _NeptuneGraphBackend:
                         if k not in (T.id, T.label)
                     },
                 ))
-        except Exception as e:
-            logger.error(f"Neptune k_hop_neighbors error for {vertex_id}: {e}")
+        except Exception as exc:
+            raise RuntimeError(f"Neptune k-hop read failed for {vertex_id}") from exc
         return results
 
     async def get_edges(
@@ -2271,8 +2275,8 @@ class _NeptuneGraphBackend:
                         properties=props,
                         created_at=created,
                     ))
-        except Exception as e:
-            logger.error(f"Neptune get_edges error for {vertex_id}: {e}")
+        except Exception as exc:
+            raise RuntimeError(f"Neptune edge read failed for {vertex_id}") from exc
         return results
 
     async def get_edges_for_tenant(
@@ -2340,6 +2344,7 @@ class _NeptuneGraphBackend:
         except Exception as exc:
             raise RuntimeError("Neptune tenant-scoped edge read failed") from exc
 
+    @allows_all_rows
     async def get_all_vertices(self, limit: int = 1000) -> list["Vertex"]:
         g = await self._ensure_connected()
         results: list[Vertex] = []
@@ -2354,10 +2359,11 @@ class _NeptuneGraphBackend:
                         if k not in (T.id, T.label)
                     },
                 ))
-        except Exception as e:
-            logger.error(f"Neptune get_all_vertices error: {e}")
+        except Exception as exc:
+            raise RuntimeError("Neptune vertex read failed") from exc
         return results
 
+    @allows_all_rows
     async def get_vertices_for_tenant(
         self, tenant_id: str, limit: int = 1000, *, vertex_type: Optional[str] = None
     ) -> list["Vertex"]:
@@ -2383,8 +2389,8 @@ class _NeptuneGraphBackend:
                         if k not in (T.id, T.label)
                     },
                 ))
-        except Exception as e:
-            logger.error(f"Neptune get_vertices_for_tenant error: {e}")
+        except Exception as exc:
+            raise RuntimeError("Neptune tenant-scoped vertex read failed") from exc
         return results
 
     async def delete_tenant_data(self, tenant_id: str) -> int:
@@ -2430,8 +2436,8 @@ class _NeptuneGraphBackend:
             if self._connection and hasattr(self._connection, '_client'):
                 result = self._connection._client.submit(gremlin).all().result()
                 return [dict(r) if hasattr(r, 'items') else {"value": r} for r in result]
-        except Exception as e:
-            logger.error(f"Neptune raw query error: {e}")
+        except Exception as exc:
+            raise RuntimeError("Neptune raw query failed") from exc
         return []
 
     async def upsert_vertex(self, vertex: Vertex) -> str:

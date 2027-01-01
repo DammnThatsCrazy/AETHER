@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.certification.readiness import CredentialReadiness as R
 from shared.certification.readiness import readiness_rank
 from shared.logger.logger import get_logger, metrics
@@ -97,8 +98,9 @@ class CapabilityLifecycleAuthority:
     async def states_for_tenant(self, tenant_id: str) -> list[dict]:
         return await self._repo.current_for_tenant(tenant_id)
 
+    @allows_all_rows
     async def states_all_tenants(
-        self, limit: int = 1000, after_id: Optional[str] = None
+        self, limit: int = ALL_ROWS, after_id: Optional[str] = None
     ) -> list[dict]:
         """Keyset page of cross-tenant current states (see current_page)."""
         return await self._repo.current_page(limit=limit, after_id=after_id)

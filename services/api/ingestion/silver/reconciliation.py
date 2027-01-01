@@ -23,6 +23,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.graph.graph import GraphClient
 from shared.logger.logger import get_logger
 
@@ -91,7 +92,7 @@ class SilverReconciliationWorker:
 
     async def _find_orphaned_vertices(self, tenant_id: str) -> list[str]:
         """Return IDs of the tenant's vertices that have no edges at all."""
-        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=10000)
+        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=ALL_ROWS)
         orphaned: list[str] = []
         for v in tenant_verts:
             in_edges = await self._graph.get_edges(v.vertex_id, direction="in")
@@ -102,7 +103,7 @@ class SilverReconciliationWorker:
 
     async def _find_duplicate_edges(self, tenant_id: str) -> list[tuple[str, str, str]]:
         """Return (from, to, type) tuples for edge pairs that appear more than once."""
-        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=10000)
+        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=ALL_ROWS)
         seen: dict[tuple[str, str, str], int] = {}
         duplicates: list[tuple[str, str, str]] = []
 
@@ -118,7 +119,7 @@ class SilverReconciliationWorker:
 
     async def _find_missing_projections(self, tenant_id: str) -> list[str]:
         """Return vertex IDs of types that should have projection edges but don't."""
-        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=10000)
+        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=ALL_ROWS)
         missing: list[str] = []
         for v in tenant_verts:
             if v.vertex_type not in _EXPECTED_PROJECTION_VERTEX_TYPES:
@@ -131,7 +132,7 @@ class SilverReconciliationWorker:
 
     async def _find_stale_identity_versions(self, tenant_id: str) -> list[str]:
         """Return vertex IDs that appear to be superseded but lack a superseded_at property."""
-        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=10000)
+        tenant_verts = await self._graph.get_vertices_for_tenant(tenant_id, limit=ALL_ROWS)
         stale: list[str] = []
         for v in tenant_verts:
             in_edges = await self._graph.get_edges(v.vertex_id, direction="in")

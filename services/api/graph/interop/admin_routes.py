@@ -11,6 +11,7 @@ from repositories.interop_repos import (
     InteropProviderCheckpointRepo,
     SecurityPolicySnapshotRepo,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import Permissions
 from shared.common.common import ForbiddenError
 from graph.interop.correlation import CorrelationEngine
@@ -38,7 +39,7 @@ def _gate(request: Request) -> None:
 async def providers_health(request: Request):
     """Adapter descriptors + checkpoint lag per provider."""
     _gate(request)
-    checkpoints = await InteropProviderCheckpointRepo().find_many(limit=500)
+    checkpoints = await InteropProviderCheckpointRepo().find_many(limit=ALL_ROWS)
     by_provider: dict[str, list[dict]] = {}
     for checkpoint in checkpoints:
         by_provider.setdefault(checkpoint["provider_id"], []).append(checkpoint)

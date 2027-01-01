@@ -30,6 +30,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger
@@ -2785,11 +2786,11 @@ class IdentityResolutionService:
         """
         if entity_id:
             observations = await self._repo.get_observations_for_entity(
-                tenant_id, entity_id, limit=500
+                tenant_id, entity_id, limit=ALL_ROWS
             )
         elif event_ids:
             observations = await self._repo.get_observations_for_events(
-                tenant_id, event_ids, limit=500
+                tenant_id, event_ids, limit=ALL_ROWS
             )
         else:
             return {

@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 import uuid
 
+from shared.common.all_rows import ALL_ROWS
 from shared.events.events import Event, EventConsumer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType
 from shared.logger.logger import get_logger, metrics
@@ -309,7 +310,7 @@ class DelegationProjector:
                         "grantor_entity_id": record["grantor_entity_id"],
                         "grantee_entity_id": record["grantee_entity_id"],
                     },
-                    limit=1000,
+                    limit=ALL_ROWS,
                 )
                 now = datetime.now(timezone.utc).isoformat()
                 remaining = next((

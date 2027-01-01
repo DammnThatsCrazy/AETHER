@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any, Optional, Sequence
 
 from repositories.repos import get_pool
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.repository.typed")
@@ -229,6 +230,7 @@ class TypedTableRepository:
         if col not in self.columns and col not in ("created_at", "updated_at"):
             raise ValueError(f"unknown column for {self.table_name}: {col!r}")
 
+    @allows_all_rows
     async def find_many(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -290,7 +292,8 @@ class TypedTableRepository:
         )
         return int(row["n"]) if row else 0
 
-    async def distinct_tenant_ids(self, limit: int = 10000) -> list[str]:
+    @allows_all_rows
+    async def distinct_tenant_ids(self, limit: int = ALL_ROWS) -> list[str]:
         """Distinct tenant_ids present in this table (cross-tenant enumeration).
 
         Mirrors ``BaseRepository.distinct_tenant_ids`` for Alembic-owned typed

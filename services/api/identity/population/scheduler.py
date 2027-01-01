@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 from identity.population.registry import population_repo, membership_repo
@@ -30,7 +31,7 @@ snapshot_repo = SnapshotRepository()
 async def take_snapshot(tenant_id: str) -> dict:
     """Take a point-in-time snapshot of all populations for a tenant."""
     now = utc_now().isoformat()
-    populations = await population_repo.query_populations(tenant_id=tenant_id, limit=10000)
+    populations = await population_repo.query_populations(tenant_id=tenant_id, limit=ALL_ROWS)
 
     snapshot_records = []
     for pop in populations:

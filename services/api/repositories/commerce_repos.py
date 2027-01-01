@@ -12,6 +12,7 @@ import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 
 
@@ -106,7 +107,7 @@ class ApprovalsRepository(BaseRepository):
     async def list_expired(self, tenant_id: str) -> list[dict[str, Any]]:
         now = utc_now().isoformat()
         all_pending = await self.find_many(
-            filters={"tenant_id": tenant_id, "status": "pending"}, limit=1000
+            filters={"tenant_id": tenant_id, "status": "pending"}, limit=ALL_ROWS
         )
         return [r for r in all_pending if r.get("expires_at", "9999") < now]
 
@@ -121,7 +122,7 @@ class ApprovalsRepository(BaseRepository):
 
     async def count_pending(self, tenant_id: str) -> int:
         records = await self.find_many(
-            filters={"tenant_id": tenant_id, "status": "pending"}, limit=10000
+            filters={"tenant_id": tenant_id, "status": "pending"}, limit=ALL_ROWS
         )
         return len(records)
 
@@ -156,8 +157,9 @@ class ApprovalDecisionsRepository(BaseRepository):
         )
         return row is not None
 
+    @allows_all_rows
     async def list_for_executions(
-        self, *, tenant_id: str, execution_ids: list[str], limit: int = 1000
+        self, *, tenant_id: str, execution_ids: list[str], limit: int = ALL_ROWS
     ) -> list[dict[str, Any]]:
         """Return decisions bound to exact execution IDs inside one tenant."""
         selected_ids = list(dict.fromkeys(value for value in execution_ids if value))[:500]
@@ -167,7 +169,7 @@ class ApprovalDecisionsRepository(BaseRepository):
 
         pool = await self._ensure_pool()
         if pool is None:
-            rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=10000)
+            rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
             selected = [
                 row
                 for row in rows
@@ -250,7 +252,7 @@ class EntitlementsRepository(BaseRepository):
         now = utc_now().isoformat()
         records = await self.find_many(
             filters={"tenant_id": tenant_id, "granted_to": agent_id, "status": "active"},
-            limit=200,
+            limit=ALL_ROWS,
         )
         return [
             r for r in records
@@ -308,7 +310,7 @@ class SettlementsRepository(BaseRepository):
             datetime.now(timezone.utc) - timedelta(seconds=timeout_seconds)
         ).isoformat()
         records = await self.find_many(
-            filters={"tenant_id": tenant_id}, limit=500
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS
         )
         return [
             r for r in records
@@ -355,7 +357,7 @@ class ResourcesRepository(BaseRepository):
         filters: dict[str, Any] = {"active": True}
         if tenant_id:
             filters["tenant_id"] = tenant_id
-        return await self.find_many(filters=filters, limit=500)
+        return await self.find_many(filters=filters, limit=ALL_ROWS)
 
     async def find_by_path_pattern(
         self, path: str, tenant_id: Optional[str] = None
@@ -364,7 +366,7 @@ class ResourcesRepository(BaseRepository):
         filters: dict[str, Any] = {"active": True}
         if tenant_id:
             filters["tenant_id"] = tenant_id
-        records = await self.find_many(filters=filters, limit=500)
+        records = await self.find_many(filters=filters, limit=ALL_ROWS)
         for record in records:
             pattern = record.get("path_pattern", "")
             if pattern and re.match(pattern, path):
@@ -403,14 +405,14 @@ class PoliciesRepository(BaseRepository):
 
     async def list_active_for_tenant(self, tenant_id: str) -> list[dict[str, Any]]:
         return await self.find_many(
-            filters={"tenant_id": tenant_id, "active": True}, limit=200
+            filters={"tenant_id": tenant_id, "active": True}, limit=ALL_ROWS
         )
 
     async def list_by_rule_type(
         self, rule_type: str, tenant_id: str
     ) -> list[dict[str, Any]]:
         records = await self.find_many(
-            filters={"tenant_id": tenant_id, "active": True}, limit=200
+            filters={"tenant_id": tenant_id, "active": True}, limit=ALL_ROWS
         )
         return [r for r in records if r.get("rule_type") == rule_type]
 
@@ -468,7 +470,7 @@ class FacilitatorsRepository(BaseRepository):
         return record
 
     async def list_active(self) -> list[dict[str, Any]]:
-        return await self.find_many(filters={"active": True}, limit=100)
+        return await self.find_many(filters={"active": True}, limit=ALL_ROWS)
 
     async def list_healthy(self) -> list[dict[str, Any]]:
         records = await self.list_active()

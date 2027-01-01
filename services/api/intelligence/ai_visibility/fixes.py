@@ -23,6 +23,7 @@ from uuid import uuid4
 
 from .contracts import RECOMMENDING, Brand, ContractError, digest, normalize_domain
 from .store import FixRepository, now_iso
+from shared.common.all_rows import ALL_ROWS
 
 INTENT_VALUE = {"pricing": 1.0, "best_x": 0.9, "x_vs_y": 0.9, "alternatives": 0.9, "branded_fact": 0.8,
                 "problem": 0.7, "integration": 0.6, "review": 0.6, "how_to": 0.5, "other": 0.4}
@@ -330,7 +331,7 @@ class FixService:
                     elif c.get("verdict") == "correct":
                         by_fact[c.get("fact_id")].append(True)
         changed = []
-        for fix in await self.repo.list(tenant_id, limit=1000):
+        for fix in await self.repo.list(tenant_id, limit=ALL_ROWS):
             if fix.get("state") not in ("shipped", "verified"):
                 continue
             qid = fix.get("question_id")
@@ -375,7 +376,7 @@ class FixService:
         present |= {(k, u, None) for k, u, _ in present}
         kinds = {(f.get("kind"), f.get("crawler")) for f in found} | {(f.get("kind"), None) for f in found}
         changed = []
-        for fix in await self.repo.list(tenant_id, limit=1000):
+        for fix in await self.repo.list(tenant_id, limit=ALL_ROWS):
             check = fix.get("check")
             if fix.get("state") not in ("shipped", "verified") or not check:
                 continue
@@ -394,7 +395,7 @@ class FixService:
         """Check shipped/verified listing correction requests against a new listing check."""
         stale = {l["url"]: bool(l.get("stale")) for l in listings if not l.get("unreadable")}
         changed = []
-        for fix in await self.repo.list(tenant_id, limit=1000):
+        for fix in await self.repo.list(tenant_id, limit=ALL_ROWS):
             is_request = (fix.get("check") == "third_party_listing"
                           or fix.get("fix_kind") == "third_party_correction_request")
             if fix.get("state") not in ("shipped", "verified") or not is_request or fix.get("target_url") not in stale:
@@ -409,7 +410,7 @@ class FixService:
         failed = {f.get("step") for f in run.get("failures") or []}
         task_id = (run.get("task") or {}).get("task_id")
         changed = []
-        for fix in await self.repo.list(tenant_id, limit=1000):
+        for fix in await self.repo.list(tenant_id, limit=ALL_ROWS):
             if fix.get("state") not in ("shipped", "verified") or fix.get("gap_kind") != "agent_install_failure":
                 continue
             fix_task = (fix.get("evidence") or {}).get("task_id")

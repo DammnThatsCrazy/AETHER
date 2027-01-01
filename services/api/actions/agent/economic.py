@@ -20,6 +20,7 @@ from repositories.repos import (
 )
 from value.economic.operation_linkage import agent_intent_operation_link
 from value.value.models import to_decimal
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -347,7 +348,7 @@ class AgentEconomicViews:
         # Delegations where this agent is the grantor (it delegated to others)
         granted = await self._delegations.find_many(
             filters={"grantor_entity_id": agent_id, "tenant_id": tenant_id},
-            limit=200,
+            limit=ALL_ROWS,
         )
         now = utc_now()
         active_granted = [d for d in granted if delegation_in_force(d, now)]

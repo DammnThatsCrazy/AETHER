@@ -15,11 +15,12 @@ from typing import Any
 from connectors.integrations.providers.payment_rails.repository import (
     get_payment_rails_repositories,
 )
+from shared.common.all_rows import ALL_ROWS
 
 
 async def get_payment_rails_profile_summary(tenant_id: str, entity_id: str) -> dict[str, Any]:
     repos = get_payment_rails_repositories()
-    sessions = await repos.sessions.list_for_tenant(tenant_id, limit=500)
+    sessions = await repos.sessions.list_for_tenant(tenant_id, limit=ALL_ROWS)
     attributed = [
         s for s in sessions
         if entity_id in (s.get("user_id"), s.get("agent_id"), s.get("org_id"))

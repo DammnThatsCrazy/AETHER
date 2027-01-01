@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.journeys.handoff.continuation_jobs")
@@ -77,7 +78,7 @@ async def run_handoff_continuation(tenant_id: str, payload: dict[str, Any]) -> d
     activity_repo = ActivityRepository()
     for anonymous_id in ends:
         for row in await activity_repo.list_by_profile(
-            tenant_id, anonymous_id, identity_type="anonymous", limit=2000,
+            tenant_id, anonymous_id, identity_type="anonymous", limit=ALL_ROWS,
         ):
             pid = row.get("profile_id")
             if pid and pid not in profiles:

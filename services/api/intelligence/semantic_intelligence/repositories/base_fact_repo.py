@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from repositories.repos import _IN_MEMORY_STORES, get_pool
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from shared.temporal.instant import coerce_utc_lenient
 
@@ -498,12 +499,13 @@ class SemanticFactRepository:
             )
         return {r["subject_ref"] for r in rows if r["subject_ref"] is not None}
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
         subject: Optional[str] = None,
         *,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()

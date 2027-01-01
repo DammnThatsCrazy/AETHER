@@ -43,6 +43,7 @@ from typing import Any, Optional
 
 from decimal import Decimal
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 from journeys.traffic.generated_registry import canonical_source_class
@@ -444,6 +445,7 @@ class Profile360Aggregator:
 
     # ── Tenant-scoped query helpers ───────────────────────────────────
 
+    @allows_all_rows
     async def _scoped_find_many(
         self,
         repo,
@@ -641,7 +643,7 @@ class Profile360Aggregator:
         # query is tenant-scoped before `limit` truncates.
         clusters = await self._scoped_find_many(
             self._clusters, tenant_id=tenant_id,
-            filters={"entity_id": entity_id}, limit=500,
+            filters={"entity_id": entity_id}, limit=ALL_ROWS,
         )
         clusters = [c for c in clusters if not c.get("unlinked_at")]
         clusters = _tenant_filter(clusters, tenant_id)
@@ -770,7 +772,7 @@ class Profile360Aggregator:
             events = (await _safe(
                 f"{kind}.analytics",
                 self._analytics.query_events(
-                    tenant_id, {"canonical_entity_id": entity_id}, limit=500,
+                    tenant_id, {"canonical_entity_id": entity_id}, limit=ALL_ROWS,
                 ),
             )).value_or([])
         counter: Counter[str] = Counter()
@@ -1230,6 +1232,7 @@ class Profile360Aggregator:
         }
         return _envelope(entity_id, tenant_id, "rewards", items, summary, limit, ["analytics_events"])
 
+    @allows_all_rows
     async def _transfers_for_entity(
         self, entity_id: str, tenant_id: str, limit: int,
     ) -> list[dict]:
@@ -1541,7 +1544,7 @@ class Profile360Aggregator:
                                    filters={"owner_entity_id": entity_id}, limit=200),
             self._scoped_find_many(self._wallets, tenant_id=tenant_id,
                                    filters={"owner_entity_id": entity_id}, limit=200),
-            self._transfers_for_entity(entity_id, tenant_id, limit=500),
+            self._transfers_for_entity(entity_id, tenant_id, limit=ALL_ROWS),
             self._scoped_find_many(self._delegations, tenant_id=tenant_id,
                                    filters={"grantor_entity_id": entity_id}, limit=200),
             self._scoped_find_many(self._delegations, tenant_id=tenant_id,

@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.graph.edge_properties import (
     VALID_ACTOR_KINDS,
@@ -1006,7 +1007,7 @@ async def current_graph_digest(client: Any, tenant_id: str, scope: str = "") -> 
         vertices = list(backend._vertices.values())
         edges = list(backend._edges)
     else:  # pragma: no cover — Neptune path exercised in staging
-        vertices = await client.get_all_vertices(limit=100_000)
+        vertices = await client.get_all_vertices(limit=ALL_ROWS)
         edges = []
         seen: set[int] = set()
         for vertex in vertices:

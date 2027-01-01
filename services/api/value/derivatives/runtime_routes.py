@@ -24,6 +24,7 @@ from repositories.derivatives_repos import (
     TradingAccountRepo,
     VenueRepo,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import Permissions
 from value.derivatives.foundation import (
     active_tenant_id as _tenant_id,
@@ -370,7 +371,7 @@ async def _classify_transition(
     else:
         return None
     incoming = str(record[status_field] or "")
-    rows = await repo.find_many({"tenant_id": tenant_id, id_field: entity_id})
+    rows = await repo.find_many({"tenant_id": tenant_id, id_field: entity_id}, limit=ALL_ROWS)
     if not rows:
         return {"classification": "first_observation", "status": incoming}
     # Judge against the furthest-advanced status already held, so a late low-rank

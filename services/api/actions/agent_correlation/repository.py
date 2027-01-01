@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.integration_contracts.correlation import (
     CORRELATION_CONTRACT_VERSION,
     CorrelationObservation,
@@ -239,7 +240,7 @@ class CorrelationVerdictRepository(BaseRepository):
     async def for_observation(self, tenant_id: str, observation_id: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for side in ("left_observation_id", "right_observation_id"):
-            rows.extend(await self.find_many({"tenant_id": tenant_id, side: observation_id}, limit=500))
+            rows.extend(await self.find_many({"tenant_id": tenant_id, side: observation_id}, limit=ALL_ROWS))
         return [r for r in rows if r.get("tenant_id") == tenant_id]
 
     async def for_observations(self, tenant_id: str, observation_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:

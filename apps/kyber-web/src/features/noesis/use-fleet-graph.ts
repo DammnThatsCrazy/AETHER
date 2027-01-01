@@ -6,15 +6,18 @@ export interface TenantEnvelopeData {
   computed_at: string;
   graph: {
     node_count: number;
-    edge_count_sample: number;
+    node_count_truncated: boolean;
+    edge_count_sample: number | null;
     has_data: boolean;
   };
   fraud: {
-    fraud_network_count: number;
+    fraud_network_count: number | null;
   };
   sdk: {
     health_score: number | null;
   };
+  /** Parts whose read failed; their figures are null. */
+  unavailable: string[];
   status: 'healthy' | 'no_data' | string;
 }
 

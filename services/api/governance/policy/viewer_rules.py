@@ -34,6 +34,7 @@ from typing import Any, Optional
 from governance.policy.fences import category_floor
 from governance.security.contracts import now_iso
 from governance.security.repositories import _ScopedRepo
+from shared.common.all_rows import ALL_ROWS
 
 VIEWS = ("full", "redacted", "existence", "none")
 RESTRICTED_VIEWS = VIEWS[1:]
@@ -72,7 +73,7 @@ class ViewerRules:
             self._cache.pop(tenant_id, None)
 
     async def list_rules(self, tenant_id: str) -> list[dict]:
-        return await self._repo.list_for_tenant(tenant_id, limit=500)
+        return await self._repo.list_for_tenant(tenant_id, limit=ALL_ROWS)
 
     async def _rules(self, tenant_id: str) -> list[dict]:
         hit = self._cache.get(tenant_id)

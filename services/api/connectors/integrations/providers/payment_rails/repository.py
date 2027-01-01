@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import NotFoundError
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
@@ -177,6 +178,7 @@ class FundingSessionRepository:
                 changed = True
         return changed
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,
@@ -213,7 +215,7 @@ class FundingSessionRepository:
         if occurred_to:
             records = [r for r in records if (r.get("occurred_at") or "") <= occurred_to]
         records.sort(key=lambda r: r.get("occurred_at") or "", reverse=True)
-        return records[: max(1, min(limit, 500))]
+        return records[: max(1, limit)]
 
     async def list_all(self) -> list[dict]:
         """Cross-tenant listing — Kyber operator aggregates only."""
@@ -444,6 +446,7 @@ class PaymentRailsAuditRepository:
         await self._store.set(f"{tenant_id}:{entry['id']}", entry)
         return entry
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,

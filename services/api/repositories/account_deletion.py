@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from repositories.repos import BaseRepository
 from repositories.typed_repo import TypedTableRepository
+from shared.common.all_rows import ALL_ROWS
 
 
 class AccountDeletionWorkflowRepository(TypedTableRepository):
@@ -27,7 +28,7 @@ class AccountDeletionWorkflowRepository(TypedTableRepository):
         return await self.find_one({"id": request_id})
 
     async def find_by_tenant(self, tenant_id: str) -> list[dict]:
-        return await self.find_many({"tenant_id": tenant_id}, limit=100)
+        return await self.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
 
     async def find_by_idempotency(self, tenant_id: str, idempotency_key: str) -> Optional[dict]:
         return await self.find_one({"tenant_id": tenant_id, "idempotency_key": idempotency_key})

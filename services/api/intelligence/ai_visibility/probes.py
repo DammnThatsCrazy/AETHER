@@ -33,6 +33,7 @@ from .questions import CADENCES, QuestionSet
 from .scoring import compare, score_run
 from .store import (AnswerRepository, BrandFactRepository, BudgetCapExceeded, BudgetLedgerRepository,
                     ProbeRunRepository, QuestionSetRepository, now_iso)
+from shared.common.all_rows import ALL_ROWS
 
 MAX_ANSWERS_PER_RUN = 5000
 SERP_ENGINES = frozenset({"google_ai_overview"})
@@ -213,7 +214,7 @@ class ProbeService:
         return QuestionSet.from_dict(row)
 
     async def _facts(self, tenant_id: str) -> list[BrandFact]:
-        return [BrandFact.from_dict(r) for r in await self.facts.list(tenant_id, limit=1000)]
+        return [BrandFact.from_dict(r) for r in await self.facts.list(tenant_id, limit=ALL_ROWS)]
 
     async def budget(self, tenant_id: str) -> dict[str, Any]:
         # Reserved by queued or running runs plus used by finished ones.
@@ -506,7 +507,7 @@ class ProbeService:
     async def _due(self, tenant_id: str, now: Optional[datetime] = None) -> list[tuple[str, int]]:
         now = now or datetime.now(timezone.utc)
         due = []
-        for row in await self.sets.list(tenant_id, limit=500):
+        for row in await self.sets.list(tenant_id, limit=ALL_ROWS):
             days = CADENCES.get(str(row.get("cadence") or "manual"), 0)
             if not days:
                 continue

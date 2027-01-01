@@ -41,6 +41,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from repositories.repos import BaseRepository
 from value.rewards.repositories import RewardAuditRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 
@@ -126,7 +127,7 @@ class RewardEvidenceOutboxRepository(BaseRepository):
     async def due_batch(self, batch_size: int = _DEFAULT_BATCH_SIZE) -> list[dict]:
         """Runnable (queued/failed with due next_attempt_at) evidence jobs."""
         now_str = _now_iso()
-        jobs = await self.find_many(filters={}, limit=100000)
+        jobs = await self.find_many(filters={}, limit=ALL_ROWS)
         jobs.sort(key=lambda r: str(r.get("next_attempt_at", "")))
         due: list[dict] = []
         for j in jobs:
@@ -141,7 +142,7 @@ class RewardEvidenceOutboxRepository(BaseRepository):
         return due
 
     async def status_counts(self) -> dict[str, int]:
-        jobs = await self.find_many(filters={}, limit=100000)
+        jobs = await self.find_many(filters={}, limit=ALL_ROWS)
         counts: dict[str, int] = {}
         for j in jobs:
             counts[j.get("state", "unknown")] = counts.get(j.get("state", "unknown"), 0) + 1

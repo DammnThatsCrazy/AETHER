@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Optional, Sequence
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 from shared.privacy.named_people import event_names_sql, named_people
@@ -182,8 +183,9 @@ class BronzeRowStore:
         """Never-externalized typed rows older than the retention cutoff."""
         return await self.compaction_candidates(cutoff, limit, offset)
 
+    @allows_all_rows
     async def rows_for_descriptor(
-        self, descriptor_id: str, limit: int = 10_000, offset: int = 0,
+        self, descriptor_id: str, limit: int = ALL_ROWS, offset: int = 0,
     ) -> list[dict]:
         """Rows whose externalized payload lives under one descriptor."""
         pool = await self._pool()
@@ -219,8 +221,9 @@ class BronzeRowStore:
                 return collected
             offset += page_size
 
+    @allows_all_rows
     async def rows_for_subject(
-        self, tenant_id: str, subject_ref: str, limit: int = 10_000,
+        self, tenant_id: str, subject_ref: str, limit: int = ALL_ROWS,
     ) -> list[dict]:
         """Rows belonging to a data subject (user / anonymous / entity match), or whose event names them."""
         pool = await self._pool()

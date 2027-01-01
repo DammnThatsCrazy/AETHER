@@ -22,6 +22,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import metrics
 from shared.supervisor_handle import get_worker_supervisor
 from shared.temporal.instant import ensure_aware_utc
@@ -717,7 +718,7 @@ async def build_tenant_diagnostics(
             provider=name, adapter=adapter, health=health,
         ))
 
-    receipts = await service.repos.receipts.list_for_tenant(tenant_id, limit=1000)
+    receipts = await service.repos.receipts.list_for_tenant(tenant_id, limit=ALL_ROWS)
     if provider:
         receipts = [r for r in receipts if r.get("provider") == provider]
     incomplete = _incomplete(receipts)

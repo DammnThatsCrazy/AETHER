@@ -35,6 +35,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import (
@@ -417,6 +418,7 @@ class RolloutRepository(_RolloutRepo):
         )
         return _rollout_row(dict(record)) if record is not None else None
 
+    @allows_all_rows
     async def list(
         self,
         *,

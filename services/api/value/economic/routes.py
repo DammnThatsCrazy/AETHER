@@ -38,6 +38,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from identity.profile.economic import AgentProfile360EconomicComposer
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, log_event, metrics
 from shared.observability import trace_request, emit_latency
@@ -378,7 +379,7 @@ async def get_entity_campaign_economic(
             tenant_id, entity_id,
             after_occurred=period_start,
             attribution_eligible_only=True,
-            limit=1000,
+            limit=ALL_ROWS,
         )
         if not conversions:
             # Also try as cluster_id / account_id

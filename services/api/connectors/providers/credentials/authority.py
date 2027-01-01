@@ -28,6 +28,7 @@ import uuid
 from datetime import timedelta
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import ConflictError, NotFoundError, utc_now
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
@@ -963,7 +964,7 @@ class CredentialAuthority:
 
         now = utc_now()
         rows = await self._repo.find_many(
-            filters={"state": CredentialState.PREVIOUS}, limit=10000
+            filters={"state": CredentialState.PREVIOUS}, limit=ALL_ROWS
         )
         swept = 0
         for row in rows:

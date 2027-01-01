@@ -90,7 +90,7 @@ async def _seed_members(tenant_id: str, network_id: str, count: int) -> list[str
 
 
 async def test_list_all_members_pages_past_the_500_cap():
-    """The pager loads all 501 members; the single-page repo call returns 500."""
+    """The pager and the repository read both load all 501 members."""
     tenant_id = f"tenant-{uuid4().hex[:8]}"
     network_id = str(uuid4())
     await _seed_network(tenant_id, network_id)
@@ -100,9 +100,7 @@ async def test_list_all_members_pages_past_the_500_cap():
     assert complete is True
     assert len(members) == 501
 
-    # Documents the silent cap the takedown bug relied on.
-    capped = await FraudNetworkMemberRepository().list_by_network(network_id)
-    assert len(capped) == 500
+    assert len(await FraudNetworkMemberRepository().list_by_network(network_id)) == 501
 
 
 async def test_takedown_surfaces_truncation_when_members_exceed_ceiling(monkeypatch):

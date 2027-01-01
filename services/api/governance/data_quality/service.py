@@ -12,6 +12,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 from governance.data_quality.models import (
@@ -140,7 +141,7 @@ class IntelligenceQualityService:
 
         Returns scalar scores per tenant — never raw tenant-private payloads.
         """
-        rows = await self.repo.find_many(limit=10000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         out = [
             {
                 "tenant_id": row.get("tenant_id"),
@@ -217,7 +218,7 @@ class DriftService:
         drift_type: Optional[str] = None,
         status: Optional[str] = None,
     ) -> list[dict[str, Any]]:
-        rows = await self.repo.find_many(limit=1000, sort_by="detected_at", sort_order="desc")
+        rows = await self.repo.find_many(limit=ALL_ROWS, sort_by="detected_at", sort_order="desc")
         if tenant_id is not None:
             rows = [r for r in rows if r.get("tenant_id") == tenant_id]
         if drift_type:

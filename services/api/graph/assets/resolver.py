@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Optional
 
 from graph.assets import seeds
+from shared.common.all_rows import ALL_ROWS
 
 if TYPE_CHECKING:
     from graph.assets.registry import UniversalAssetRegistry
@@ -103,7 +104,7 @@ class UniversalAssetResolver:
         if not chain_id:
             return []
         rows = await self.registry.deployments.find_many(
-            {"chain_id": chain_id, "asset_id": asset_id}, limit=10000,
+            {"chain_id": chain_id, "asset_id": asset_id}, limit=ALL_ROWS,
         )
         return [r for r in rows if r.get("deployment_status") == "active"]
 

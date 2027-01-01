@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import (
     BadRequestError,
     ForbiddenError,
@@ -270,6 +271,7 @@ class AgentService:
             raise NotFoundError("Agent action")
         return await self._expire(AgentAction(**_strip(row, AgentAction)))
 
+    @allows_all_rows
     async def list(self, *, status: Optional[str] = None, key_id: Optional[str] = None,
                    limit: int = 100) -> list[AgentAction]:
         """Newest first, except that pending requests come oldest first.

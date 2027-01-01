@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository, _IN_MEMORY_STORES
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.repositories.delivery")
@@ -202,7 +203,7 @@ class DeliveryJobRepository(BaseRepository):
     ) -> list[dict[str, Any]]:
         return await self.find_many(
             filters={"intent_id": intent_id, "tenant_id": tenant_id},
-            limit=100,
+            limit=ALL_ROWS,
         )
 
     async def cancel_for_intent(self, intent_id: str, tenant_id: str) -> int:
@@ -227,7 +228,7 @@ class DeliveryAttemptRepository(BaseRepository):
 
     async def find_for_job(self, job_id: str) -> list[dict[str, Any]]:
         return await self.find_many(
-            filters={"job_id": job_id}, limit=50, sort_by="created_at", sort_order="asc"
+            filters={"job_id": job_id}, limit=ALL_ROWS, sort_by="created_at", sort_order="asc"
         )
 
 
@@ -238,7 +239,7 @@ class ProviderReceiptRepository(BaseRepository):
         super().__init__("provider_receipts")
 
     async def find_for_intent(self, intent_id: str) -> list[dict[str, Any]]:
-        return await self.find_many(filters={"intent_id": intent_id}, limit=50)
+        return await self.find_many(filters={"intent_id": intent_id}, limit=ALL_ROWS)
 
     async def find_by_external_id(
         self, external_id: str, provider: str
@@ -256,7 +257,7 @@ class ExternalResourceLinkRepository(BaseRepository):
         super().__init__("external_resource_links")
 
     async def find_for_intent(self, intent_id: str) -> list[dict[str, Any]]:
-        return await self.find_many(filters={"intent_id": intent_id}, limit=50)
+        return await self.find_many(filters={"intent_id": intent_id}, limit=ALL_ROWS)
 
 
 class ProviderExecutionVerificationRepository(BaseRepository):
@@ -276,7 +277,7 @@ class ExternalOutcomeEventRepository(BaseRepository):
         self, external_id: str, provider: str
     ) -> list[dict[str, Any]]:
         return await self.find_many(
-            filters={"external_id": external_id, "provider": provider}, limit=50
+            filters={"external_id": external_id, "provider": provider}, limit=ALL_ROWS
         )
 
 

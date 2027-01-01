@@ -13,11 +13,12 @@ from typing import Any
 
 from value.card_linked_payments.paymentscan import catalog_freshness
 from value.card_linked_payments.repositories import get_card_linked_repositories
+from shared.common.all_rows import ALL_ROWS
 
 
 async def card_linked_diagnostics(tenant_id: str) -> dict[str, Any]:
     repos = get_card_linked_repositories()
-    flows = await repos.flows.list_for_tenant(tenant_id, limit=500)
+    flows = await repos.flows.list_for_tenant(tenant_id, limit=ALL_ROWS)
     health = await repos.provider_health.list_for_tenant(tenant_id)
     reconciliations = await repos.reconciliation.list_for_tenant(tenant_id)
 

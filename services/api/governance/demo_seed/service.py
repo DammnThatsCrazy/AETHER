@@ -22,6 +22,7 @@ from .repositories import (
     SeedRunRepository,
     domain_repositories,
 )
+from shared.common.all_rows import ALL_ROWS
 
 
 def _utc_now() -> datetime:
@@ -271,7 +272,7 @@ class DemoSeedService:
         manifest = self.manifest_factory(namespace)
         runs = await self.runs.find_many(
             filters={"tenant_id": tenant_id, "namespace": namespace},
-            limit=100,
+            limit=ALL_ROWS,
         )
         tenant = await self.repositories["tenants"].find_by_id(tenant_id)
         latest = runs[0] if runs else None
@@ -395,7 +396,7 @@ class DemoSeedService:
 
         owners = await self.ownership.find_many(
             filters={"tenant_id": tenant_id, "seed_namespace": namespace},
-            limit=10_000,
+            limit=ALL_ROWS,
         )
         deleted = Counter()
         refused: list[str] = []

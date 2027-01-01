@@ -41,6 +41,7 @@ from .commerce_models import (
     StablecoinAsset,
     Treasury,
 )
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 if TYPE_CHECKING:
     from .commerce_models import BudgetPolicy
@@ -216,7 +217,7 @@ class _RepoCollection:
             if v is None:
                 continue
             f[k] = _coerce(v)
-        raws = await self._repo.find_many(filters=f, limit=1000)
+        raws = await self._repo.find_many(filters=f, limit=ALL_ROWS)
         return [self._model_class.model_validate(r) for r in raws]
 
     async def replace_if(self, tenant_id: str, obj: Any, **expected: Any) -> bool:
@@ -539,8 +540,9 @@ class CommerceStore:
         decision = await self.approval_decisions.get(tenant_id, decision_id)
         return decision.model_copy(deep=True) if decision is not None else None
 
+    @allows_all_rows
     async def list_approval_decisions_for_executions(
-        self, tenant_id: str, execution_ids: list[str], limit: int = 1000
+        self, tenant_id: str, execution_ids: list[str], limit: int = ALL_ROWS
     ) -> list[ApprovalDecision]:
         bounded_limit = max(0, min(int(limit), 5000))
         selected_ids = list(dict.fromkeys(value for value in execution_ids if value))[:500]
@@ -635,7 +637,7 @@ class CommerceStore:
             rows = await coll.all_rows(filters={"state": SettlementState.PENDING.value})
         elif hasattr(coll, "_repo"):
             rows = await coll._repo.find_many(
-                filters={"state": SettlementState.PENDING.value}, limit=10000
+                filters={"state": SettlementState.PENDING.value}, limit=ALL_ROWS
             )
         elif hasattr(coll, "_data"):
             for tenant_bucket in coll._data.values():

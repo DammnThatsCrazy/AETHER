@@ -34,6 +34,7 @@ import json
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from shared.geo.models import LocationFact
 from shared.freshness.source_watermarks import advances_watermark
@@ -230,12 +231,13 @@ class LocationFactRepository(BaseRepository):
         })
         return await self.update(location_id, row)
 
+    @allows_all_rows
     async def active_facts_for_subject(
         self,
         tenant_id: str,
         subject_type: str,
         subject_id: str,
-        limit: int = 10000,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         """Current (active) location facts for one subject, oldest -> newest.
 
@@ -309,7 +311,7 @@ class LocationFactRepository(BaseRepository):
                 "subject_id": subject_id,
                 "lifecycle_state": LOCATION_FACT_SUPERSEDED,
             },
-            limit=10000,
+            limit=ALL_ROWS,
         )
         revoked = 0
         for row in rows:
