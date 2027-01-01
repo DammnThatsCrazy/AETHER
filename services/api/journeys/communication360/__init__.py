@@ -5,8 +5,7 @@ Read-only ``sequence_360`` package over the shipped comms silver path
 knowledge / participant authorities (Phase 2 R1–R5). The registry row
 ``communication360`` is a read-only projection that never owns canonical truth;
 this package implements the canonical contracts, typed JSONB storage, source
-readers, the ``Communication360Provider`` that projects over them, and the
-fidelity / knowledge / authority / resolution engines.
+readers, and the ``Communication360Provider`` that projects over them.
 
 Modules:
 
@@ -14,20 +13,10 @@ Modules:
   transfer contracts (Phase 3, every fact ``claim_state``-capped observed);
 * :mod:`~journeys.communication360.repository` — typed JSONB fact store
   (``communication360_facts``, idempotent upsert, in-memory fallback);
-* :mod:`~journeys.communication360.registry` — seeded vocab dimensions
-  (participant role / act / conversation / consumption / authority / capability);
 * :mod:`~journeys.communication360.reader` — ``SilverCommsSource`` +
   ``CanonicalFactSource`` typed read-overs;
 * :mod:`~journeys.communication360.provider` — the ``Communication360Provider``
   (``projection_id="communication360"``, read-only) + ``register_provider``;
-* :mod:`~journeys.communication360.resolution` — conversation / matter
-  resolution over declared lineage (never timestamp-inferred);
-* :mod:`~journeys.communication360.fidelity` — information-fidelity engine
-  (§71 metrics);
-* :mod:`~journeys.communication360.knowledge` — knowledge / interpretation /
-  context-inclusion mapping (R4, observed-capped);
-* :mod:`~journeys.communication360.authority` — delegation-outcome →
-  authority-state evaluation;
 * :mod:`~journeys.communication360.routes` — the read-only ``/v1/communication360``
   FastAPI router (all GET, tenant-scoped, ``communication360.read``-gated).
 

@@ -172,7 +172,7 @@ These flags map directly to the `derive_surface_readiness()` logic in `service.p
    - `degraded` — budget exceeded
    - `blocked` — critical budget exceeded
 
-4. **Aggregation:** The `GET /v1/responsiveness/measurements` endpoint returns raw measurements for analysis. The `GET /v1/responsiveness/performance-budgets` endpoint returns the seeded budget definitions.
+4. **Aggregation:** `ResponsivenessService` stores raw measurements and the seeded budget definitions. No endpoint serves them yet.
 
 ---
 

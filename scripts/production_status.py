@@ -515,7 +515,7 @@ AREAS: list[Area] = [
         "(idempotent, dry-run, cursor, JSON audit log). Tenant UI: Campaign Sources, Campaign "
         "Registry, Mapping Review, Measurement Quality, Custom Campaign creation. Kyber operator "
         "UI: fleet health gauges, tenant drill-down, bounded reprocess actions (audited). "
-        "Observability: 18 named metrics across registry/resolver/sources/backfill domains; "
+        "Observability: counters for registry, resolution, source sync and reprocessing; "
         "8 alert rules covering unresolved rate spikes, source freshness SLO, backfill stuck, "
         "mapping review queue high. Release gate script with 20+ checks. Unit, integration, "
         "E2E, and security test suites. 8 docs including ADR, architecture, contract, "
@@ -526,7 +526,6 @@ AREAS: list[Area] = [
             "services/api/journeys/campaign/normalization.py",
             "services/api/journeys/campaign/repository.py",
             "services/api/journeys/campaign/routes.py",
-            "services/api/journeys/campaign/metrics.py",
             "services/api/journeys/measurement/connectors/writer.py",
             "services/api/alembic/versions/20260627_campaign_registry.py",
             "services/api/tests/unit/test_campaign_registry.py",

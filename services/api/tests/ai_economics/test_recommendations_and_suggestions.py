@@ -19,11 +19,6 @@ from intelligence.intelligence.recommendation_families.base import (  # noqa: E4
 from intelligence.intelligence.recommendation_families.registry import (  # noqa: E402
     RecommendationFamilyRegistry,
 )
-from intelligence.suggestions.adapters.ai_efficiency_adapter import (  # noqa: E402
-    create_suggestion_from_ai_efficiency_finding,
-    create_suggestions_from_findings,
-)
-from intelligence.suggestions.models import SuggestionClass, SuggestionSource  # noqa: E402
 
 
 def _finding(**overrides):
@@ -98,39 +93,3 @@ class TestRecommendationFamily:
         # USD-only waste estimates sum into expected value (60 + 60)
         assert recommendation.expected_value == pytest.approx(120.0)
         assert recommendation.required_approval_level in ("standard", "elevated", "critical")
-
-
-class TestSuggestionAdapter:
-    def test_maps_finding_with_existing_enums(self):
-        suggestion = create_suggestion_from_ai_efficiency_finding(_finding())
-        assert suggestion is not None
-        assert suggestion.source == SuggestionSource.RULE
-        assert suggestion.suggestion_class == SuggestionClass.AGENT_OPERATIONS
-        assert suggestion.tenant_id == "t-fam"
-        assert suggestion.subject.kind == "tenant"
-        assert suggestion.confidence_score == pytest.approx(0.90)
-        assert len(suggestion.evidence) == 3
-        assert suggestion.source_ref["id"].startswith("ai_eff:retry_waste:")
-
-    def test_source_ref_stable_for_same_finding(self):
-        first = create_suggestion_from_ai_efficiency_finding(_finding())
-        second = create_suggestion_from_ai_efficiency_finding(_finding())
-        assert first is not None and second is not None
-        assert first.source_ref["id"] == second.source_ref["id"]
-
-    def test_malformed_finding_returns_none(self):
-        assert create_suggestion_from_ai_efficiency_finding({}) is None
-        assert create_suggestion_from_ai_efficiency_finding({"detector": "x"}) is None
-
-    def test_batch_mapping_drops_bad_entries(self):
-        suggestions = create_suggestions_from_findings([
-            _finding(), {}, _finding(detector="cache_opportunity"),
-        ])
-        assert len(suggestions) == 2
-
-    def test_unquantified_waste_summary(self):
-        suggestion = create_suggestion_from_ai_efficiency_finding(
-            _finding(estimated_monthly_waste=None)
-        )
-        assert suggestion is not None
-        assert "unquantified" in suggestion.summary

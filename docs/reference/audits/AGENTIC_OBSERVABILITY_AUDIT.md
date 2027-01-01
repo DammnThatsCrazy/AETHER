@@ -56,7 +56,7 @@ source_hashes:
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/": "sha256:596e35d9a7cdbb9187c137de1f99c4acde4f95aa4a5484ecb704c2a71e2b9d00"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
-  "services/api/journeys/communication360/": "sha256:6ac52b51ff98ab237357781b24a48894318f36293c90c942570b192d88b15c5d"
+  "services/api/journeys/communication360/": "sha256:aac144728597e83dd356db6e14ea51b16d6f380aad2722c5dc9a8666f607b766"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
   "services/api/repositories/repos.py": "sha256:bf6baca19d61d0ce0a4468279790df24fa75e087e979e411a44c414b69cd1d7a"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:e46523b7ab969c57c253905bf5dae7a9d2fe1fb2045ded78f874b63021d6da92"

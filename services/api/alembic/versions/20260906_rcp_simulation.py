@@ -16,9 +16,7 @@ The ALTERs are additive ``CREATE TABLE/INDEX IF NOT EXISTS`` — nothing is
 dropped or widened. Tenancy is carried on every row so no cross-tenant read is
 possible (repository SQL always filters by tenant_id/environment_id).
 
-The SQL below is string-identical to ``SCHEMA_SQL`` in
-``services/api/connectors/managed_integrations/simulation_repository.py`` (the repo executes
-it to self-ensure the table under ``AETHER_ENV=local``).
+The repository that wrote this table was never called and is deleted.
 
 Revision ID: 20260906_rcp_simulation
 Revises: 20260906_rcp_admission
@@ -44,8 +42,6 @@ down_revision = "20260906_rcp_admission"
 branch_labels = None
 depends_on = None
 
-# Must stay string-identical to
-# services/api/connectors/managed_integrations/simulation_repository.py ``SCHEMA_SQL``.
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS simulation_runs (
     simulation_id TEXT PRIMARY KEY,

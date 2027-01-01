@@ -2,10 +2,8 @@
 
 `packages/shared/interaction-contract.ts` and
 `shared/product/generated_vocabulary.py` are generated twins of
-`packages/shared/contracts/interaction-vocabulary.json`;
-`shared/product/models.py` is the hand-authored payload twin of the generated
-`InteractionPayload` interface. This test fails on drift in any vocabulary,
-on payload field drift, and if the TS module is not exported from the barrel.
+`packages/shared/contracts/interaction-vocabulary.json`. This test fails on
+drift in any vocabulary, and if the TS module is not exported from the barrel.
 """
 from __future__ import annotations
 
@@ -27,7 +25,6 @@ from shared.product.generated_vocabulary import (  # noqa: E402
     INTERACTION_TYPES,
     INTERACTION_VOCABULARY_VERSION,
 )
-from shared.product.models import InteractionPayload  # noqa: E402
 
 TS_PATH = REPO_ROOT / "packages" / "shared" / "interaction-contract.ts"
 REGISTRY_PATH = REPO_ROOT / "packages" / "shared" / "contracts" / "interaction-vocabulary.json"
@@ -38,13 +35,6 @@ def _const_array(name: str) -> list[str]:
     m = re.search(rf"{name}[^\[]*\[(.*?)\]\s*as const", text, re.S)
     assert m, f"const array {name!r} not found in interaction-contract.ts"
     return re.findall(r"'([a-z_]+)'", m.group(1))
-
-
-def _interface_fields(interface: str) -> set[str]:
-    text = TS_PATH.read_text(encoding="utf-8")
-    m = re.search(rf"export interface {interface}\s*\{{(.*?)\n\}}", text, re.S)
-    assert m, f"interface {interface} not found in interaction-contract.ts"
-    return set(re.findall(r"^\s*([a-z_][a-z0-9_]*)\??:", m.group(1), re.M))
 
 
 def _registry() -> dict:
@@ -69,26 +59,6 @@ def test_evidence_basis_parity():
 
 def test_actor_kinds_parity():
     assert set(_const_array("interactionActorKinds")) == set(INTERACTION_ACTOR_KINDS)
-
-
-def test_payload_field_parity():
-    ts_fields = _interface_fields("InteractionPayload")
-    py_fields = set(InteractionPayload.model_fields.keys())
-    assert ts_fields == py_fields, (
-        f"InteractionPayload drift: TS-only={ts_fields - py_fields}, "
-        f"PY-only={py_fields - ts_fields}"
-    )
-
-
-def test_payload_required_fields():
-    required = {
-        name for name, field in InteractionPayload.model_fields.items() if field.is_required()
-    }
-    assert required == {"tenant_id", "event_id", "occurred_at"}
-
-
-def test_payload_forbids_unknown_fields():
-    assert InteractionPayload.model_config.get("extra") == "forbid"
 
 
 def test_generated_vocabulary_matches_registry():

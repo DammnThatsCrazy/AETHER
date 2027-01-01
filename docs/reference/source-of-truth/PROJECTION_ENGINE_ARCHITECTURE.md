@@ -349,9 +349,7 @@ The richer engine `TemporalMode` enum never leaks into the wire contract.
   Aether truth, never a competing system of record.
 * **Checklist**: `INTELLIGENCE_PROJECTION_VERTICAL_SLICE_CHECKLIST.md` — the
   vertical-slice DoD the engine-backed 360s converge on.
-* **Consumption seams (S6)**: the exploration projection-surface adapter
-  (`services/api/journeys/exploration/adapters/projection.py`) and the Noesis
-  projection-intelligence adapter
-  (`services/api/intelligence/noesis/adapters/projection_intelligence_adapter.py`) run
-  tenant-scoped projections through `ProjectionRuntime`; both are read-only,
+* **Consumption seam (S6)**: the exploration projection-surface adapter
+  (`services/api/journeys/exploration/adapters/projection.py`) runs
+  tenant-scoped projections through `ProjectionRuntime`; it is read-only,
   fail-isolated and content-free on degradation.

@@ -12877,8 +12877,8 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
-  # Noesis assistant conversation turns (intelligence/noesis/conversations.py), tenant
-  # and surface scoped, carry the starting principal_id and free text. A DSR erasure
+  # Noesis assistant conversation turns, tenant and surface scoped. Nothing writes this
+  # table any more; rows written earlier carry the starting principal_id and free text. A DSR erasure
   # deletes the subject's conversations and any naming them (component subject_app_state).
   - resource_type: noesis_conversations
     authoritative_store: postgres

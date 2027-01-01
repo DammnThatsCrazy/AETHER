@@ -173,23 +173,8 @@ outcome-truth surface instead of leaving the hole:
 
 ### Item 4 — Section-25 evidence dedupe (row 9/26)
 
-`shared/backend_interpretation/dedupe.py` implements the blueprint §25 rule: the
-SAME real-world outcome observed through the browser SDK, a webhook and a
-connector is ONE canonical outcome with THREE evidence refs — never three
-outcomes and never duplicate evidence rows.
-
-- `canonical_outcome_key` prefers the correlation family ids
-  (`correlation_id` > `causation_id` > `parent_observation_id`) then falls back
-  to a stable subject+type+occurred-day key; records too sparse to key are
-  skipped.
-- `default_fingerprint` is the *literal* identity of one underlying event: the
-  same event id on the same channel collapses to ONE ref, while a different
-  webhook id for the same outcome stays a DISTINCT ref (the §25 collapse we keep).
-- `dedupe_evidence` merges a batch into `DedupeGroup`s. Pure function surface —
-  the module has no side effects and is trivially testable. Honest boundary: flag
-  gating is the caller's job and no production write path consumes the groups yet
-  (WS-A/B evidence back-link seams are documented to reuse
-  `canonical_outcome_key`).
+Not built. The pure merge function that was written for this had no caller and
+was deleted in 2027-01. `AETHER_EVIDENCE_DEDUPE_ENABLED` gates nothing.
 
 ### Item 5 — Silver temporal envelope (Invariant #11 / rows 7/22)
 

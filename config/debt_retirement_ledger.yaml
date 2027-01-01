@@ -819,43 +819,94 @@ entries:
 
   - id: product-backend-unmounted-code-pending
     domain: product
-    classification: experimental
-    state: converge
+    classification: removed
+    state: removed
     authority: >-
-      a route, worker or caller that mounts the module, or deletion together
-      with its tests; the allowlist in config/backend_reachability.yaml can only
-      shrink
+      the import graph of services/api/main.py; config/backend_reachability.yaml
+      allows no unreachable module
     current:
       - config/backend_reachability.yaml
-      - services/api/journeys/communication360
-      - services/api/connectors/managed_integrations
-      - services/api/value/derivatives
-      - services/api/connectors/integrations
-      - services/api/connectors/provider_runtime
-      - services/api/intelligence/suggestions/adapters
-      - services/api/graph/geo
-      - services/api/shared/relationship_spine
-    duplicates: []
+      - scripts/validate_backend_reachability.py
+    duplicates:
+      - services/api/billing/metering_evidence/reconciliation.py
+      - services/api/billing/product_catalog/mapping.py
+      - services/api/connectors/managed_integrations/rollout.py
+      - services/api/connectors/managed_integrations/simulation.py
+      - services/api/connectors/managed_integrations/simulation_repository.py
+      - services/api/connectors/managed_integrations/source_authority.py
+      - services/api/connectors/managed_integrations/source_authority_repository.py
+      - services/api/connectors/provider_runtime/connector_graph_writer.py
+      - services/api/connectors/provider_runtime/object_refs.py
+      - services/api/connectors/provider_runtime/tenant_route_repository.py
+      - services/api/connectors/provider_runtime/tenant_route_service.py
+      - services/api/governance/model_extraction_defense/admin_cli.py
+      - services/api/governance/model_extraction_defense/mesh_config.py
+      - services/api/governance/responsiveness/routes.py
+      - services/api/graph/crossdomain/models.py
+      - services/api/graph/geo/geocoding.py
+      - services/api/graph/geo/geodesy.py
+      - services/api/graph/geo/spatial_cells.py
+      - services/api/graph/web3/models.py
+      - services/api/identity/identity/source_precedence.py
+      - services/api/identity/identity/split_service.py
+      - services/api/ingestion/data_exchange/events.py
+      - services/api/intelligence/model_runtime/pipeline.py
+      - services/api/intelligence/noesis/adapters/projection_intelligence_adapter.py
+      - services/api/intelligence/noesis/conversations.py
+      - services/api/intelligence/suggestions/adapters/ai_efficiency_adapter.py
+      - services/api/intelligence/suggestions/adapters/derivatives_adapter.py
+      - services/api/intelligence/suggestions/adapters/interop_adapter.py
+      - services/api/intelligence/suggestions/adapters/sdk_drift_adapter.py
+      - services/api/intelligence/suggestions/adapters/sdk_health_adapter.py
+      - services/api/intelligence/suggestions/adapters/stablecoin_adapter.py
+      - services/api/intelligence/targeting_intelligence/journey_delta.py
+      - services/api/intelligence/targeting_intelligence/suggestion_adapter.py
+      - services/api/journeys/campaign/metrics.py
+      - services/api/journeys/communication360/authority.py
+      - services/api/journeys/communication360/fidelity.py
+      - services/api/journeys/communication360/knowledge.py
+      - services/api/journeys/communication360/registry.py
+      - services/api/journeys/communication360/resolution.py
+      - services/api/journeys/exploration/adapters/social360.py
+      - services/api/journeys/measurement/metrics.py
+      - services/api/shared/backend_interpretation/dedupe.py
+      - services/api/shared/backend_interpretation/facts.py
+      - services/api/shared/contracts_models/epistemic_communication.py
+      - services/api/shared/graph/extraction_graph.py
+      - services/api/shared/privacy/access_control.py
+      - services/api/shared/product/models.py
+      - services/api/shared/relationship_spine/motif_indicators.py
+      - services/api/shared/relationship_spine/motifs.py
+      - services/api/shared/semantic_context.py
+      - services/api/value/derivatives/connectors/generic_import.py
+      - services/api/value/derivatives/guards.py
+      - services/api/value/derivatives/meter.py
+      - services/api/value/derivatives/replay.py
+      - services/api/value/stablecoin/graph_mutations.py
+      - services/api/value/stablecoins/price_persistence.py
+      - services/api/value/value/account_rules.py
+      - services/api/value/value/ltv_rules.py
+      - services/api/value/value/portfolio_rules.py
+      - services/api/value/value/tvl_rules.py
     retire: >-
-      130 backend modules (about 32,400 lines) that nothing reaches from the
-      application. Most are implemented and tested but never mounted
-      (Communication360, managed integrations, derivatives runtime, OAuth broker,
-      provider tenant routes, identity calibration and split services, geo, the
-      relationship spine); some are documented as shipped but never wired (seven
-      suggestion adapters, commerce workers, x402 approvals routes); a few are
-      named only by a design spec. Deleting any of them is a product call because
-      each is a feature that was built and not connected. Each is mounted in a
-      route or worker, or deleted with its tests and documentation.
+      the last 60 backend modules (14,810 lines) of the 130 this row first
+      listed. The two identity calibration modules stay: operator scripts run them,
+      so they are entry points
     consumers: []
-    compatibility: none; none is reachable from the application today
+    compatibility: >-
+      none; no route, worker or script reached any of them. The migrations and
+      tables some of them wrote to stay
     mechanism: delete
-    parity_evidence: null
+    parity_evidence: >-
+      not applicable: unreachable code has no behavior to preserve. Their own tests
+      went with them; tests that also covered live code were kept
     usage_evidence: >-
-      reachability report (scripts/validate_backend_reachability.py --report)
-      lists exactly these modules (2026-10-09)
-    rollback: n/a
-    removal_pr: null
-    deadline: 2026-12-31
+      scripts/validate_backend_reachability.py listed them as unreachable and passes
+      with an empty allowlist after the removal; the owner chose deletion on
+      2027-01-01
+    rollback: restore from git history
+    removal_pr: "#975"
+    deadline: null
 
   - id: intelligence-duplicate-route-handlers
     domain: intelligence

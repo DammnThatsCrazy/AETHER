@@ -953,22 +953,6 @@
       "canonical_owner": "platform@aether"
     },
     {
-      "path": "docs/architecture/SEMANTIC-CONTEXT-INTELLIGENCE.md",
-      "title": "Semantic Context Intelligence Layer",
-      "slug": "ai/semantic-context",
-      "section": "architecture",
-      "visibility": "I",
-      "audience": [
-        "architect",
-        "dev-senior"
-      ],
-      "status": "stable",
-      "since_version": "0.1.0",
-      "estimated_read_minutes": 15,
-      "toc_depth": 3,
-      "canonical_owner": "ai@aether"
-    },
-    {
       "path": "docs/architecture/SEMANTIC-CORE.md",
       "title": "Semantic Core",
       "slug": "architecture/semantic-core",
@@ -9343,18 +9327,6 @@
       "path": "docs/product/responsiveness-spine/activation-milestones.md",
       "title": "Activation Milestones",
       "slug": "responsiveness-spine/activation-milestones",
-      "section": "architecture",
-      "visibility": "I",
-      "audience": [
-        "dev-senior",
-        "architect"
-      ],
-      "status": "beta"
-    },
-    {
-      "path": "docs/product/responsiveness-spine/endpoints.md",
-      "title": "Endpoints",
-      "slug": "responsiveness-spine/endpoints",
       "section": "architecture",
       "visibility": "I",
       "audience": [

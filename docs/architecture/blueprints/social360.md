@@ -234,7 +234,7 @@ trust, propagation or causation. Inference failures never fail ingestion.
 Rollout is flag-gated (`AETHER_SOCIAL360_ENABLED=false`,
 `AETHER_RELATIONSHIP_MOTIFS_ENABLED=false`,
 `AETHER_RELATIONSHIP_FIDELITY_MODE=off`, `AETHER_PATH_FIDELITY_ENABLED=false`,
-`AETHER_SOCIAL_LENSES_ENABLED=false`, `AETHER_RELATIONSHIP_SPINE_NOESIS_ENABLED=false`);
+`AETHER_RELATIONSHIP_SPINE_NOESIS_ENABLED=false`);
 new product behavior defaults OFF until
 explicit activation. Provider readiness remains honest
 (`code_complete` is never promoted to `provider_live` without external evidence).

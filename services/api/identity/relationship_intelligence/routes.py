@@ -15,7 +15,7 @@ Every route is flag-gated and consent-gated:
 
 * While the master Social360 flag is OFF the surface reports the same
   content-free ``feature_disabled`` degraded reason the projection adapter uses
-  (``services/api/journeys/exploration/adapters/social360.py``) — off-flag behavior is
+  (``services/api/journeys/exploration/adapters/projection.py``) — off-flag behavior is
   unchanged and the routes never fabricate data.
 * When the flag is ON, the D-05 consent gate
   (:func:`~.consent.require_social_read_consent`) is enforced for the read

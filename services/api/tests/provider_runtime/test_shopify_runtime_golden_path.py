@@ -26,7 +26,6 @@ from identity.identity.import_candidate_adapter import ImportIdentityCandidateAd
 from identity.identity.repository import IdentityResolutionRepository
 from identity.identity.source_identity_registry import SourceIdentityRegistry
 from connectors.provider_runtime.connection import ProviderConnection, ProviderConnectionRepository
-from connectors.provider_runtime.connector_graph_writer import ConnectorGraphWriter
 from connectors.provider_runtime.errors import ProviderPullFailed
 from connectors.provider_runtime.raw_store import RawProviderRecordStore
 from connectors.provider_runtime.rights_admission import (
@@ -34,19 +33,10 @@ from connectors.provider_runtime.rights_admission import (
 )
 from connectors.provider_runtime.registry import ProviderRegistry
 from connectors.provider_runtime.scheduler import PullScheduler
-from connectors.provider_runtime.tenant_route_repository import (
-    RouteDecision,
-    RouteScope,
-    TenantRouteRepository,
-    reset_tenant_route_local_stores,
-)
 from connectors.providers.shopify.plugin import ShopifyOrdersPlugin
 from repositories.graph_mutation_ledger import (
-    GraphMutationLedgerRepository,
     reset_graph_ledger_memory,
 )
-from shared.graph.graph import GraphClient, Vertex, VertexType
-from shared.graph.mutation_gateway import GraphMutationGateway, MutationIntent
 from shared.integration_contracts.lifecycle import ConnectionState
 from shared.integration_contracts.events import ReadBatch, make_raw_record
 from shared.integration_contracts.results import AdapterResult
@@ -93,11 +83,9 @@ class _PullFixture:
 def _isolated_stores():
     reset_in_memory_stores()
     reset_graph_ledger_memory()
-    reset_tenant_route_local_stores()
     yield
     reset_in_memory_stores()
     reset_graph_ledger_memory()
-    reset_tenant_route_local_stores()
 
 
 class _CapturingBridge:
@@ -259,11 +247,8 @@ async def test_shopify_sync_with_canonical_tenant_rights_retains_normalizes_and_
     assert decision is not None and decision["allowed"] is True
     assert decision["source_grant_refs"] == [grant.data_rights_grant_id]
 
-    # This is a local adapter-contract composition, not evidence that the
-    # production Shopify runtime is wired to a graph writer. The graph-use
-    # decision is resolved separately from the raw-store tenant_lake decision.
-    # The test-only mapping creates an order vertex and deliberately does not
-    # infer or project customer identity from provider-supplied identifiers.
+    # The graph-use decision is resolved separately from the raw-store
+    # tenant_lake decision.
     event = bridge.events[0]
     graph_decision = await effective_rights_resolver.resolve(
         tenant="tenant-golden",
@@ -289,82 +274,3 @@ async def test_shopify_sync_with_canonical_tenant_rights_retains_normalizes_and_
     assert trace.source_relationship == "organization_system"
     assert trace.source_id == rights_evidence["source_id"]
     assert trace.source_grant_ref == rights_evidence["source_grant_ref"]
-
-    # Route fields below are local test fixtures. Production route provisioning
-    # remains an explicit integration/cutover decision.
-    route_scope = RouteScope(
-        tenant_id="tenant-golden",
-        environment_id="local",
-        managed_integration_id="mi-shopify-golden",
-        provider_identity=identity,
-        account_id="shop-golden",
-        stream_id="orders",
-        fact_family="commerce.order",
-    )
-    routes = TenantRouteRepository()
-    await routes.create_legacy(
-        route_scope,
-        legacy_connection_ref=connection.connection_id,
-        decision=RouteDecision(
-            actor_ref="test:provider-graph-proof",
-            decision_ref="test-route-decision-shopify-golden",
-            reason="local provider graph adapter contract proof",
-        ),
-    )
-
-    graph = GraphClient()
-    ledger = GraphMutationLedgerRepository()
-    writer = ConnectorGraphWriter(
-        routes=routes,
-        gateway=GraphMutationGateway(graph_client=graph, ledger=ledger),
-    )
-    order_id = str(event.data["order_id"])
-    graph_vertex_id = f"tenant-golden:shopify:order:{order_id}"
-    intent = MutationIntent(
-        operation="node_created",
-        tenant_id="tenant-golden",
-        vertex=Vertex(
-            vertex_type=VertexType.ORDER,
-            vertex_id=graph_vertex_id,
-            properties={
-                "tenant_id": "tenant-golden",
-                "source_event_id": str(event.event_id),
-                "provider_identity": identity,
-                "account_id": "shop-golden",
-                "order_id": order_id,
-            },
-        ),
-        actor_kind="system",
-        actor_id="provider_runtime",
-        subject_kind="commerce_order",
-        subject_id=graph_vertex_id,
-        source_event_id=str(event.event_id),
-        idempotency_key=(
-            f"tenant-golden:shopify:order:{order_id}:{event.event_id}"
-        ),
-        rights_decision_ref=graph_decision.decision_id,
-    )
-    outcome = await writer.apply(
-        intent,
-        scope=route_scope,
-        writer="legacy",
-        writer_generation=1,
-        connection_ref=connection.connection_id,
-    )
-
-    assert outcome.applied is True
-    assert outcome.ledger_recorded is True
-    ledger_rows = await ledger.list_records("tenant-golden")
-    assert len(ledger_rows) == 1
-    assert ledger_rows[0]["rights_decision_ref"] == graph_decision.decision_id
-    assert ledger_rows[0]["payload"]["rights_decision_ref"] == graph_decision.decision_id
-
-    tenant_read = await graph.get_vertex_for_tenant("tenant-golden", graph_vertex_id)
-    assert tenant_read is not None
-    assert tenant_read.properties["tenant_id"] == "tenant-golden"
-    assert await graph.get_vertex_for_tenant("tenant-other", graph_vertex_id) is None
-    assert [
-        row.vertex_id
-        for row in await graph.get_vertices_for_tenant("tenant-golden", vertex_type=VertexType.ORDER)
-    ] == [graph_vertex_id]
-    assert await graph.get_vertices_for_tenant("tenant-other", vertex_type=VertexType.ORDER) == []

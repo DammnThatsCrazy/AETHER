@@ -99,7 +99,7 @@ export const interactionActorKinds = [
 ] as const;
 export type InteractionActorKind = typeof interactionActorKinds[number];
 
-/** Canonical interaction payload (Python twin: shared/product/models.py). */
+/** Canonical interaction payload. */
 export interface InteractionPayload {
   tenant_id: string;
   event_id: string;

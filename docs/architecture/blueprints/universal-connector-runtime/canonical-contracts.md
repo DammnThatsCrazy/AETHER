@@ -185,7 +185,7 @@ Provider-specific payloads admitted by the account's rights decision may be stor
 
 ## 5. Source authority and reconciliation
 
-`services/api/identity/identity/source_precedence.py` already contains a fail-closed precedence matrix and `resolve_conflict` for identity and broad `revenue`/`conversion` classes. It does **not** yet express all provider-specific commerce facts and lifecycle rules below. Extend the existing source-resolution decision pattern with versioned, field-level policies; do not treat one scalar trust rank or `provider=shopify` as blanket authority. Identity decisions remain in the identity resolver; outcome/attribution decisions remain with their existing measurement owners. A connector cannot grant itself graph or data-use authority.
+No source-precedence engine exists; the earlier one was never called and was deleted in 2027-01. Build versioned, field-level policies for the facts and lifecycle rules below; do not treat one scalar trust rank or `provider=shopify` as blanket authority. Identity decisions remain in the identity resolver; outcome/attribution decisions remain with their existing measurement owners. A connector cannot grant itself graph or data-use authority.
 
 | Fact | Eligible primary source | Ineligible inference / fallback rule |
 |---|---|

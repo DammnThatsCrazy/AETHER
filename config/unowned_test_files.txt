@@ -239,7 +239,6 @@ services/api/tests/model_runtime/test_model_runtime_deploy_contract.py
 services/api/tests/model_runtime/test_model_runtime_frontend_contract.py
 services/api/tests/model_runtime/test_model_runtime_integration_e2e.py
 services/api/tests/model_runtime/test_model_runtime_package_surface.py
-services/api/tests/model_runtime/test_model_runtime_pipeline.py
 services/api/tests/model_runtime/test_model_runtime_routes.py
 services/api/tests/model_runtime/test_models.py
 services/api/tests/model_runtime/test_observability_canary.py
@@ -341,7 +340,6 @@ services/api/tests/provider_runtime/test_acquisition.py
 services/api/tests/provider_runtime/test_bridge.py
 services/api/tests/provider_runtime/test_certification.py
 services/api/tests/provider_runtime/test_connection_orchestrator.py
-services/api/tests/provider_runtime/test_connector_graph_writer.py
 services/api/tests/provider_runtime/test_credential_broker.py
 services/api/tests/provider_runtime/test_credential_profiles.py
 services/api/tests/provider_runtime/test_errors.py
@@ -349,7 +347,6 @@ services/api/tests/provider_runtime/test_health.py
 services/api/tests/provider_runtime/test_legacy_plugin.py
 services/api/tests/provider_runtime/test_manifest_service.py
 services/api/tests/provider_runtime/test_normalization.py
-services/api/tests/provider_runtime/test_object_refs.py
 services/api/tests/provider_runtime/test_outbox_guard.py
 services/api/tests/provider_runtime/test_plugin.py
 services/api/tests/provider_runtime/test_provider_consumer_defer.py
@@ -367,7 +364,6 @@ services/api/tests/provider_runtime/test_scheduler.py
 services/api/tests/provider_runtime/test_shop_account_binding.py
 services/api/tests/provider_runtime/test_shopify_runtime_golden_path.py
 services/api/tests/provider_runtime/test_tenant_offboarding.py
-services/api/tests/provider_runtime/test_tenant_route_service.py
 services/api/tests/provider_runtime/test_validation.py
 services/api/tests/provider_runtime/test_webhook_gateway.py
 services/api/tests/providers/test_commerce_identity_evidence.py
@@ -395,7 +391,6 @@ services/api/tests/relationship_intelligence/test_reads.py
 services/api/tests/relationship_intelligence/test_routes.py
 services/api/tests/relationship_spine/test_evidence.py
 services/api/tests/relationship_spine/test_influence_propagation.py
-services/api/tests/relationship_spine/test_motifs.py
 services/api/tests/relationship_spine/test_promotion.py
 services/api/tests/relationship_spine/test_registered_edges.py
 services/api/tests/reports/test_reports_plane.py
@@ -473,7 +468,6 @@ services/api/tests/test_suite_import_paths.py
 services/api/tests/test_tenant_isolation_sweep.py
 services/api/tests/value/test_fx_provider.py
 services/api/tests/value/test_rollups_reporting.py
-services/api/tests/value/test_tvl_ltv_portfolio_account.py
 services/api/tests/web3/test_classifier_graph_gateway.py
 services/api/tests/web3/test_registry_tenant_scope.py
 services/api/tests/web3/test_sui_transaction_verification.py

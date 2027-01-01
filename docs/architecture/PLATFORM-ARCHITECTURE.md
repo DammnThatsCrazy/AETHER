@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:7fc194aaaea21c14669ef21fca07b1cc66dbf102dfd6a731d82eebc93d49e896"
+  "packages/shared/": "sha256:f8256c2949b8dbec2e3f545500810ca56980471a76354ca8b9c7cd2b8e231aff"
   "scripts/generate_feature_surface_manifest.py": "sha256:747b321c4b7826e4b318deb6fb4390e60e0daeabffe51b228919739d22254fc0"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
@@ -101,7 +101,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
+  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
   "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:1a5b6b82b092fff513b9d9cf1edb9dddbc147b9e93d1cc9f21bb599e414d9812"
@@ -1794,16 +1794,10 @@ under `services/api/intelligence/model_runtime/`:
 | Evaluation | `evaluation/` | Scenario runner, faithfulness scorers, and a `RegressionGate` that fails when measured quality drops | D7/D8 |
 | Observability | `observability/` | Provider health/readiness probes, fail-closed circuit breakers, metrics recorder, incident classification, runbooks | D8 |
 | Config | `config.py` | Single `MODEL_RUNTIME_*` settings source; feature gate OFF by default; staging/production fail closed (never `in_memory`, never `deterministic`) | D5/D8/D9 |
-| Pipeline | `pipeline.py` | `HarnessPipeline.run()` wires context → synthesis → verification into one facade with content-free stage errors | D6/D7 |
 | HTTP | `routes.py` | `/v1/model-runtime/*` — feature-gated OFF (503 when disabled), server-authoritative tenant scope from the authenticated request state | D8/D9 |
 
-The pipeline error contract is intentionally short: `HarnessPipelineError`
-messages name the failing stage and exception class only — never evidence,
-synthesis content, or credential material. Expected failures map to their
-stage (`context` / `grounding` / `plans` / `synthesis` / `verification`);
-anything unexpected still fails closed under a stage name. Rendering is
-downstream of the pipeline: it returns the structured `SynthesisResult` plus an
-optional `VerificationResult`, and evaluation/routing decide how to surface it.
+Nothing chains these planes into one run yet; the earlier facade had no caller and
+was deleted in 2027-01.
 
 Binding security invariants: credentials never in source/frontend bundles/logs/
 prompts/persisted content; the model never receives direct database authority;
@@ -1906,10 +1900,10 @@ ships the loop end to end: reconcile **classification** (desired state vs
 evidence-backed observed state; never `actionable` from missing evidence),
 typed ChangeSet **planning** with §39 risk + automation authority, §34
 state-machine **execution** with verify-or-rollback and
-last-known-good-after-verify, §16 admission + discovery/schema-mapping/
-source-authority + §37 simulation/shadow, a flag-gated §32/§35 scheduler, and
-**§40 progressive rings** driven by the §12.9 health-gated rollout engine + §29
-fleet controller. The plane is **operator-only**: a read-only GET surface
+last-known-good-after-verify, §16 admission, and a flag-gated §32/§35 scheduler.
+Progressive rollout, simulation, source authority, schema mapping and the fleet
+controller are not built: their tables exist, but the engines were never wired and
+are deleted. The plane is **operator-only**: a read-only GET surface
 under `/v1/admin/kyber/managed-integrations` (`/change-sets`, `/approvals`,
 `/action-required`) gated by `require_kyber_operator`, surfaced in the Kyber
 console vocabulary via the `kyber.reconciled_control.read` capability (D4

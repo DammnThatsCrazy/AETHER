@@ -25,12 +25,10 @@ skip, no fabricated success):
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from pydantic import SecretStr
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -41,28 +39,14 @@ if str(ADV) not in sys.path:
 
 import faultkit  # noqa: E402
 from faultkit import (  # noqa: E402
-    BROKER_UNAVAILABLE,
-    CREDENTIAL_EXPIRY,
-    CREDENTIAL_ROTATION,
-    CROSS_TENANT,
-    CURSOR_CORRUPTION,
     DB_UNAVAILABLE,
     OUTBOX_PUBLISH_FAILURE,
-    REDIS_UNAVAILABLE,
-    REPAIR,
-    WRONG_ENV,
     FaultyStore,
-    arm,
-    expect_fault,
     make_fault,
 )
 from repositories.repos import BaseRepository, reset_in_memory_stores  # noqa: E402
 from repositories.stablecoin_repos import StablecoinObservationRepo  # noqa: E402
 from repositories.typed_repo import reset_typed_in_memory_stores  # noqa: E402
-from value.derivatives.guards import (  # noqa: E402
-    CredentialNotUsable,
-    resolve_read_only_credential,
-)
 from value.derivatives.durable_cursor import persist_connector_checkpoint  # noqa: E402
 from value.derivatives.sequence import SupervisedStreamWorker, parse_stream_cursor  # noqa: E402
 from value.derivatives.adapters.hyperliquid import HyperliquidAdapter  # noqa: E402
@@ -82,8 +66,6 @@ from value.stablecoins.reconciliation import (  # noqa: E402
     StablecoinReconciliationService,
 )
 from shared.credentials.in_memory import InMemoryCredentialBackend  # noqa: E402
-from shared.credentials.service import CredentialService  # noqa: E402
-from shared.credentials.types import ApiKeyCredential, OAuthTokenCredential  # noqa: E402
 from shared.outbox import GenericOutboxWorker  # noqa: E402
 
 
@@ -99,32 +81,6 @@ def _reset():
 
 
 # ── credential expiry + rotation (1C) ────────────────────────────────────
-
-@pytest.mark.asyncio
-async def test_credential_expiry_fails_closed_and_rotation_is_immediate():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create(
-        "t1",
-        "expired-ref",
-        OAuthTokenCredential(
-            access_token=SecretStr("tok"),
-            scope=["read"],
-            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
-        ),
-    )
-    exc = await expect_fault(
-        resolve_read_only_credential("expired-ref", tenant_id="t1", service=svc),
-        None,  # type is authoritative for this domain (CredentialNotUsable)
-    )
-    assert isinstance(exc, CredentialNotUsable)
-
-    # Rotation: a fresh live credential resolves under the NEW secret at once.
-    await svc.create("t1", "live-ref", ApiKeyCredential(api_key=SecretStr("v1-secret")))
-    resolved = await resolve_read_only_credential("live-ref", tenant_id="t1", service=svc)
-    assert resolved.api_key == "v1-secret"
-    await svc.rotate("t1", "live-ref", ApiKeyCredential(api_key=SecretStr("v2-secret")))
-    rotated = await resolve_read_only_credential("live-ref", tenant_id="t1", service=svc)
-    assert rotated.api_key == "v2-secret"
 
 
 # ── cross-tenant isolation ───────────────────────────────────────────────

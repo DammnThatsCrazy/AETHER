@@ -858,20 +858,6 @@ class TestAlertEmission:
 # 14. Graph Helpers
 # =========================================================================
 
-class TestExtractionGraphHelper:
-    """Test graph-based extraction defense queries."""
-
-    def test_compute_cluster_features_empty(self):
-        from shared.graph.extraction_graph import ExtractionGraphHelper
-        from shared.graph.graph import GraphClient
-
-        client = GraphClient()
-        run_async(client.connect())
-
-        helper = ExtractionGraphHelper(client)
-        features = run_async(helper.compute_cluster_features("nonexistent"))
-        assert features["cluster_size"] == 0
-
 
 # =========================================================================
 # 15. Extraction Event Topics

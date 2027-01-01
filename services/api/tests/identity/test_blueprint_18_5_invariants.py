@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 
 import os
 import sys
-import uuid
-from dataclasses import replace
 from itertools import product
 
 import pytest
@@ -17,7 +14,6 @@ if _BACKEND_ROOT not in sys.path:
     sys.path.insert(0, _BACKEND_ROOT)
 
 from repositories.repos import reset_in_memory_stores  # noqa: E402
-from identity.identity.confidence import score_signals  # noqa: E402
 from identity.identity.merge_policy import MergePolicyContext, evaluate  # noqa: E402
 from identity.identity.models import (  # noqa: E402
     ConfidenceBand,
@@ -218,102 +214,6 @@ async def test_equal_verified_identifiers_are_matches_not_conflicting_vetoes():
     )
     assert VetoType.CONFLICTING_VERIFIED_EMAIL not in {v.veto_type for v in vetoes}
     assert VetoType.CONFLICTING_AUTHENTICATED_USER not in {v.veto_type for v in vetoes}
-
-
-@pytest.mark.asyncio
-async def test_split_execution_preserves_raw_provider_records(monkeypatch):
-    from config import settings as settings_module
-    from repositories.lake import BronzeRepository
-    from identity.identity.graph_versioner import GraphVersioner
-    from identity.identity.merge_ledger import MergeLedger
-    from identity.identity.models import IdentityConflictRecord
-    from identity.identity.split_service import SplitService
-    from connectors.provider_runtime.raw_store import RawProviderRecordStore
-    from connectors.provider_runtime.rights_admission import (
-        PROVIDER_RAW_RIGHTS_METADATA_KEY,
-        ProviderRawRightsEvidence,
-        provider_account_source_id,
-    )
-    from shared.integration_contracts.events import make_raw_record
-    from shared.common.common import utc_now
-
-    monkeypatch.setattr(settings_module.settings, "identity_continuity", replace(
-        settings_module.settings.identity_continuity,
-        manual_review_enabled=True,
-        split_enabled=True,
-        manual_split_enabled=True,
-    ))
-    payload = {"order_id": "raw-order-1", "buyer": {"email": "raw@example.com"}}
-    record = make_raw_record(
-        provider_identity="test.orders.read",
-        tenant_id=TENANT,
-        connection_id="connection-1",
-        account_id="account-1",
-        provider_record_type="order",
-        provider_record_id="raw-order-1",
-        payload=payload,
-    )
-    assert record.checksum
-
-    class _TestRightsAdmission:
-        async def admit(self, admitted_record):
-            return ProviderRawRightsEvidence(
-                tenant_id=admitted_record.tenant_id,
-                source_id=provider_account_source_id(
-                    admitted_record.connection_id, admitted_record.account_id
-                ),
-                source_grant_ref="drg_split_invariant_test",
-                rights_decision_ref=f"rdec_{admitted_record.idempotency_key}",
-                decision_identity=f"rdid_{admitted_record.idempotency_key}",
-                policy_version="irrl-2",
-                evaluated_at=utc_now().isoformat(),
-            )
-
-        @asynccontextmanager
-        async def hold_grant(self, record, admission):
-            yield
-
-        async def verify_persisted(self, admitted_record, *, current_admission):
-            stored = admitted_record.metadata[PROVIDER_RAW_RIGHTS_METADATA_KEY]
-            assert stored["source_grant_ref"] == current_admission.source_grant_ref
-
-    raw_store = RawProviderRecordStore(
-        BronzeRepository("provider_records"),
-        rights_admission=_TestRightsAdmission(),
-    )
-    assert (await raw_store.ingest([record]))[0][1] is True
-    count_before = await raw_store.count(tenant_id=TENANT, provider_identity="test.orders.read")
-
-    versioner = GraphVersioner()
-    ledger = MergeLedger(graph_versioner=versioner, event_producer=None)
-    splitter = SplitService(graph_versioner=versioner, merge_ledger=ledger)
-    conflict = IdentityConflictRecord(
-        id=str(uuid.uuid4()), tenant_id=TENANT, conflict_type="bad_merge",
-        involved_source_identity_ids=["source-1"],
-        involved_canonical_entity_ids=["person-a", "person-b"], severity="high",
-        recommended_action="split", status="open", created_at=utc_now().isoformat(),
-    )
-    candidate_id = await splitter.create_split_candidate(
-        tenant_id=TENANT, conflict=conflict, source_canonical_entity_id="person-a",
-        proposed_target_entity_ids=["person-b"], reason="generated invariant case",
-    )
-    current_version = await versioner.create_graph_version(TENANT, reason="pre_split")
-    await splitter.approve_split(
-        tenant_id=TENANT, candidate_id=candidate_id, operator_id="operator-1",
-        confirmation_token="confirm", expected_graph_version=current_version,
-    )
-    await splitter.execute_split(
-        tenant_id=TENANT, candidate_id=candidate_id, decision_id=str(uuid.uuid4()),
-        moved_source_identity_ids=["source-1"], target_entity_ids=["person-b"],
-        reason="generated invariant case",
-    )
-
-    assert await raw_store.count(tenant_id=TENANT, provider_identity="test.orders.read") == count_before == 1
-    stored = await BronzeRepository("provider_records").find_many(
-        filters={"tenant_id": TENANT, "provider_record_id": "raw-order-1"}, limit=5,
-    )
-    assert len(stored) == 1
-    assert stored[0]["payload"]["payload"]["buyer"]["email"] == "raw@example.com"
 
 
 @pytest.mark.asyncio

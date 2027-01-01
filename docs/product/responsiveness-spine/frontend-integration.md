@@ -11,11 +11,13 @@ status: beta
 
 > How frontend aether and Kyber consume the Responsiveness & Time-to-Value spine.
 
+> **No API yet.** The service records this state, but nothing serves it: the `/v1/responsiveness` router was never mounted and was deleted in 2027-01. The endpoint, client and component names below are the original design.
+
 ---
 
 ## Backend API
 
-All endpoints are under `/v1/responsiveness`. See [endpoints.md](./endpoints.md) for full request/response shapes.
+All endpoints are under `/v1/responsiveness`.
 
 | Endpoint | Purpose |
 |----------|---------|

@@ -45,7 +45,6 @@ from identity.identity.models import (
 )
 from identity.identity.observability import IdentityMetrics as ObsMetrics
 from identity.identity.resolver import IdentityResolutionService
-from identity.identity.split_service import SplitService
 from identity.identity.source_identity_registry import SourceIdentityRegistry
 from replay.projections.projection_restatement_orchestrator import (
     ProjectionRestatementOrchestrator,
@@ -92,11 +91,6 @@ def source_registry():
 @pytest.fixture
 def merge_ledger(graph_versioner):
     return MergeLedger(graph_versioner=graph_versioner, event_producer=None)
-
-
-@pytest.fixture
-def split_service(graph_versioner, merge_ledger):
-    return SplitService(graph_versioner=graph_versioner, merge_ledger=merge_ledger)
 
 
 @pytest.fixture

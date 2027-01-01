@@ -434,26 +434,3 @@ async def test_evaluation_plane_full_report_and_regression_gate():
 # ---------------------------------------------------------------------------
 # 4. Pipeline path — HarnessPipeline.run returns PipelineOutput
 # ---------------------------------------------------------------------------
-
-
-async def test_pipeline_path_returns_pipeline_output():
-    # pipeline.py lands concurrently from this same commit; skip until present.
-    pipeline_mod = pytest.importorskip("intelligence.model_runtime.pipeline")
-    HarnessPipeline = pipeline_mod.HarnessPipeline
-    PipelineOutput = pipeline_mod.PipelineOutput
-
-    pipeline = HarnessPipeline(context=_context_service())
-    output = await pipeline.run(
-        tenant_id=TENANT,
-        profile_id=PROFILE,
-        query=QUERY,
-        plan_kind="summarize",
-        synthesizer=_EchoSynthesizer(cite=True),
-        instructions=INSTRUCTIONS,
-    )
-
-    assert isinstance(output, PipelineOutput)
-    assert isinstance(output.result, SynthesisResult)
-    assert [c.reference_id for c in output.result.citations] == ["ref-1", "ref-2"]
-    assert isinstance(output.verified, VerificationResult)
-    assert output.verified.faithful is True

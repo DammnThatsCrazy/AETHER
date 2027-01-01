@@ -558,8 +558,8 @@ async def run_changeset(
             action_type="rollout_engine_required",
             required_actor="olympus_operator",
             required_action=(
-                "run through the Phase-4 progressive-delivery rollout engine "
-                "(canary + health gates)"
+                "needs a progressive rollout with health gates; no rollout "
+                "engine exists yet"
             ),
             reason=reason,
             continuity_state="unchanged",

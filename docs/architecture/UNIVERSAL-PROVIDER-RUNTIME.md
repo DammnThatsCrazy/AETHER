@@ -28,8 +28,8 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
-  "services/api/connectors/provider_runtime/": "sha256:abc296c96822a0e3a8a1c077520c861842858f444c284b464d638454be2b0926"
+  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
+  "services/api/connectors/provider_runtime/": "sha256:342a2f2e226e53101231cb018ecc0a15e2f8b503b4b9f61ef029c93f62f4e522"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
@@ -168,10 +168,6 @@ services/api/
 │   │   ├── plugin.py                   #   BaseProviderPlugin + register_provider
 │   │   ├── rate_limit.py               #   per-provider rate limiting
 │   │   ├── raw_store.py                #   raw-before-canonical Bronze persistence
-│   │   ├── object_refs.py              #   verified source-object IDs and aliases
-│   │   ├── tenant_route_repository.py  #   audited route ledger and writer fence
-│   │   ├── tenant_route_service.py     #   governed route transitions
-│   │   ├── connector_graph_writer.py  #   opt-in guarded graph mutation seam
 │   │   ├── registry.py                 #   ProviderRegistry — register/load_all, entry points
 │   │   ├── retry.py                    #   retry policy
 │   │   ├── routes.py                   #   /v1/provider-connections, /v1/admin/kyber/
@@ -519,15 +515,11 @@ payloads — and are operator-gated.
 
 **Universal connector foundation in this branch:** manifests can declare
 independently addressable streams, raw v2 records preserve account/realm/object
-revisions, non-identity source objects have scoped opaque IDs and aliases,
+revisions,
 and a pure length-prefixed helper encodes the proposed 160-bit logical event
-ID. The helper does not verify account evidence or publish facts; the object
-repository verifies account ownership. `provider_object_refs` remains
-repository-only: Shopify normalizers do not call it, emitted Shopify events do
-not carry its IDs, and graph projection does not consume it. Tenant routes have
-audited transitions plus an opt-in graph writer fence. The graph writer holds
-a PostgreSQL route row lock through a bounded enforced gateway call and
-rejects absent PostgreSQL outside local mode.
+ID. The helper does not verify account evidence or publish facts. Opaque
+object IDs, tenant routes and the connector graph writer had no caller and are
+deleted; their tables remain, and no connector writes to the graph through a route.
 Shopify's GraphQL orders adapter is opt-in. Its `graphql_app` profile takes
 the app's `client_id` and `client_secret` and mints short-lived Admin API
 tokens with Shopify's client-credentials grant, cached in memory until a minute

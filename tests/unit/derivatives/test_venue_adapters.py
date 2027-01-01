@@ -10,7 +10,6 @@ credentialless certification suite with zero failures — with a live client.
 
 from __future__ import annotations
 
-import asyncio
 
 import pytest
 
@@ -284,19 +283,3 @@ async def test_hyperliquid_connector_real_fetch_and_normalize():
     assert facts[0].execution_by_aether is False
     checkpoint = connector.checkpoint(bronze)
     assert checkpoint is not None and checkpoint.connector_id == "hyperliquid"
-
-
-def test_import_fallback_still_parses_partner_records():
-    """Partners without credentials use the explicit CSV/JSON/NDJSON fallback."""
-    from value.derivatives.connectors.generic_import import parse_import_payload
-
-    payload = (
-        '{"source_record_id":"f1","account":"0xabc","market":"BTC","side":"buy",'
-        '"price":"100","quantity":"2","executed_at":"2026-01-01T00:00:00Z"}'
-    )
-    report = parse_import_payload(
-        tenant_id="t1", provider="tenant_import", deployment="csv", batch_id="b1",
-        payload=payload, content_type="ndjson", mapping_version="v1",
-    )
-    assert report.accepted_rows == 1
-    assert report.observations[0].record_type == "raw_fill"

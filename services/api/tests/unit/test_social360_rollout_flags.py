@@ -1,13 +1,12 @@
 """Social360 + Relationship Fidelity product-surface rollout flags (M10).
 
-Covers the five rollout_controls flags added to ``Social360Config``
+Covers the four rollout_controls flags added to ``Social360Config``
 (config/settings.py), mirroring docs/architecture/blueprints/social360.md §121-122:
 
 * AETHER_SOCIAL360_ENABLED            → False
 * AETHER_RELATIONSHIP_MOTIFS_ENABLED  → False
 * AETHER_RELATIONSHIP_FIDELITY_MODE   → "off"
 * AETHER_PATH_FIDELITY_ENABLED        → False
-* AETHER_SOCIAL_LENSES_ENABLED        → False
 
 Every control is fail-closed: defaults OFF / "off", settable via env or
 dataclass kwargs, and wired through the ``settings`` singleton runtime code
@@ -32,7 +31,6 @@ FLAG_ENV = (
     "AETHER_RELATIONSHIP_MOTIFS_ENABLED",
     "AETHER_RELATIONSHIP_FIDELITY_MODE",
     "AETHER_PATH_FIDELITY_ENABLED",
-    "AETHER_SOCIAL_LENSES_ENABLED",
 )
 
 
@@ -58,13 +56,12 @@ def _reset_social360_flags(monkeypatch: pytest.MonkeyPatch) -> None:
 # ── Defaults (fail-closed) ──────────────────────────────────────────────────
 
 
-def test_five_social360_flags_default_off() -> None:
+def test_social360_flags_default_off() -> None:
     cfg = settings_module.Social360Config()
     assert cfg.social360_enabled is False
     assert cfg.relationship_motifs_enabled is False
     assert cfg.relationship_fidelity_mode == "off"
     assert cfg.path_fidelity_enabled is False
-    assert cfg.social_lenses_enabled is False
 
 
 def test_fidelity_mode_ladder_allows_off_shadow_warn_enforce(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,14 +88,12 @@ def test_flags_wire_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         AETHER_RELATIONSHIP_MOTIFS_ENABLED="yes",
         AETHER_RELATIONSHIP_FIDELITY_MODE="enforce",
         AETHER_PATH_FIDELITY_ENABLED="true",
-        AETHER_SOCIAL_LENSES_ENABLED="true",
     )
     cfg = settings_module.Social360Config()
     assert cfg.social360_enabled is True
     assert cfg.relationship_motifs_enabled is True
     assert cfg.relationship_fidelity_mode == "enforce"
     assert cfg.path_fidelity_enabled is True
-    assert cfg.social_lenses_enabled is True
 
 
 def test_master_settings_exposes_social360_config() -> None:
@@ -107,4 +102,3 @@ def test_master_settings_exposes_social360_config() -> None:
     assert s.social360.relationship_motifs_enabled is False
     assert s.social360.relationship_fidelity_mode == "off"
     assert s.social360.path_fidelity_enabled is False
-    assert s.social360.social_lenses_enabled is False

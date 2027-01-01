@@ -383,8 +383,7 @@ The spine is observability, not a data path. If the spine is down, events still 
 ```
 services/api/governance/responsiveness/service.py
   ├── models.py          (dataclasses + enums)
-  ├── repository.py      (ResponsivenessRepository → BaseRepository)
-  └── routes.py          (FastAPI router, depends on service)
+  └── repository.py      (ResponsivenessRepository → BaseRepository)
 
 integration points (call service methods):
   ├── ingestion/batch.py         → record_first_event_ack + update_heartbeat_state

@@ -170,13 +170,12 @@ These are measurements, each tied to a ledger row.
   integrations, the derivatives runtime, the OAuth broker, provider tenant
   routes, identity calibration and split services, geo), some are documented as
   shipped (seven suggestion adapters, commerce workers, x402 approvals routes),
-  and removing them is a product call. They are frozen in
-  `config/backend_reachability.yaml` against ledger row
-  `product-backend-unmounted-code-pending`, and
+  and removing them was a product call. The owner made it on 2027-01-01: the last
+  60 (14,810 lines) are deleted, and the two identity calibration modules are
+  listed as entry points because operator scripts run them. The allowlist in
+  `config/backend_reachability.yaml` is empty, and
   `scripts/validate_backend_reachability.py` fails any PR that adds a module
-  nothing reaches or leaves a stale allowlist entry. The read-only rights lineage
-  trace (`tenancy.rights_authority.source_lineage`) is listed there: tested, but
-  no route or worker consumes it yet. Rows
+  nothing reaches. Rows
   `product-backend-unmounted-code` and `product-backend-unmounted-code-pending`.
 - **Two handlers on one URL.** `tests/unit/test_route_conflicts.py` froze 7
   duplicates but compared path-parameter names literally, so it could not see

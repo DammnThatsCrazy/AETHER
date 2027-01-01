@@ -36,7 +36,6 @@ status: beta
 | `test_verified_email_resolution.py` | deterministic email | oldest entity wins on verified email merge |
 | `test_resolution_replay.py` | idempotent replay | `ResolutionReplayService` dedup |
 | `test_decision_evidence.py` | audit | `IdentityDecisionEvidenceService` evidence shape |
-| `test_source_precedence.py` | precedence | source priority ordering |
 | `test_verification.py` | verification | email/wallet ownership verification |
 | `computation/test_identity_restatement.py` | restatement semantics | merge/split → `IDENTITY_MERGED` event + value checksum |
 

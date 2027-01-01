@@ -1306,7 +1306,6 @@ suites:
       "tests/unit/test_stripe_billing.py",
       "tests/unit/test_value_price_sources.py",
       "tests/unit/test_value_repositories.py",
-      "tests/unit/test_value_rules.py",
       "--workers",
       "4"
     ]
