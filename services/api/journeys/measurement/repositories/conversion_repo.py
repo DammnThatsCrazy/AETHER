@@ -10,9 +10,12 @@ from decimal import Decimal
 from typing import Any, Iterable, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from shared.measurement.money import evidenced_rate, normalized_amount, stored_rate
+from shared.measurement.money import resolve_conversion_rate
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal
 
 logger = get_logger("aether.measurement.conversion_repo")
 
@@ -128,7 +131,7 @@ _UPSERT_SQL = (
 
 def _ranking_key(row: dict[str, Any]) -> tuple[int, datetime, str]:
     """Python mirror of ``_SQL_EXCLUDED_WINS`` for the local store."""
-    occurred = _parse_ts(row.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)
+    occurred = parse_ts(row.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)
     if occurred.tzinfo is None:
         occurred = occurred.replace(tzinfo=timezone.utc)
     return (
@@ -222,7 +225,7 @@ class ConversionRepository:
         src_currency = row["currency"]
         norm_currency = row["normalized_currency"]
         if src_currency != norm_currency:
-            fx = _resolve_conversion_rate(src_currency, norm_currency)
+            fx = resolve_conversion_rate(src_currency, norm_currency)
             row["exchange_rate"] = None if fx["unpriced"] else fx["exchange_rate"]
             provenance = dict(row.get("provenance") or {})
             provenance["fx_conversion"] = {
@@ -282,26 +285,26 @@ class ConversionRepository:
                 row.get("subscription_id"), row.get("invoice_id"),
                 row.get("opportunity_id"), row.get("transaction_hash"),
                 row.get("external_conversion_id"),
-                _to_decimal(row.get("gross_value")),
-                _to_decimal(row.get("discount_value", "0")),
-                _to_decimal(row.get("tax_value", "0")),
-                _to_decimal(row.get("shipping_value", "0")),
-                _to_decimal(row.get("fee_value", "0")),
-                _to_decimal(row.get("refund_value", "0")),
-                _to_decimal(row.get("chargeback_value", "0")),
-                _to_decimal(row.get("contribution_value")),
-                _to_decimal(row.get("net_value")),
+                to_decimal(row.get("gross_value")),
+                to_decimal(row.get("discount_value", "0")),
+                to_decimal(row.get("tax_value", "0")),
+                to_decimal(row.get("shipping_value", "0")),
+                to_decimal(row.get("fee_value", "0")),
+                to_decimal(row.get("refund_value", "0")),
+                to_decimal(row.get("chargeback_value", "0")),
+                to_decimal(row.get("contribution_value")),
+                to_decimal(row.get("net_value")),
                 row["currency"],
                 row["normalized_currency"],
-                _to_decimal(row.get("exchange_rate")),
+                to_decimal(row.get("exchange_rate")),
                 row.get("quantity", 1),
                 json.dumps(row.get("product_ids", []), default=str),
                 json.dumps(row.get("line_items", []), default=str),
-                _parse_ts(row.get("occurred_at")),
-                _parse_ts(row.get("observed_at")),
-                _parse_ts(row.get("confirmed_at")),
-                _parse_ts(row.get("adjusted_at")),
-                _parse_ts(row.get("reversed_at")),
+                parse_ts(row.get("occurred_at")),
+                parse_ts(row.get("observed_at")),
+                parse_ts(row.get("confirmed_at")),
+                parse_ts(row.get("adjusted_at")),
+                parse_ts(row.get("reversed_at")),
                 row.get("conversion_status", "confirmed"),
                 row.get("conversion_source"),
                 row.get("authority_rank", 50),
@@ -380,6 +383,7 @@ class ConversionRepository:
                 "SELECT * FROM canonical_conversions WHERE tenant_id = $1 AND order_id = ANY($2::text[])", tenant_id, wanted)
         return [dict(row) for row in rows]
 
+    @allows_all_rows
     async def list_by_profile(
         self,
         tenant_id: str,
@@ -416,8 +420,7 @@ class ConversionRepository:
                 and (status is None or r.get("conversion_status") == status)
                 and (not attribution_eligible_only or r.get("attribution_eligible"))
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""))
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "conversion_id", limit=limit, cursor=cursor)
 
         identity_condition = (
             f"{identity_column} = $2"
@@ -443,15 +446,15 @@ class ConversionRepository:
         if attribution_eligible_only:
             conditions.append("attribution_eligible = TRUE")
         if cursor:
-            conditions.append(f"occurred_at > ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(occurred_at, conversion_id) > (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM canonical_conversions
             WHERE {' AND '.join(conditions)}
-            ORDER BY occurred_at ASC
+            ORDER BY occurred_at ASC, conversion_id ASC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -516,7 +519,7 @@ class ConversionRepository:
             for row in _local_store.values():
                 if row.get("tenant_id") != tenant_id or row.get(column) != subject_id:
                     continue
-                occurred = _parse_ts(row.get("occurred_at"))
+                occurred = parse_ts(row.get("occurred_at"))
                 if (after_occurred or before_occurred) and occurred is None:
                     continue
                 if occurred is not None and (
@@ -527,7 +530,7 @@ class ConversionRepository:
                 rows.append(row)
             rows.sort(
                 key=lambda row: (
-                    _parse_ts(row.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc),
+                    parse_ts(row.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc),
                     str(row.get("conversion_id", "")),
                 )
             )
@@ -610,6 +613,7 @@ class ConversionRepository:
             rows = await conn.fetch(sql, *params)
             return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,
@@ -625,7 +629,7 @@ class ConversionRepository:
         after_occurred: Optional[datetime] = None,
         before_occurred: Optional[datetime] = None,
         include_unattributed: bool = False,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """Return conversions linked to a campaign.
@@ -697,8 +701,7 @@ class ConversionRepository:
                 and (status is None or r.get("conversion_status") == status)
                 and in_window(r.get("occurred_at"), after_occurred, before_occurred)
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""))
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "conversion_id", limit=limit, cursor=cursor)
 
         if include_unattributed:
             # Every linked conversion, mirroring local mode: actively credited
@@ -768,9 +771,9 @@ class ConversionRepository:
             params.append(before_occurred)
             p += 1
         if cursor:
-            conditions.append(f"cc.occurred_at > ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(cc.occurred_at, cc.conversion_id) > (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
@@ -778,7 +781,7 @@ class ConversionRepository:
             FROM canonical_conversions cc
             {join_clause}
             WHERE {' AND '.join(conditions)}
-            ORDER BY cc.occurred_at ASC
+            ORDER BY cc.occurred_at ASC, cc.conversion_id ASC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -801,6 +804,7 @@ class ConversionRepository:
         )
         return campaign_conversion_totals(summary)
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -819,8 +823,7 @@ class ConversionRepository:
                 if r.get("tenant_id") == tenant_id
                 and (not attribution_eligible_only or r.get("attribution_eligible"))
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""))
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "conversion_id", limit=limit, cursor=cursor)
 
         conditions = ["tenant_id = $1"]
         params: list[Any] = [tenant_id]
@@ -836,15 +839,15 @@ class ConversionRepository:
         if attribution_eligible_only:
             conditions.append("attribution_eligible = TRUE")
         if cursor:
-            conditions.append(f"occurred_at > ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(occurred_at, conversion_id) > (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM canonical_conversions
             WHERE {' AND '.join(conditions)}
-            ORDER BY occurred_at ASC
+            ORDER BY occurred_at ASC, conversion_id ASC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -860,7 +863,7 @@ class ConversionRepository:
             done = {(r.get("tenant_id"), str(r.get("conversion_id"))) for r in _local_runs.values() if r.get("is_active")}
             rows = [r for r in _local_store.values()
                     if r.get("attribution_eligible", True) and (r.get("tenant_id"), str(r.get("conversion_id"))) not in done
-                    and after < (_parse_ts(r.get("created_at") or r.get("observed_at")) or before) < before]
+                    and after < (parse_ts(r.get("created_at") or r.get("observed_at")) or before) < before]
             return sorted(rows, key=lambda r: str(r.get("created_at") or r.get("observed_at")))[:limit]
         async with pool.acquire() as conn:
             rows = await conn.fetch(
@@ -986,73 +989,6 @@ class ConversionRepository:
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _resolve_conversion_rate(
-    source_currency: str, normalized_currency: str
-) -> dict[str, Any]:
-    """Resolve a REAL source→normalized FX rate via value.value.price_sources.
-
-    Program 5 (multi-currency) M2. ``exchange_rate`` follows the platform
-    convention ``normalized_value = native_value * exchange_rate`` — i.e. the
-    value of ONE source-currency unit expressed in ``normalized_currency``.
-    Because price_sources is a USD price registry, the rate is derived from the
-    two USD legs (``source_usd / normalized_usd``); for the common
-    USD-normalized case ``normalized_usd == 1`` so the source USD rate is used
-    directly.
-
-    Returns ``{exchange_rate, conversion_source, method, priced_at, unpriced}``
-    (``exchange_rate`` is a text-decimal for the NUMERIC column, or None when
-    unpriced). ``unpriced`` is True when a real rate is genuinely unavailable —
-    the caller must then NOT fabricate a foreign 1.0 (M1 invariant) and records
-    the row as unpriced / None-sourced. Same-currency callers never reach here.
-    Values are Decimal end-to-end; no float ever touches a money/rate value.
-    """
-    # Lazy import keeps module import cheap and avoids any import-time cycle;
-    # fx_provider.register() idempotently wires the M1 snapshot FX provider into
-    # the shared registry so a real rate is resolvable on this write path even
-    # when no separate startup hook has imported it yet.
-    from value.value import fx_provider, price_sources
-
-    fx_provider.register()
-
-    _unpriced = {
-        "exchange_rate": None,
-        "conversion_source": None,
-        "method": "unpriced",
-        "priced_at": None,
-        "unpriced": True,
-    }
-
-    source_leg = price_sources.price(Decimal(1), source_currency)
-    normalized_leg = price_sources.price(Decimal(1), normalized_currency)
-    if (
-        source_leg is None
-        or normalized_leg is None
-        or source_leg.get("conversion_rate") is None
-        or normalized_leg.get("conversion_rate") is None
-    ):
-        return _unpriced
-
-    source_usd = Decimal(source_leg["conversion_rate"])
-    normalized_usd = Decimal(normalized_leg["conversion_rate"])
-    if not normalized_usd.is_finite() or normalized_usd <= 0:
-        return _unpriced
-
-    rate = stored_rate(source_usd / normalized_usd)
-    if rate is None:
-        return _unpriced
-    source = source_leg.get("conversion_source")
-    if normalized_currency != "USD":
-        # Cross rate: provenance names both legs it was derived from.
-        source = f"{source}/{normalized_leg.get('conversion_source')}"
-    return {
-        "exchange_rate": format(rate, "f"),
-        "conversion_source": source,
-        "method": source_leg.get("valuation_method") or "fx_rate",
-        "priced_at": source_leg.get("priced_at"),
-        "unpriced": False,
-    }
-
-
 def _derive_dedup_key(row: dict[str, Any]) -> str:
     parts = [
         str(row.get("tenant_id", "")),
@@ -1061,32 +997,6 @@ def _derive_dedup_key(row: dict[str, Any]) -> str:
     ]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        return datetime.fromisoformat(cursor)
-    except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
 
 def campaign_conversion_totals(summary: dict[str, Any]) -> dict[str, Any]:
     """Use one credit snapshot. Count conversions once even when a run splits credit."""

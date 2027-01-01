@@ -24,6 +24,7 @@ from collections import Counter
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional, TypeVar
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.cache.cache import TTL, CacheClient, CacheKey
 from shared.common.common import ConflictError, NotFoundError, utc_now
 from shared.graph.graph import (
@@ -516,6 +517,7 @@ class BaseRepository(ABC):
             raise NotFoundError(self.table_name)
         return record
 
+    @allows_all_rows
     async def find_many(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -768,7 +770,8 @@ class BaseRepository(ABC):
         )
         return row["cnt"] if row else 0
 
-    async def distinct_tenant_ids(self, limit: int = 10000) -> list[str]:
+    @allows_all_rows
+    async def distinct_tenant_ids(self, limit: int = ALL_ROWS) -> list[str]:
         """Distinct tenant_ids present in this table (cross-tenant enumeration).
 
         Supervised workers that must reconcile/poll *every* tenant (rather than a
@@ -1265,6 +1268,7 @@ class TenantOwnedRepository(BaseRepository):
             return None
         return row
 
+    @allows_all_rows
     async def find_many(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -1602,6 +1606,7 @@ class AnalyticsRepository:
                 "analytics query cache invalidation failed for tenant %s: %s", tenant_id, exc
             )
 
+    @allows_all_rows
     async def query_events(
         self,
         tenant_id: str,
@@ -2746,6 +2751,7 @@ class _SessionStore(BaseRepository):
             unknown,
         )
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, equals: dict[str, Any], *, limit: int = 50
     ) -> list[dict]:
@@ -2917,6 +2923,7 @@ class EntityRepository(BaseRepository):
         records = [json.loads(row["data"]) for row in rows]
         return records, len(records) > len(requested)
 
+    @allows_all_rows
     async def list_by_tenant(
         self, tenant_id: str, entity_type: Optional[str] = None, limit: int = 100,
         *, offset: int = 0, stable_order: bool = False,
@@ -3043,7 +3050,7 @@ class IdentityClusterRepository(BaseRepository):
         if not tenant_id:
             raise ValueError("list_for_entity requires a tenant_id")
         results = await self.find_many(
-            filters={"entity_id": entity_id, "tenant_id": tenant_id}, limit=500,
+            filters={"entity_id": entity_id, "tenant_id": tenant_id}, limit=ALL_ROWS,
         )
         return [r for r in results if not r.get("unlinked_at")]
 
@@ -3280,7 +3287,7 @@ class AgentExecutionRepository(BaseRepository):
     async def list_task_tree(self, root_task_id: str, tenant_id: str) -> list[dict]:
         """Return all execution records for a task tree, scoped to tenant."""
         all_records = await self.find_many(
-            filters={"tenant_id": tenant_id}, limit=500,
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS,
         )
         return [
             r for r in all_records
@@ -3460,6 +3467,7 @@ class TransferRepository(BaseRepository):
             "metadata": metadata or {},
         })
 
+    @allows_all_rows
     async def list_for_entity(
         self, entity_id: str, limit: int = 100,
     ) -> list[dict]:
@@ -3927,6 +3935,7 @@ class GovernanceRepository(BaseRepository):
     async def create(self, decision: dict) -> dict:
         return await self.insert(decision["id"], decision)
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -4186,7 +4195,7 @@ class SlackOAuthStateRepository(BaseRepository):
     async def purge_expired(self) -> int:
         """Remove expired state records. Returns count deleted."""
         now_iso = utc_now().isoformat()
-        all_states = await self.find_many(limit=500)
+        all_states = await self.find_many(limit=ALL_ROWS)
         expired_ids = [
             r["state"] for r in all_states
             if r.get("expires_at", "") < now_iso
@@ -4285,7 +4294,7 @@ class SignalRepository(BaseRepository):
         return rows
 
     async def delete_for_entity(self, entity_id: str, tenant_id: str) -> int:
-        rows = await self.list_for_entity(entity_id, tenant_id, include_stale=True, limit=1000)
+        rows = await self.list_for_entity(entity_id, tenant_id, include_stale=True, limit=ALL_ROWS)
         for r in rows:
             await self.delete(r["id"])
         return len(rows)
@@ -4311,8 +4320,9 @@ class DuneBronzeRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("dune_bronze_records")
 
+    @allows_all_rows
     async def find_by_source_tag(
-        self, source_tag: str, tenant_scope: Optional[str] = None, limit: int = 10000
+        self, source_tag: str, tenant_scope: Optional[str] = None, limit: int = ALL_ROWS
     ) -> list[dict]:
         filters: dict[str, Any] = {"source_tag": source_tag}
         if tenant_scope is not None:
@@ -4323,7 +4333,7 @@ class DuneBronzeRepository(BaseRepository):
         # Page through in batches so we never miss rows beyond the 10,000-row cap.
         deleted = 0
         while True:
-            rows = await self.find_by_source_tag(source_tag, tenant_scope=tenant_scope, limit=500)
+            rows = await self.find_by_source_tag(source_tag, tenant_scope=tenant_scope, limit=ALL_ROWS)
             if not rows:
                 break
             for r in rows:
@@ -4348,8 +4358,9 @@ class DuneSilverRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("dune_silver_records")
 
+    @allows_all_rows
     async def find_by_source_tag(
-        self, source_tag: str, tenant_scope: Optional[str] = None, limit: int = 10000
+        self, source_tag: str, tenant_scope: Optional[str] = None, limit: int = ALL_ROWS
     ) -> list[dict]:
         filters: dict[str, Any] = {"source_tag": source_tag}
         if tenant_scope is not None:
@@ -4359,7 +4370,7 @@ class DuneSilverRepository(BaseRepository):
     async def delete_by_source_tag(self, source_tag: str, tenant_scope: Optional[str] = None) -> int:
         deleted = 0
         while True:
-            rows = await self.find_by_source_tag(source_tag, tenant_scope=tenant_scope, limit=500)
+            rows = await self.find_by_source_tag(source_tag, tenant_scope=tenant_scope, limit=ALL_ROWS)
             if not rows:
                 break
             for r in rows:
@@ -4384,11 +4395,12 @@ class DuneGoldRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("dune_gold_records")
 
+    @allows_all_rows
     async def find_filtered(
         self,
         source_tag: Optional[str] = None,
         tenant_scope: Optional[str] = None,
-        limit: int = 10000,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         filters: dict[str, Any] = {}
         if source_tag is not None:
@@ -4400,7 +4412,7 @@ class DuneGoldRepository(BaseRepository):
     async def delete_by_source_tag(self, source_tag: str, tenant_scope: Optional[str] = None) -> int:
         deleted = 0
         while True:
-            rows = await self.find_filtered(source_tag=source_tag, tenant_scope=tenant_scope, limit=500)
+            rows = await self.find_filtered(source_tag=source_tag, tenant_scope=tenant_scope, limit=ALL_ROWS)
             if not rows:
                 break
             for r in rows:
@@ -4493,7 +4505,7 @@ class DuneFeederStatsRepository(BaseRepository):
         per-tenant stats row — feeder_stats_global is empty after tenant-scoped
         ingests, so reading only that row would always yield zeroes.
         """
-        all_rows = await self.find_many(limit=10_000)
+        all_rows = await self.find_many(limit=ALL_ROWS)
         stat_rows = [r for r in all_rows if str(r.get("id", "")).startswith("feeder_stats_")]
         total_submitted = sum(r.get("total_submitted", 0) for r in stat_rows)
         total_rejected = sum(r.get("total_rejected", 0) for r in stat_rows)
@@ -4543,10 +4555,10 @@ class FraudNetworkMemberRepository(BaseRepository):
         return await self.insert(member["id"], member)
 
     async def list_by_network(self, network_id: str) -> list[dict]:
-        return await self.find_many(filters={"network_id": network_id}, limit=500)
+        return await self.find_many(filters={"network_id": network_id}, limit=ALL_ROWS)
 
     async def list_by_entity(self, entity_id: str, tenant_id: str) -> list[dict]:
-        return await self.find_many(filters={"entity_id": entity_id, "tenant_id": tenant_id}, limit=200)
+        return await self.find_many(filters={"entity_id": entity_id, "tenant_id": tenant_id}, limit=ALL_ROWS)
 
 
 class FraudNetworkEdgeRepository(BaseRepository):
@@ -4557,7 +4569,7 @@ class FraudNetworkEdgeRepository(BaseRepository):
         return await self.insert(edge["id"], edge)
 
     async def list_by_network(self, network_id: str) -> list[dict]:
-        return await self.find_many(filters={"network_id": network_id}, limit=2000)
+        return await self.find_many(filters={"network_id": network_id}, limit=ALL_ROWS)
 
 
 class FlowTraceRepository(BaseRepository):
@@ -4582,7 +4594,7 @@ class FlowTracePathRepository(BaseRepository):
         return await self.insert(path["id"], path)
 
     async def list_by_trace(self, trace_id: str) -> list[dict]:
-        return await self.find_many(filters={"trace_id": trace_id}, limit=1000)
+        return await self.find_many(filters={"trace_id": trace_id}, limit=ALL_ROWS)
 
     async def list_by_transfers(self, tenant_id: str, transfer_ids: Iterable[str], limit: int = 200) -> list[dict]:
         """Paths of one tenant, newest first, that hold any of these transfers."""
@@ -4632,7 +4644,7 @@ class TraversalSnapshotRepository(BaseRepository):
         return None  # fail-closed: tenant mismatch returns None
 
     async def find_by_path_id(self, path_id: str, tenant_id: str) -> Optional[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         for row in rows:
             if path_id in (row.get("path_ids") or []):
                 return row
@@ -4689,7 +4701,7 @@ class FraudDecisionRepository(BaseRepository):
         """Return the most recent active decision for a subject."""
         rows = await self.find_many(
             filters={"tenant_id": tenant_id, "subject_type": subject_type, "subject_id": subject_id, "status": "active"},
-            limit=50,
+            limit=ALL_ROWS,
         )
         if not rows:
             return None
@@ -4699,7 +4711,7 @@ class FraudDecisionRepository(BaseRepository):
     async def get_current_for_entity(self, tenant_id: str, entity_id: str) -> Optional[dict]:
         rows = await self.find_many(
             filters={"tenant_id": tenant_id, "entity_id": entity_id, "status": "active"},
-            limit=50,
+            limit=ALL_ROWS,
         )
         if not rows:
             return None
@@ -4802,11 +4814,12 @@ class SessionRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("sessions")
 
+    @allows_all_rows
     async def list_for_entities(
         self,
         entity_ids: list[str],
         tenant_id: str,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         """Fetch sessions for a set of entities (for shared-device/IP detection)."""
         results: list[dict] = []
@@ -4833,11 +4846,12 @@ class OrderRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("commerce_orders")
 
+    @allows_all_rows
     async def list_for_entities(
         self,
         entity_ids: list[str],
         tenant_id: str,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
@@ -4860,11 +4874,12 @@ class RefundRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("commerce_refunds")
 
+    @allows_all_rows
     async def list_for_entities(
         self,
         entity_ids: list[str],
         tenant_id: str,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
@@ -4887,11 +4902,12 @@ class RewardEventRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("reward_events")
 
+    @allows_all_rows
     async def list_for_entities(
         self,
         entity_ids: list[str],
         tenant_id: str,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
@@ -4933,8 +4949,9 @@ class StorageDescriptorRepository(BaseRepository):
             raise ValueError("storage descriptor requires a descriptor_id")
         return await self.insert(descriptor_id, data)
 
+    @allows_all_rows
     async def list_for_type(
-        self, resource_type: str, tenant_id: Optional[str] = None, limit: int = 500,
+        self, resource_type: str, tenant_id: Optional[str] = None, limit: int = ALL_ROWS,
     ) -> list[dict]:
         filters: dict[str, Any] = {"resource_type": resource_type}
         if tenant_id is not None:
@@ -4960,7 +4977,8 @@ class StorageLegalHoldRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("storage_legal_holds")
 
-    async def active_for_tenant(self, tenant_id: str, limit: int = 500) -> list[dict]:
+    @allows_all_rows
+    async def active_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(
             filters={"tenant_id": tenant_id, "status": "active"}, limit=limit
         )
@@ -5032,9 +5050,9 @@ class PropagationRunRepository(BaseRepository):
             return None
         return record
 
-    async def delete_naming_subject(self, tenant_id: str, subject_id: str, *, limit: int = 10000) -> int:
+    async def delete_naming_subject(self, tenant_id: str, subject_id: str) -> int:
         """DSR erasure: hard-delete every saved run that names the subject."""
-        rows = await self.list_for_tenant(tenant_id, limit=limit)
+        rows = await self.list_for_tenant(tenant_id, limit=ALL_ROWS)
         doomed = [r["id"] for r in rows if subject_id in (r.get("subject_refs") or []) and r.get("id")]
         if not doomed:
             return 0
@@ -5054,6 +5072,7 @@ class VenueAccountLinkRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("venue_account_links")
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,
@@ -5061,7 +5080,7 @@ class VenueAccountLinkRepository(BaseRepository):
         venue: Optional[str] = None,
         subject_id: Optional[str] = None,
         status: Optional[str] = None,
-        limit: int = 1000,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         if not tenant_id:
             raise ValueError("tenant_id is required")

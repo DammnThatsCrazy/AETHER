@@ -33,7 +33,6 @@ type NavIcon =
   | { readonly name: IconName; readonly destination?: never };
 
 interface RouteNavEntry {
-  readonly kind: 'route';
   readonly label: string;
   /** Existing tenant route. Navigation does not create or grant this route. */
   readonly to: string;
@@ -45,51 +44,41 @@ interface RouteNavEntry {
   readonly end?: boolean;
 }
 
-interface PendingNavEntry {
-  readonly kind: 'not_ready';
-  readonly label: string;
-  readonly icon: NavIcon;
-  readonly tint?: Tint;
-}
-
-type NavEntry = RouteNavEntry | PendingNavEntry;
-
 /**
- * Tenant navigation, in the design's grouping (Aether Home sidebar). Surfaces
- * whose backend read model does not exist yet are listed as non-links, so the
- * information architecture is visible without implying a working page.
+ * Tenant navigation, in the design's grouping (Aether Home sidebar). A surface
+ * that is not built is left out, not shown as a dead entry.
  */
-export const NAV_GROUPS: ReadonlyArray<readonly NavEntry[]> = [
+export const NAV_GROUPS: ReadonlyArray<readonly RouteNavEntry[]> = [
   [
-    { kind: 'route', to: '/home', label: 'Home', icon: { name: 'panels-top-left' }, tint: 'blue' },
-    { kind: 'route', to: '/explore', label: 'Graph', icon: { destination: 'aether-graph' }, tint: 'blue' },
+    { to: '/home', label: 'Home', icon: { name: 'panels-top-left' }, tint: 'blue' },
+    { to: '/explore', label: 'Graph', icon: { destination: 'aether-graph' }, tint: 'blue' },
   ],
   [
-    { kind: 'route', to: '/users', label: 'Profiles', icon: { destination: 'aether-users' }, tint: 'blue' },
-    { kind: 'route', to: '/agent-access', label: 'Agents', icon: { destination: 'aether-agent-access' }, tint: 'sage' },
-    { kind: 'route', to: '/syndicates', label: 'Syndicates', icon: { name: 'users-round' }, tint: 'blue' },
-    { kind: 'route', to: '/relationships', label: 'Relationships', icon: { name: 'share-2' } },
-    { kind: 'route', to: '/campaigns', label: 'Campaigns', icon: { destination: 'aether-campaigns' }, tint: 'amber' },
-    { kind: 'route', to: '/communications', label: 'Communications', icon: { name: 'messages-square' }, tint: 'amber' },
-    { kind: 'route', to: '/journeys', label: 'Journeys', icon: { name: 'route' } },
-    { kind: 'route', to: '/episodes', label: 'Episodes', icon: { name: 'history' } },
-    { kind: 'route', to: '/geo', label: 'Geography', icon: { name: 'map-pinned' }, tint: 'sage' },
+    { to: '/users', label: 'Profiles', icon: { destination: 'aether-users' }, tint: 'blue' },
+    { to: '/agent-access', label: 'Agents', icon: { destination: 'aether-agent-access' }, tint: 'sage' },
+    { to: '/syndicates', label: 'Syndicates', icon: { name: 'users-round' }, tint: 'blue' },
+    { to: '/relationships', label: 'Relationships', icon: { name: 'share-2' } },
+    { to: '/campaigns', label: 'Campaigns', icon: { destination: 'aether-campaigns' }, tint: 'amber' },
+    { to: '/communications', label: 'Communications', icon: { name: 'messages-square' }, tint: 'amber' },
+    { to: '/journeys', label: 'Journeys', icon: { name: 'route' } },
+    { to: '/episodes', label: 'Episodes', icon: { name: 'history' } },
+    { to: '/geo', label: 'Geography', icon: { name: 'map-pinned' }, tint: 'sage' },
   ],
   [
-    { kind: 'route', to: '/signals', label: 'Signals', icon: { name: 'radio-tower' }, tint: 'solar' },
-    { kind: 'route', to: '/value-review', label: 'Value', icon: { destination: 'aether-value-review' }, tint: 'sage' },
-    { kind: 'route', to: '/risk', label: 'Risk', icon: { name: 'shield-alert' }, tint: 'ember' },
-    { kind: 'route', to: '/patterns', label: 'Patterns', icon: { name: 'scan-search' }, tint: 'ember', requirement: { flag: 'pattern_discovery_enabled' } },
-    { kind: 'route', to: '/ai-visibility', label: 'AI visibility', icon: { name: 'radar' }, tint: 'ember', requirement: { flag: 'ai_visibility_enabled' } },
-    { kind: 'route', to: '/work-evidence', label: 'Case evidence', icon: { name: 'list-checks' }, tint: 'ember', requirement: { flag: 'work_evidence_enabled' } },
-    { kind: 'route', to: '/agent-economics', label: 'Agent economics', icon: { name: 'badge-dollar-sign' }, tint: 'sage', requirement: { flag: 'agent_economics_enabled' } },
-    { kind: 'route', to: '/settings/integrations/trading-platforms', label: 'Trading', icon: { name: 'chart-candlestick' }, tint: 'ember', requirement: { flag: 'trading_observability_enabled' } },
+    { to: '/signals', label: 'Signals', icon: { name: 'radio-tower' }, tint: 'solar' },
+    { to: '/value-review', label: 'Value', icon: { destination: 'aether-value-review' }, tint: 'sage' },
+    { to: '/risk', label: 'Risk', icon: { name: 'shield-alert' }, tint: 'ember' },
+    { to: '/patterns', label: 'Patterns', icon: { name: 'scan-search' }, tint: 'ember', requirement: { flag: 'pattern_discovery_enabled' } },
+    { to: '/ai-visibility', label: 'AI visibility', icon: { name: 'radar' }, tint: 'ember', requirement: { flag: 'ai_visibility_enabled' } },
+    { to: '/work-evidence', label: 'Case evidence', icon: { name: 'list-checks' }, tint: 'ember', requirement: { flag: 'work_evidence_enabled' } },
+    { to: '/agent-economics', label: 'Agent economics', icon: { name: 'badge-dollar-sign' }, tint: 'sage', requirement: { flag: 'agent_economics_enabled' } },
+    { to: '/settings/integrations/trading-platforms', label: 'Trading', icon: { name: 'chart-candlestick' }, tint: 'ember', requirement: { flag: 'trading_observability_enabled' } },
   ],
   [
-    { kind: 'route', to: '/settings/integrations', label: 'Connectors', icon: { destination: 'aether-integrations' }, requirement: { flag: 'connectors_enabled' } },
-    { kind: 'route', to: '/settings', label: 'Settings', icon: { destination: 'aether-settings' }, end: true },
-    { kind: 'route', to: '/identity/activation', label: 'Identity status', icon: { name: 'fingerprint' }, requirement: { flag: 'tenant_identity_activation_dashboard_enabled' } },
-    { kind: 'route', to: '/identity/reviews', label: 'Identity reviews', icon: { name: 'list-checks' }, requirement: { flag: 'identity_manual_review_enabled' } },
+    { to: '/settings/integrations', label: 'Connectors', icon: { destination: 'aether-integrations' }, requirement: { flag: 'connectors_enabled' } },
+    { to: '/settings', label: 'Settings', icon: { destination: 'aether-settings' }, end: true },
+    { to: '/identity/activation', label: 'Identity status', icon: { name: 'fingerprint' }, requirement: { flag: 'tenant_identity_activation_dashboard_enabled' } },
+    { to: '/identity/reviews', label: 'Identity reviews', icon: { name: 'list-checks' }, requirement: { flag: 'identity_manual_review_enabled' } },
   ],
 ];
 
@@ -163,26 +152,6 @@ function NavItem({ entry, expanded, dot, onNavigate }: NavItemProps) {
         </>
       )}
     </NavLink>
-  );
-}
-
-function NotReadyNavItem({ entry, expanded }: { readonly entry: PendingNavEntry; readonly expanded: boolean }) {
-  return (
-    <div
-      aria-disabled="true"
-      aria-label={`${entry.label} (not ready)`}
-      title={`${entry.label} is not available yet`}
-      className="relative flex h-[38px] flex-none cursor-not-allowed items-center gap-3 whitespace-nowrap rounded-xl text-[14px] opacity-55"
-      style={{ padding: expanded ? '0 12px' : 0, justifyContent: expanded ? 'flex-start' : 'center', color: 'var(--ae-mute)' }}
-    >
-      <NavGlyph icon={entry.icon} tint={entry.tint} />
-      {expanded && (
-        <>
-          <span className="flex-1">{entry.label}</span>
-          <span className="ae-mono text-[10px] uppercase tracking-wide">soon</span>
-        </>
-      )}
-    </div>
   );
 }
 
@@ -306,9 +275,6 @@ export function AppShell({ children }: AppShellProps) {
         {NAV_GROUPS.map((group, gi) => (
           <div key={gi} className="flex flex-col gap-px" style={{ marginTop: gi ? 10 : 0 }}>
             {group.map(entry => {
-              if (entry.kind === 'not_ready') {
-                return <NotReadyNavItem key={entry.label} entry={entry} expanded={expanded} />;
-              }
               if (resolveDestinationAvailability(capabilities, entry.requirement) !== 'available') {
                 return null;
               }

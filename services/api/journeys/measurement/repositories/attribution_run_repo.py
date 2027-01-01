@@ -9,10 +9,12 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import allows_all_rows
 from shared.logger.logger import get_logger
 from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
 from journeys.measurement.repositories.report_snapshot import ReportSnapshot
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal, uuid_or_none
 
 logger = get_logger("aether.measurement.attribution_run_repo")
 
@@ -77,7 +79,7 @@ class AttributionRunRepository:
     ) -> Optional[dict[str, Any]]:
         """Load the authoritative versioned model configuration."""
 
-        config_uuid = _uuid_or_none(model_config_id)
+        config_uuid = uuid_or_none(model_config_id)
         if config_uuid is None:
             return None
         pool = await self._pool()
@@ -143,7 +145,7 @@ class AttributionRunRepository:
                     fraud_policy=EXCLUDED.fraud_policy,
                     status=EXCLUDED.status
                 """,
-                _uuid_or_none(config["model_config_id"]), tenant_id,
+                uuid_or_none(config["model_config_id"]), tenant_id,
                 config.get("name"), config.get("model_type"),
                 config.get("model_version", "1.0"),
                 json.dumps(config.get("conversion_types") or ["all"], default=str),
@@ -154,8 +156,8 @@ class AttributionRunRepository:
                 config.get("identity_confidence_min", 0.5),
                 config.get("fraud_policy", "exclude"),
                 config.get("status", "active"),
-                _parse_ts(config.get("effective_from")) or datetime.now(timezone.utc),
-                _parse_ts(config.get("created_at")) or datetime.now(timezone.utc),
+                parse_ts(config.get("effective_from")) or datetime.now(timezone.utc),
+                parse_ts(config.get("created_at")) or datetime.now(timezone.utc),
             )
         return config
 
@@ -215,30 +217,30 @@ class AttributionRunRepository:
                     $21,$22,$23,$24,$25,$26,$27,$28,$29,$30
                 ) ON CONFLICT (tenant_id, attribution_run_id) DO NOTHING
                 """,
-                _uuid_or_none(run.get("attribution_run_id")), run.get("tenant_id"),
-                _uuid_or_none(run.get("conversion_id")), run.get("conversion_version"),
-                _uuid_or_none(run.get("journey_id")), _uuid_or_none(run.get("journey_version_id")),
-                _uuid_or_none(run.get("model_config_id")), run.get("model_type", "last_touch"),
+                uuid_or_none(run.get("attribution_run_id")), run.get("tenant_id"),
+                uuid_or_none(run.get("conversion_id")), run.get("conversion_version"),
+                uuid_or_none(run.get("journey_id")), uuid_or_none(run.get("journey_version_id")),
+                uuid_or_none(run.get("model_config_id")), run.get("model_type", "last_touch"),
                 run.get("model_version", "1.0"), run.get("code_version"),
                 json.dumps(run.get("model_config_snapshot") or {}, default=str),
                 json.dumps(run.get("input_touchpoint_ids", []), default=str),
                 json.dumps(run.get("excluded_touchpoint_ids", []), default=str),
                 json.dumps(run.get("exclusion_reasons", {}), default=str),
-                _to_decimal(run.get("eligible_revenue")),
-                _to_decimal(run.get("credit_total", "1.0")),
-                _to_decimal(run.get("unattributed_credit", "0.0")),
+                to_decimal(run.get("eligible_revenue")),
+                to_decimal(run.get("credit_total", "1.0")),
+                to_decimal(run.get("unattributed_credit", "0.0")),
                 run.get("identity_confidence"), run.get("model_confidence"),
-                _parse_ts(run.get("data_watermark")),
+                parse_ts(run.get("data_watermark")),
                 run.get("currency", "USD"), run.get("status", "pending"),
                 run.get("failure_reason"), run.get("is_active", False),
                 run.get("trigger_reason"), run.get("source_classifier_version"),
-                _uuid_or_none(run.get("prior_attribution_run_id")),
-                _parse_ts(run.get("started_at")), _parse_ts(run.get("completed_at")),
-                _parse_ts(run.get("created_at")),
+                uuid_or_none(run.get("prior_attribution_run_id")),
+                parse_ts(run.get("started_at")), parse_ts(run.get("completed_at")),
+                parse_ts(run.get("created_at")),
             )
             persisted = await conn.fetchrow(
                 "SELECT * FROM attribution_runs WHERE tenant_id=$1 AND attribution_run_id=$2",
-                run.get("tenant_id"), _uuid_or_none(run.get("attribution_run_id")),
+                run.get("tenant_id"), uuid_or_none(run.get("attribution_run_id")),
             )
             return dict(persisted) if persisted else run
 
@@ -262,7 +264,7 @@ class AttributionRunRepository:
         if not sets:
             return await self.get_run(attribution_run_id, tenant_id=tenant_id)
 
-        params.append(_uuid_or_none(attribution_run_id))
+        params.append(uuid_or_none(attribution_run_id))
         run_param = len(params)
         params.append(tenant_id)
         tenant_param = len(params)
@@ -335,14 +337,14 @@ class AttributionRunRepository:
                       AND conversion_id=$3
                     FOR UPDATE
                     """,
-                    tenant_id, _uuid_or_none(attribution_run_id), _uuid_or_none(conversion_id),
+                    tenant_id, uuid_or_none(attribution_run_id), uuid_or_none(conversion_id),
                 )
                 if target is None:
                     return None
                 if target["status"] == "complete":
                     completed = await conn.fetchrow(
                         "SELECT * FROM attribution_runs WHERE tenant_id=$1 AND attribution_run_id=$2",
-                        tenant_id, _uuid_or_none(attribution_run_id),
+                        tenant_id, uuid_or_none(attribution_run_id),
                     )
                     return dict(completed) if completed else None
 
@@ -353,7 +355,7 @@ class AttributionRunRepository:
                     WHERE tenant_id=$1 AND conversion_id=$2 AND is_active=TRUE
                     FOR UPDATE
                     """,
-                    tenant_id, _uuid_or_none(conversion_id),
+                    tenant_id, uuid_or_none(conversion_id),
                 )
                 if prepared_credits:
                     await _insert_credits_conn(conn, prepared_credits)
@@ -363,11 +365,11 @@ class AttributionRunRepository:
                     WHERE tenant_id=$1 AND conversion_id=$2
                       AND attribution_run_id<>$3 AND is_active=TRUE
                     """,
-                    tenant_id, _uuid_or_none(conversion_id), _uuid_or_none(attribution_run_id),
+                    tenant_id, uuid_or_none(conversion_id), uuid_or_none(attribution_run_id),
                 )
 
                 sets, params = _run_update_parts(completed_updates)
-                params.extend([tenant_id, _uuid_or_none(attribution_run_id)])
+                params.extend([tenant_id, uuid_or_none(attribution_run_id)])
                 tenant_param = len(params) - 1
                 run_param = len(params)
                 row = await conn.fetchrow(
@@ -397,7 +399,7 @@ class AttributionRunRepository:
                 UPDATE attribution_runs SET is_active = FALSE
                 WHERE tenant_id = $1 AND conversion_id = $2 AND is_active = TRUE
                 """,
-                tenant_id, _uuid_or_none(conversion_id),
+                tenant_id, uuid_or_none(conversion_id),
             )
             return int(result.split()[-1]) if result else 0
 
@@ -413,12 +415,12 @@ class AttributionRunRepository:
             if tenant_id:
                 row = await conn.fetchrow(
                     "SELECT * FROM attribution_runs WHERE attribution_run_id=$1 AND tenant_id=$2",
-                    _uuid_or_none(attribution_run_id), tenant_id,
+                    uuid_or_none(attribution_run_id), tenant_id,
                 )
             else:
                 row = await conn.fetchrow(
                     "SELECT * FROM attribution_runs WHERE attribution_run_id=$1",
-                    _uuid_or_none(attribution_run_id),
+                    uuid_or_none(attribution_run_id),
                 )
             return dict(row) if row else None
 
@@ -441,10 +443,11 @@ class AttributionRunRepository:
                 WHERE tenant_id=$1 AND conversion_id=$2 AND is_active=TRUE
                 ORDER BY created_at DESC LIMIT 1
                 """,
-                tenant_id, _uuid_or_none(conversion_id),
+                tenant_id, uuid_or_none(conversion_id),
             )
             return dict(row) if row else None
 
+    @allows_all_rows
     async def list_runs(
         self,
         tenant_id: str,
@@ -472,8 +475,7 @@ class AttributionRunRepository:
                 and (conversion_id is None or r.get("conversion_id") == conversion_id)
                 and (status is None or r.get("status") == status)
             ]
-            rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
-            return rows[:limit]
+            return local_page(rows, "created_at", "attribution_run_id", limit=limit, cursor=cursor, newest_first=True)
 
         conditions = ["ar.tenant_id = $1"]
         params: list[Any] = [tenant_id]
@@ -487,16 +489,16 @@ class AttributionRunRepository:
             p += 1
         if conversion_id:
             conditions.append(f"ar.conversion_id = ${p}")
-            params.append(_uuid_or_none(conversion_id))
+            params.append(uuid_or_none(conversion_id))
             p += 1
         if status:
             conditions.append(f"ar.status = ${p}")
             params.append(status)
             p += 1
         if cursor:
-            conditions.append(f"ar.created_at < ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(ar.created_at, ar.attribution_run_id) < (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         join_clause = (
@@ -508,7 +510,7 @@ class AttributionRunRepository:
             SELECT DISTINCT ar.* FROM attribution_runs ar
             {join_clause}
             WHERE {' AND '.join(conditions)}
-            ORDER BY ar.created_at DESC
+            ORDER BY ar.created_at DESC, ar.attribution_run_id DESC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -584,10 +586,10 @@ class AttributionRunRepository:
             )
             if limit is not None:
                 rows = await conn.fetch(
-                    query + " LIMIT $3", tenant_id, _uuid_or_none(attribution_run_id), limit
+                    query + " LIMIT $3", tenant_id, uuid_or_none(attribution_run_id), limit
                 )
             else:
-                rows = await conn.fetch(query, tenant_id, _uuid_or_none(attribution_run_id))
+                rows = await conn.fetch(query, tenant_id, uuid_or_none(attribution_run_id))
             return [dict(r) for r in rows]
 
     async def list_credits_for_conversion(
@@ -626,14 +628,14 @@ class AttributionRunRepository:
                     WHERE ac.tenant_id = $1 AND ac.conversion_id = $2 AND ar.is_active = TRUE
                     ORDER BY ac.credit_weight DESC
                     """,
-                    tenant_id, _uuid_or_none(conversion_id),
+                    tenant_id, uuid_or_none(conversion_id),
                 )
                 return [dict(r) for r in rows]
 
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT * FROM attribution_credits WHERE tenant_id=$1 AND conversion_id=$2 ORDER BY credit_weight DESC",
-                tenant_id, _uuid_or_none(conversion_id),
+                tenant_id, uuid_or_none(conversion_id),
             )
             return [dict(r) for r in rows]
 
@@ -644,7 +646,7 @@ class AttributionRunRepository:
 
         conversion_uuids = [
             value
-            for value in (_uuid_or_none(item) for item in conversion_ids)
+            for value in (uuid_or_none(item) for item in conversion_ids)
             if value is not None
         ]
         if not conversion_uuids:
@@ -701,8 +703,8 @@ class AttributionRunRepository:
         """
         if limit <= 0:
             raise ValueError("limit must be positive")
-        journey_uuid = _uuid_or_none(journey_id)
-        journey_version_uuid = _uuid_or_none(journey_version_id)
+        journey_uuid = uuid_or_none(journey_id)
+        journey_version_uuid = uuid_or_none(journey_version_id)
         if journey_uuid is None or journey_version_uuid is None:
             return []
 
@@ -747,12 +749,12 @@ class AttributionRunRepository:
                 )
 
             def local_order(row: dict[str, Any]) -> tuple[datetime, datetime, Decimal, str]:
-                completed = _parse_ts(row.get("attribution_run_completed_at"))
-                created = _parse_ts(row.get("attribution_run_created_at"))
+                completed = parse_ts(row.get("attribution_run_completed_at"))
+                created = parse_ts(row.get("attribution_run_created_at"))
                 return (
                     completed or datetime.min.replace(tzinfo=timezone.utc),
                     created or datetime.min.replace(tzinfo=timezone.utc),
-                    _to_decimal(row.get("credit_weight")) or Decimal("0"),
+                    to_decimal(row.get("credit_weight")) or Decimal("0"),
                     str(row.get("credit_id") or ""),
                 )
 
@@ -915,7 +917,7 @@ class AttributionRunRepository:
               ON cc.tenant_id = ac.tenant_id
              AND cc.conversion_id = ac.conversion_id
             WHERE {' AND '.join(conditions)}
-            ORDER BY ac.credit_weight DESC
+            ORDER BY ac.credit_weight DESC, ac.credit_id
         """
         async with pool.acquire() as conn:
             rows = await conn.fetch(sql, *params)
@@ -957,7 +959,7 @@ class AttributionRunRepository:
                 run = active_runs.get(str(credit.get("attribution_run_id")))
                 if run is None:
                     continue
-                conversion_occurred_at = _parse_ts(
+                conversion_occurred_at = parse_ts(
                     credit.get("conversion_occurred_at")
                 )
                 if start_date and (
@@ -1081,10 +1083,10 @@ class AttributionRunRepository:
                 entry = credits_by_cluster[cid]
                 entry["conversion_count"] += 1
                 entry["attributed_gross_revenue"] += float(
-                    _to_decimal(c.get("attributed_gross_revenue") or c.get("gross_value") or "0") or 0
+                    to_decimal(c.get("attributed_gross_revenue") or c.get("gross_value") or "0") or 0
                 )
                 entry["attributed_net_revenue"] += float(
-                    _to_decimal(c.get("attributed_net_revenue") or c.get("net_value") or "0") or 0
+                    to_decimal(c.get("attributed_net_revenue") or c.get("net_value") or "0") or 0
                 )
             return sorted(
                 credits_by_cluster.values(),
@@ -1096,7 +1098,7 @@ class AttributionRunRepository:
         params: list[Any] = [tenant_id, campaign_id]
         if attribution_run_id:
             run_filter = "AND ac.attribution_run_id = $3"
-            params.append(_uuid_or_none(attribution_run_id))
+            params.append(uuid_or_none(attribution_run_id))
 
         sql = f"""
             SELECT
@@ -1136,11 +1138,11 @@ def _run_update_parts(updates: dict[str, Any]) -> tuple[list[str], list[Any]]:
             continue
         value = updates[col]
         if col in ("completed_at", "started_at", "data_watermark"):
-            value = _parse_ts(value)
+            value = parse_ts(value)
         elif col in ("journey_id", "journey_version_id", "prior_attribution_run_id"):
-            value = _uuid_or_none(value)
+            value = uuid_or_none(value)
         elif col in ("credit_total", "unattributed_credit"):
-            value = _to_decimal(value)
+            value = to_decimal(value)
         elif col in ("input_touchpoint_ids", "excluded_touchpoint_ids", "exclusion_reasons"):
             value = json.dumps(value or ([] if col != "exclusion_reasons" else {}), default=str)
         params.append(value)
@@ -1174,24 +1176,24 @@ def _prepare_credit(
 
 def _credit_params(c: dict[str, Any]) -> tuple[Any, ...]:
     return (
-        _uuid_or_none(c.get("credit_id")), c.get("tenant_id"), _uuid_or_none(c.get("attribution_run_id")),
-        _uuid_or_none(c.get("conversion_id")), _uuid_or_none(c.get("touchpoint_id")), c.get("campaign_id"),
+        uuid_or_none(c.get("credit_id")), c.get("tenant_id"), uuid_or_none(c.get("attribution_run_id")),
+        uuid_or_none(c.get("conversion_id")), uuid_or_none(c.get("touchpoint_id")), c.get("campaign_id"),
         c.get("ad_group_id"), c.get("ad_set_id"), c.get("creative_id"),
         c.get("ad_id"), c.get("placement_id"), c.get("keyword_id"),
         c.get("channel"), c.get("source"), c.get("source_class"),
         c.get("referral_mediation_type"), c.get("ai_provider"), c.get("ai_product"),
         c.get("actor_type"), c.get("journey_role"), c.get("evidence_confidence"),
         c.get("verification_level"), c.get("source_classifier_version"),
-        c.get("normalized_referrer_domain"), _uuid_or_none(c.get("source_classification_id")),
-        c.get("attribution_eligible", True), _uuid_or_none(c.get("verified_referral_link_id")),
-        _to_decimal(c.get("credit_weight", "0")),
-        _to_decimal(c.get("attributed_conversion_count", "0")),
-        _to_decimal(c.get("attributed_gross_revenue")),
-        _to_decimal(c.get("attributed_net_revenue")),
-        _to_decimal(c.get("attributed_contribution_value")),
+        c.get("normalized_referrer_domain"), uuid_or_none(c.get("source_classification_id")),
+        c.get("attribution_eligible", True), uuid_or_none(c.get("verified_referral_link_id")),
+        to_decimal(c.get("credit_weight", "0")),
+        to_decimal(c.get("attributed_conversion_count", "0")),
+        to_decimal(c.get("attributed_gross_revenue")),
+        to_decimal(c.get("attributed_net_revenue")),
+        to_decimal(c.get("attributed_contribution_value")),
         c.get("identity_confidence"), c.get("model_confidence"), c.get("explanation"),
         json.dumps(c.get("evidence_ids", []), default=str),
-        _parse_ts(c.get("created_at")) or datetime.now(timezone.utc),
+        parse_ts(c.get("created_at")) or datetime.now(timezone.utc),
     )
 
 
@@ -1233,13 +1235,13 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
         }
 
     total_conversions = sum(
-        _to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
+        to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
     )
     total_gross = sum(
-        _to_decimal(c.get("attributed_gross_revenue") or "0") for c in credits
+        to_decimal(c.get("attributed_gross_revenue") or "0") for c in credits
     )
     total_net = sum(
-        _to_decimal(c.get("attributed_net_revenue") or "0") for c in credits
+        to_decimal(c.get("attributed_net_revenue") or "0") for c in credits
     )
     model_types = {c.get("model_type") for c in credits if c.get("model_type")}
     derived_model = next(iter(model_types)) if len(model_types) == 1 else "mixed"
@@ -1254,7 +1256,7 @@ def _aggregate_campaign_credits(credits: list[dict[str, Any]], model_type: Optio
     # Credit whose touchpoint identity is unknown (or only client-asserted) is
     # kept, and reported apart from credit resting on a server-derived identity.
     verified = sum(
-        _to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
+        to_decimal(c.get("attributed_conversion_count", "0")) for c in credits
         if c.get("identity_confidence") is not None
     )
 
@@ -1305,16 +1307,16 @@ def _dimension_rollups(credits: list[dict[str, Any]]) -> dict[str, Any]:
             })
             group["credit_count"] += 1
             group["attributed_conversions"] += (
-                _to_decimal(credit.get("attributed_conversion_count") or "0") or Decimal("0")
+                to_decimal(credit.get("attributed_conversion_count") or "0") or Decimal("0")
             )
             group["attributed_gross_revenue"] += (
-                _to_decimal(credit.get("attributed_gross_revenue") or "0") or Decimal("0")
+                to_decimal(credit.get("attributed_gross_revenue") or "0") or Decimal("0")
             )
             group["attributed_net_revenue"] += (
-                _to_decimal(credit.get("attributed_net_revenue") or "0") or Decimal("0")
+                to_decimal(credit.get("attributed_net_revenue") or "0") or Decimal("0")
             )
             group["attributed_contribution_value"] += (
-                _to_decimal(credit.get("attributed_contribution_value") or "0") or Decimal("0")
+                to_decimal(credit.get("attributed_contribution_value") or "0") or Decimal("0")
             )
         result[dimension] = sorted(
             groups.values(),
@@ -1364,7 +1366,7 @@ def _aggregate_referral_performance(
                 if field == "attributed_conversions"
                 else field
             )
-            row[field] += _to_decimal(credit.get(credit_field) or "0") or Decimal("0")
+            row[field] += to_decimal(credit.get(credit_field) or "0") or Decimal("0")
 
     rows: list[dict[str, Any]] = []
     for row in grouped.values():
@@ -1417,13 +1419,13 @@ def _normalize_source_class_rows(rows: list[dict[str, Any]]) -> list[dict[str, A
                 )
         for field in numeric_fields:
             existing[field] = (
-                (_to_decimal(existing.get(field) or "0") or Decimal("0"))
-                + (_to_decimal(normalized.get(field) or "0") or Decimal("0"))
+                (to_decimal(existing.get(field) or "0") or Decimal("0"))
+                + (to_decimal(normalized.get(field) or "0") or Decimal("0"))
             )
     result = list(merged.values())
     result.sort(
         key=lambda row: (
-            _to_decimal(row.get("attributed_net_revenue") or "0") or Decimal("0"),
+            to_decimal(row.get("attributed_net_revenue") or "0") or Decimal("0"),
             int(row.get("credit_count") or 0),
         ),
         reverse=True,
@@ -1443,60 +1445,20 @@ def _referral_performance_response(
         "data_quality": "complete" if rows else "not_provisioned",
         "row_count": len(rows),
         "total_attributed_conversions": sum(
-            (_to_decimal(row.get("attributed_conversions") or "0") or Decimal("0"))
+            (to_decimal(row.get("attributed_conversions") or "0") or Decimal("0"))
             for row in rows
         ),
         "total_attributed_gross_revenue": sum(
-            (_to_decimal(row.get("attributed_gross_revenue") or "0") or Decimal("0"))
+            (to_decimal(row.get("attributed_gross_revenue") or "0") or Decimal("0"))
             for row in rows
         ),
         "total_attributed_net_revenue": sum(
-            (_to_decimal(row.get("attributed_net_revenue") or "0") or Decimal("0"))
+            (to_decimal(row.get("attributed_net_revenue") or "0") or Decimal("0"))
             for row in rows
         ),
         "total_attributed_contribution_value": sum(
-            (_to_decimal(row.get("attributed_contribution_value") or "0") or Decimal("0"))
+            (to_decimal(row.get("attributed_contribution_value") or "0") or Decimal("0"))
             for row in rows
         ),
         "rows": rows,
     }
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
-
-
-def _uuid_or_none(value: Any) -> Optional[UUID]:
-    if value in (None, ""):
-        return None
-    if isinstance(value, UUID):
-        return value
-    try:
-        return UUID(str(value))
-    except (ValueError, TypeError, AttributeError):
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        parsed = datetime.fromisoformat(cursor)
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return datetime.now(timezone.utc)

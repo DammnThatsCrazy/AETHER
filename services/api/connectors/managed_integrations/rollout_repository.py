@@ -35,6 +35,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import (
@@ -44,6 +45,7 @@ from connectors.managed_integrations.contracts import (
     is_rollout_ring,
     ring_percentage,
 )
+from connectors.managed_integrations.row_values import iso, parse_json, rowcount
 
 # Must stay string-identical to the alembic migration
 # ``20260906_rcp_rollouts.py`` (parity-checked by repo-doctor).
@@ -90,42 +92,6 @@ def reset_rollout_stores() -> None:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
-def _parse_json(value: Any) -> Any:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        try:
-            return _json.loads(value)
-        except ValueError:
-            return {}
-    return value
-
-
-def _rowcount(result: Any) -> int:
-    """Asyncpg ``pool.execute`` returns a command-status *string* — parse the
-    trailing count like every other repo."""
-    try:
-        return int(str(result).split()[-1])
-    except (ValueError, IndexError):
-        return 0
 
 
 def _ring_index(ring: str) -> int:
@@ -443,7 +409,7 @@ class RolloutRepository(_RolloutRepo):
             tenant_id, environment_id, rollout_id, current_stage, percentage,
             paused_reason, end_state, effective_at, effective_completed,
         )
-        if _rowcount(result) == 0:
+        if rowcount(result) == 0:
             return None
         record = await pool.fetchrow(
             "SELECT * FROM rollouts "
@@ -452,6 +418,7 @@ class RolloutRepository(_RolloutRepo):
         )
         return _rollout_row(dict(record)) if record is not None else None
 
+    @allows_all_rows
     async def list(
         self,
         *,
@@ -510,7 +477,7 @@ class RolloutRepository(_RolloutRepo):
         sql_where = f"WHERE {' AND '.join(where)}" if where else ""
         records = await pool.fetch(
             f"SELECT * FROM rollouts {sql_where} "
-            "ORDER BY created_at DESC, rollout_id ASC LIMIT " + str(len(args)),
+            "ORDER BY created_at DESC, rollout_id ASC LIMIT $" + str(len(args)),
             *args,
         )
         return [_rollout_row(dict(r)) for r in records]
@@ -525,9 +492,9 @@ def _rollout_row(row: dict) -> dict:
         "pause_conditions",
         "rollback_conditions",
     ):
-        row[col] = _parse_json(row.get(col))
+        row[col] = parse_json(row.get(col), unreadable={})
     for col in ("started_at", "last_transition_at", "completed_at", "created_at"):
-        row[col] = _iso(row.get(col))
+        row[col] = iso(row.get(col))
     return row
 
 

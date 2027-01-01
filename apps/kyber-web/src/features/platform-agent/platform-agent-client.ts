@@ -39,10 +39,25 @@ const actionSchema = z.object({
   decided_at: z.string().nullish(),
   finished_at: z.string().nullish(),
   outcome: z.record(z.string(), z.unknown()),
+  grant_id: z.string().nullish(),
+});
+
+const recordSchema = z.object({
+  types: z.array(z.object({
+    key_id: z.string(),
+    change_type: z.string(),
+    counts: z.record(z.string(), z.number()),
+    confirmed_by: z.string().nullish(),
+    grant: z.object({ grant_id: z.string(), created_at: z.string() }).nullable(),
+  })),
+  counted: z.number(),
+  complete: z.boolean(),
 });
 
 export type AgentKey = z.infer<typeof keySchema>;
 export type AgentAction = z.infer<typeof actionSchema>;
+export type AgentRecord = z.infer<typeof recordSchema>;
+export type AgentChangeType = AgentRecord['types'][number];
 
 const data = <T>(schema: z.ZodType<T>) => (raw: unknown): T => z.object({ data: schema }).parse(raw).data as T;
 
@@ -79,3 +94,16 @@ export const decideAgentAction = (action: AgentAction, verdict: 'approve' | 'rej
     method: 'POST',
     body: { digest: action.digest },
   });
+
+/** How each type of change has gone, and which ones no longer need asking. */
+export const fetchAgentRecord = (signal?: AbortSignal): Promise<AgentRecord> =>
+  requestJson(`${BASE}/record`, data(recordSchema), { signal });
+
+export const allowChangeType = (type: AgentChangeType): Promise<unknown> =>
+  requestJson(`${BASE}/permissions`, (raw) => raw, {
+    method: 'POST',
+    body: { key_id: type.key_id, change_type: type.change_type },
+  });
+
+export const withdrawPermission = (grantId: string): Promise<unknown> =>
+  requestJson(`${BASE}/permissions/${encodeURIComponent(grantId)}/withdraw`, (raw) => raw, { method: 'POST', body: {} });

@@ -189,8 +189,6 @@ def _journey() -> dict:
                                          "body": batch_response.text[:800], "steps": steps}))
         batch = batch_response.json()
         # The outbox relay projects Bronze to Silver asynchronously.
-        from repositories.repos import _IN_MEMORY_STORES
-
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             outbox = _IN_MEMORY_STORES.get("event_outbox", {})

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 from . import reducers
@@ -103,7 +104,7 @@ def _sentiment_signature(data: dict[str, Any]) -> tuple:
 async def _stored_gold(
     repo: SemanticFactRepository, tenant_id: str, subject_ref: str, idem: str
 ) -> Optional[dict[str, Any]]:
-    for data in await repo.list_by_tenant(tenant_id, subject_ref):
+    for data in await repo.list_by_tenant(tenant_id, subject_ref, limit=ALL_ROWS):
         if data.get("idempotency_key") == idem:
             return data
     return None

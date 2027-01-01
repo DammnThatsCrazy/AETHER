@@ -9,12 +9,15 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from shared.measurement.money import normalized_amount, stored_rate
 from shared.measurement.context import in_window as _in_window
 from shared.temporal.instant import coerce_utc_lenient
 from repositories.repos import get_pool
 from journeys.measurement.repositories.report_snapshot import ReportSnapshot
+from shared.measurement.money import resolve_conversion_rate
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal
 
 logger = get_logger("aether.measurement.spend_repo")
 
@@ -64,7 +67,7 @@ class SpendRepository:
         src_currency = str(row.get("billing_currency", "USD")).upper()
         norm_currency = str(row.get("normalized_currency", "USD")).upper()
         if src_currency != norm_currency:
-            fx = _resolve_conversion_rate(src_currency, norm_currency)
+            fx = resolve_conversion_rate(src_currency, norm_currency)
             row["exchange_rate"] = None if fx["unpriced"] else fx["exchange_rate"]
             provenance = dict(row.get("provenance") or {})
             provenance["fx_conversion"] = {
@@ -155,27 +158,27 @@ class SpendRepository:
                 row.get("campaign_id"), row.get("ad_group_id"), row.get("ad_set_id"),
                 row.get("creative_id"), row.get("ad_id"),
                 row.get("placement_id"), row.get("keyword_id"),
-                _parse_ts(row.get("period_start")), _parse_ts(row.get("period_end")),
+                parse_ts(row.get("period_start")), parse_ts(row.get("period_end")),
                 row.get("source_timezone", "UTC"),
                 row.get("billing_currency", "USD"),
                 row.get("normalized_currency", "USD"),
-                _to_decimal(row.get("exchange_rate", "1.0")),
+                to_decimal(row.get("exchange_rate", "1.0")),
                 int(row.get("impressions", 0)), int(row.get("reach", 0)),
-                _to_decimal(row.get("frequency")),
+                to_decimal(row.get("frequency")),
                 int(row.get("clicks", 0)), int(row.get("engagements", 0)),
                 int(row.get("video_views", 0)), int(row.get("viewable_impressions", 0)),
-                _to_decimal(row.get("media_spend", "0")),
-                _to_decimal(row.get("platform_fees", "0")),
-                _to_decimal(row.get("agency_fees", "0")),
-                _to_decimal(row.get("creative_cost", "0")),
-                _to_decimal(row.get("affiliate_cost", "0")),
-                _to_decimal(row.get("other_cost", "0")),
-                _to_decimal(row.get("total_cost", "0")),
+                to_decimal(row.get("media_spend", "0")),
+                to_decimal(row.get("platform_fees", "0")),
+                to_decimal(row.get("agency_fees", "0")),
+                to_decimal(row.get("creative_cost", "0")),
+                to_decimal(row.get("affiliate_cost", "0")),
+                to_decimal(row.get("other_cost", "0")),
+                to_decimal(row.get("total_cost", "0")),
                 row.get("source_record_id"), row.get("source_connector_id"),
                 row.get("sync_run_id"),
                 json.dumps(row.get("provenance", {})),
                 key, row.get("schema_version", 1),
-                _parse_ts(row.get("created_at")),
+                parse_ts(row.get("created_at")),
                 row.get("external_campaign_id"),
                 row.get("external_account_id"),
                 row.get("campaign_resolution_status"),
@@ -184,6 +187,7 @@ class SpendRepository:
             )
         return row
 
+    @allows_all_rows
     async def list_by_campaign(
         self,
         tenant_id: str,
@@ -192,7 +196,7 @@ class SpendRepository:
         snapshot: ReportSnapshot | None = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict[str, Any]]:
         pool = snapshot if snapshot is not None else await self._pool()
         if pool is None:
@@ -264,7 +268,7 @@ class SpendRepository:
             tenant_id, campaign_id,
             period_start=period_start,
             period_end=period_end,
-            limit=10000,
+            limit=ALL_ROWS,
         )
         usd = Decimal("0")
         unpriced: dict[str, Decimal] = {}
@@ -277,7 +281,7 @@ class SpendRepository:
             if amount is not None:
                 usd += amount
                 continue
-            native = _to_decimal(r.get("total_cost"))
+            native = to_decimal(r.get("total_cost"))
             if native is not None:
                 currency = str(r.get("billing_currency") or "unknown").upper()
                 unpriced[currency] = unpriced.get(currency, Decimal("0")) + native
@@ -295,7 +299,7 @@ class SpendRepository:
             tenant_id, campaign_id,
             period_start=period_start,
             period_end=period_end,
-            limit=10000,
+            limit=ALL_ROWS,
         )
         by_day: dict[str, Decimal] = {}
         for r in rows:
@@ -303,7 +307,7 @@ class SpendRepository:
             if ps:
                 day_key = str(ps)[:10]
                 by_day[day_key] = by_day.get(day_key, Decimal("0")) + (
-                    _to_decimal(r.get("total_cost")) or Decimal("0")
+                    to_decimal(r.get("total_cost")) or Decimal("0")
                 )
 
         return {
@@ -318,6 +322,7 @@ class SpendRepository:
             ],
         }
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -325,7 +330,7 @@ class SpendRepository:
         platform: Optional[str] = None,
         period_start: Optional[datetime] = None,
         period_end: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()
@@ -335,8 +340,7 @@ class SpendRepository:
                 if r.get("tenant_id") == tenant_id
                 and (platform is None or r.get("platform") == platform)
             ]
-            rows.sort(key=lambda r: r.get("period_start", ""), reverse=True)
-            return rows[:limit]
+            return local_page(rows, "period_start", "spend_record_id", limit=limit, cursor=cursor, newest_first=True)
 
         conditions = ["tenant_id = $1"]
         params: list[Any] = [tenant_id]
@@ -354,15 +358,15 @@ class SpendRepository:
             params.append(period_end)
             p += 1
         if cursor:
-            conditions.append(f"period_start < ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(period_start, spend_record_id) < (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM spend_records
             WHERE {' AND '.join(conditions)}
-            ORDER BY period_start DESC
+            ORDER BY period_start DESC, spend_record_id DESC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -371,73 +375,6 @@ class SpendRepository:
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-def _resolve_conversion_rate(
-    source_currency: str, normalized_currency: str
-) -> dict[str, Any]:
-    """Resolve a REAL source→normalized FX rate via value.value.price_sources.
-
-    Program 5 (multi-currency) M2. ``exchange_rate`` follows the platform
-    convention ``normalized_value = native_value * exchange_rate`` — i.e. the
-    value of ONE source-currency unit expressed in ``normalized_currency``.
-    Because price_sources is a USD price registry, the rate is derived from the
-    two USD legs (``source_usd / normalized_usd``); for the common
-    USD-normalized case ``normalized_usd == 1`` so the source USD rate is used
-    directly.
-
-    Returns ``{exchange_rate, conversion_source, method, priced_at, unpriced}``
-    (``exchange_rate`` is a text-decimal for the NUMERIC column, or None when
-    unpriced). ``unpriced`` is True when a real rate is genuinely unavailable —
-    the caller must then NOT fabricate a foreign 1.0 (M1 invariant) and records
-    the row as unpriced / None-sourced. Same-currency callers never reach here.
-    Values are Decimal end-to-end; no float ever touches a money/rate value.
-    """
-    # Lazy import keeps module import cheap and avoids any import-time cycle;
-    # fx_provider.register() idempotently wires the M1 snapshot FX provider into
-    # the shared registry so a real rate is resolvable on this write path even
-    # when no separate startup hook has imported it yet.
-    from value.value import fx_provider, price_sources
-
-    fx_provider.register()
-
-    _unpriced = {
-        "exchange_rate": None,
-        "conversion_source": None,
-        "method": "unpriced",
-        "priced_at": None,
-        "unpriced": True,
-    }
-
-    source_leg = price_sources.price(Decimal(1), source_currency)
-    normalized_leg = price_sources.price(Decimal(1), normalized_currency)
-    if (
-        source_leg is None
-        or normalized_leg is None
-        or source_leg.get("conversion_rate") is None
-        or normalized_leg.get("conversion_rate") is None
-    ):
-        return _unpriced
-
-    source_usd = Decimal(source_leg["conversion_rate"])
-    normalized_usd = Decimal(normalized_leg["conversion_rate"])
-    if not normalized_usd.is_finite() or normalized_usd <= 0:
-        return _unpriced
-
-    rate = stored_rate(source_usd / normalized_usd)
-    if rate is None:
-        return _unpriced
-    source = source_leg.get("conversion_source")
-    if normalized_currency != "USD":
-        # Cross rate: provenance names both legs it was derived from.
-        source = f"{source}/{normalized_leg.get('conversion_source')}"
-    return {
-        "exchange_rate": format(rate, "f"),
-        "conversion_source": source,
-        "method": source_leg.get("valuation_method") or "fx_rate",
-        "priced_at": source_leg.get("priced_at"),
-        "unpriced": False,
-    }
-
 
 def normalized_spend_amount(row: dict[str, Any], field: str = "media_spend") -> Optional[Decimal]:
     """Spend in the normalized currency, or None when it cannot be stated.
@@ -448,30 +385,3 @@ def normalized_spend_amount(row: dict[str, Any], field: str = "media_spend") -> 
     summed at a fabricated 1.0.
     """
     return normalized_amount(row, field, "billing_currency")
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        return datetime.fromisoformat(cursor)
-    except ValueError:
-        return datetime.now(timezone.utc)

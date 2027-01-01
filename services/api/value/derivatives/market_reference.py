@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
 
@@ -291,7 +292,7 @@ class OlympusMarketSourceProvisioner:
         from value.derivatives.venue_sources import venue_profile
 
         identity = venue_profile(venue).market_identity
-        rows = await self._orch().connections.list_for_tenant(OLYMPUS_SOURCE_TENANT_ID)
+        rows = await self._orch().connections.list_for_tenant(OLYMPUS_SOURCE_TENANT_ID, limit=ALL_ROWS)
         for connection in rows:
             grant_id = (connection.config or {}).get("grant_id")
             if (

@@ -31,6 +31,7 @@ from uuid import uuid4
 
 from .contracts import HARNESS_AGENTS, HARNESS_FAILURE_KINDS, HARNESS_STEPS, ContractError
 from .store import HarnessRunRepository, now_iso
+from shared.common.all_rows import ALL_ROWS
 
 _INSTALL = {
     "npm": re.compile(r"\b(?:npm\s+(?:install|i|add)|pnpm\s+add|yarn\s+add|bun\s+add)\s+(?:-[-\w]+\s+)*"
@@ -291,7 +292,7 @@ class HarnessService:
     async def latest(self, tenant_id: str) -> list[dict[str, Any]]:
         """Most recent run per (agent, task)."""
         best: dict[tuple[str, str], dict[str, Any]] = {}
-        for r in await self.repo.list(tenant_id, limit=1000):
+        for r in await self.repo.list(tenant_id, limit=ALL_ROWS):
             key = (r.get("agent"), (r.get("task") or {}).get("task_id"))
             if key not in best or str(r.get("recorded_at")) > str(best[key].get("recorded_at")):
                 best[key] = r

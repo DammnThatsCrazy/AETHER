@@ -127,11 +127,10 @@ class ProvenanceTracker:
     async def _get_pool(self) -> Optional[Any]:
         if self._pool is not None:
             return self._pool
-        try:
-            from repositories.repos import get_pool
-            self._pool = await get_pool()
-        except Exception:
-            pass
+        # None only in local development; elsewhere a failed connection raises
+        # instead of leaving the record in this process's memory.
+        from repositories.repos import get_pool
+        self._pool = await get_pool()
         return self._pool
 
     def _is_local(self) -> bool:

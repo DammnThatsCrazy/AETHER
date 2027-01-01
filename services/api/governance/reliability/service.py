@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 from governance.reliability.definitions import (
@@ -88,7 +89,7 @@ class ServiceHealthRegistry:
 
     async def list(self) -> list[dict[str, Any]]:
         await self.seed()
-        rows = await self.repo.find_many(limit=1000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         return sorted(rows, key=lambda r: r.get("service_key", ""))
 
     async def get(self, service_key: str) -> dict[str, Any] | None:
@@ -156,7 +157,7 @@ class PipelineHealthService:
 
     async def list(self) -> list[dict[str, Any]]:
         await self.seed()
-        rows = await self.repo.find_many(limit=1000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         for row in rows:
             if row.get("freshness_seconds") is None and row.get("last_successful_run_at"):
                 row["freshness_seconds"] = _seconds_since(row.get("last_successful_run_at"))
@@ -291,7 +292,7 @@ class QueueHealthService:
 
     async def list(self) -> list[dict[str, Any]]:
         await self.seed()
-        rows = await self.repo.find_many(limit=1000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         for row in rows:
             # Rows that were never reported against have not been observed at
             # all. Annotate coverage honestly and never let a seeded/default
@@ -340,7 +341,7 @@ class RunbookService:
 
     async def list(self) -> list[dict[str, Any]]:
         await self.seed()
-        rows = await self.repo.find_many(limit=1000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         return sorted(rows, key=lambda r: r.get("title", ""))
 
     async def get(self, runbook_id: str) -> dict[str, Any] | None:
@@ -411,7 +412,7 @@ class SLOService:
 
     async def list(self) -> list[dict[str, Any]]:
         await self.seed()
-        rows = await self.repo.find_many(limit=1000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         for row in rows:
             status, budget = compute_slo_status(row.get("target", 0.0), row.get("current_value"), row.get("metric_key", ""))
             row["status"] = status
@@ -455,7 +456,7 @@ class IncidentService:
         logger.info(f"incident_audit incident={incident_id} action={action} actor={actor or 'system'}")
 
     async def list(self, *, status: str | None = None) -> list[dict[str, Any]]:
-        rows = await self.repo.find_many(limit=1000, sort_by="created_at", sort_order="desc")
+        rows = await self.repo.find_many(limit=ALL_ROWS, sort_by="created_at", sort_order="desc")
         if status:
             rows = [r for r in rows if r.get("status") == status]
         return rows
@@ -464,7 +465,7 @@ class IncidentService:
         return await self.repo.find_by_id(incident_id)
 
     async def audit_trail(self, incident_id: str) -> list[dict[str, Any]]:
-        rows = await self.audit.find_many(filters={"incident_id": incident_id}, limit=1000, sort_by="created_at", sort_order="asc")
+        rows = await self.audit.find_many(filters={"incident_id": incident_id}, limit=ALL_ROWS, sort_by="created_at", sort_order="asc")
         return rows
 
     async def create(self, data: dict[str, Any], actor: str | None = None) -> dict[str, Any]:
@@ -543,7 +544,7 @@ class PostmortemService:
         self.repo = _postmortems
 
     async def list(self) -> list[dict[str, Any]]:
-        return await self.repo.find_many(limit=1000, sort_by="created_at", sort_order="desc")
+        return await self.repo.find_many(limit=ALL_ROWS, sort_by="created_at", sort_order="desc")
 
     async def get(self, postmortem_id: str) -> dict[str, Any] | None:
         return await self.repo.find_by_id(postmortem_id)

@@ -89,7 +89,7 @@ def validate_step_up_evidence(
     if raw.get("verified") is not True:
         raise BadRequestError("step-up re-authentication was not verified")
     method = str(raw.get("method", "")).strip().lower()
-    if method not in {"password", "mfa", "webauthn", "identity_provider"}:
+    if method not in {"session", "password", "mfa", "webauthn", "identity_provider"}:
         raise BadRequestError("reauth_evidence.method is not supported")
     evidence_id = str(raw.get("evidence_id") or raw.get("challenge_id") or "").strip()
     if not evidence_id:
@@ -101,7 +101,7 @@ def validate_step_up_evidence(
         raise BadRequestError("current time must include a timezone") from exc
     age = (current - verified_at).total_seconds()
     if age < -60 or age > STEP_UP_MAX_AGE_SECONDS:
-        raise BadRequestError("step-up re-authentication evidence is expired")
+        raise BadRequestError("Your sign-in is more than 15 minutes old. Sign in again, then retry.")
     assurance = str(raw.get("assurance_level", "step_up")).strip().lower()
     if assurance not in {"step_up", "high", "aal2", "aal3"}:
         raise BadRequestError("reauth_evidence.assurance_level is insufficient")

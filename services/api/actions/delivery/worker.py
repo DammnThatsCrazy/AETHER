@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.delivery.worker")
@@ -483,7 +484,7 @@ class DeliveryWorker:
             from actions.delivery.models import DeliveryJobState, DeliveryIntentStatus
             jobs = await self._job_repo.find_many(
                 filters={"intent_id": intent_id, "tenant_id": tenant_id},
-                limit=200,
+                limit=ALL_ROWS,
             )
             terminal = {DeliveryJobState.DELIVERED.value, DeliveryJobState.DEAD_LETTER.value, DeliveryJobState.CANCELLED.value}
             if all(j.get("state") in terminal for j in jobs):

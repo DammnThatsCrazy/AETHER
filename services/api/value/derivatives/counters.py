@@ -38,6 +38,7 @@ from repositories.derivatives_repos import (
     TradingAccountRepo,
 )
 from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import parse_iso, utc_now
 
 # Connector checkpoint ``state`` values that mean an off-ramp provider health.
@@ -242,7 +243,7 @@ def aggregate_graph_quality_from_rows(
 # ═══════════════════════════════════════════════════════════════════════════
 
 async def _fetch_tenant_ids(accounts_repo: Any) -> list[str]:
-    accounts = await accounts_repo.find_many(limit=10000)
+    accounts = await accounts_repo.find_many(limit=ALL_ROWS)
     return sorted({row.get("tenant_id") for row in accounts if row.get("tenant_id")})
 
 
@@ -255,8 +256,8 @@ async def compute_kyber_fleet(
 ) -> dict[str, Any]:
     accounts_repo = accounts_repo or TradingAccountRepo()
     checkpoints_repo = checkpoints_repo or ConnectorCheckpointRepo()
-    accounts = await accounts_repo.find_many(limit=10000)
-    checkpoints = await checkpoints_repo.find_many(limit=10000)
+    accounts = await accounts_repo.find_many(limit=ALL_ROWS)
+    checkpoints = await checkpoints_repo.find_many(limit=ALL_ROWS)
     counters = aggregate_fleet_from_rows(accounts, checkpoints, now=now)
     return {
         "operator_tenant_id": operator_tenant_id,
@@ -284,10 +285,10 @@ async def compute_kyber_data_quality(
     gaps_repo = gaps_repo or StreamGapRepo()
     variances_repo = variances_repo or ReconciliationVarianceRepo()
     positions_repo = positions_repo or PositionRepo()
-    fills = await fills_repo.find_many(limit=10000)
-    gaps = await gaps_repo.find_many(limit=10000)
-    variances = await variances_repo.find_many(limit=10000)
-    positions = await positions_repo.find_many(limit=10000)
+    fills = await fills_repo.find_many(limit=ALL_ROWS)
+    gaps = await gaps_repo.find_many(limit=ALL_ROWS)
+    variances = await variances_repo.find_many(limit=ALL_ROWS)
+    positions = await positions_repo.find_many(limit=ALL_ROWS)
     counters = aggregate_data_quality_from_rows(fills, gaps, variances, positions)
     return {
         "operator_tenant_id": operator_tenant_id,
@@ -318,14 +319,11 @@ async def compute_kyber_graph_quality(
     accounts_repo = accounts_repo or TradingAccountRepo()
     positions_repo = positions_repo or PositionRepo()
     ledger_repo = ledger_repo or GraphMutationLedgerRepository()
-    accounts = await accounts_repo.find_many(limit=10000)
-    positions = await positions_repo.find_many(limit=10000)
+    accounts = await accounts_repo.find_many(limit=ALL_ROWS)
+    positions = await positions_repo.find_many(limit=ALL_ROWS)
     ledger_rows: list[dict] = []
     for tenant_id in await _fetch_tenant_ids(accounts_repo):
-        try:
-            ledger_rows.extend(await ledger_repo.list_records(tenant_id, limit=1000))
-        except Exception:  # pragma: no cover - ledger read fragility
-            continue
+        ledger_rows.extend(await ledger_repo.list_records(tenant_id, limit=ALL_ROWS))
     counters = aggregate_graph_quality_from_rows(
         ledger_rows, positions, accounts, now=now,
     )

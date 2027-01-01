@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError
 
 from governance.security.repositories import _ScopedRepo
@@ -96,7 +97,7 @@ class SubjectIndex:
         if not tenant_id or not subject_ref:
             return {}
         rows = await self._repo.list_for_tenant(
-            tenant_id, limit=10_000, extra={"subject_ref": subject_ref},
+            tenant_id, limit=ALL_ROWS, extra={"subject_ref": subject_ref},
         )
         impacted: dict[str, set[str]] = {}
         for row in rows:
@@ -173,7 +174,7 @@ class ArtifactIndex:
         if not tenant_id or not subject_ref:
             return []
         rows = await self._repo.list_for_tenant(
-            tenant_id, limit=10_000, extra={"subject_ref": subject_ref},
+            tenant_id, limit=ALL_ROWS, extra={"subject_ref": subject_ref},
         )
         by_artifact: dict[str, str] = {}
         for row in rows:
@@ -193,6 +194,6 @@ class ArtifactIndex:
         if not tenant_id or not artifact_id:
             return []
         rows = await self._repo.list_for_tenant(
-            tenant_id, limit=10_000, extra={"artifact_id": artifact_id},
+            tenant_id, limit=ALL_ROWS, extra={"artifact_id": artifact_id},
         )
         return sorted({r.get("subject_ref") for r in rows if r.get("subject_ref")})

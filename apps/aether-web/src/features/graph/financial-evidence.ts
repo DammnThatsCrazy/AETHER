@@ -35,7 +35,7 @@ const evidence = z.object({
   receipt_integrity: z.literal('verified').optional(), basis: z.string(), channel: z.string(), observed_at: z.string(), received_at: z.string(),
   public_sample: z.boolean(), approximate: z.boolean(), stage: z.string().nullable(),
   source: z.object({ server: z.string(), integration: z.string(), tool: z.string() }),
-  dimensions: z.record(z.string()), metrics: z.record(z.string()), metric_units: z.record(z.string()),
+  dimensions: z.record(z.string(), z.string()), metrics: z.record(z.string(), z.string()), metric_units: z.record(z.string(), z.string()),
   participants: z.array(actor.extend({ role: z.string() })), freshness: z.string(), conflicting: z.boolean().optional(), corroborated: z.boolean().optional(),
   corrected: z.boolean().optional(), is_correction: z.boolean().optional(),
   delegation: z.array(z.object({ human: z.string(), agent: z.string(), status: z.string() })).optional(),
@@ -47,7 +47,7 @@ const cell = z.union([z.string(), z.number(), z.boolean(), z.null(), strings]);
 const analysisRow = z.object({ receipts: strings }).catchall(cell);
 const analysis = z.object({
   kind: z.string(), method: z.string(), reports_considered: z.number(),
-  sections: z.record(z.array(analysisRow)),
+  sections: z.record(z.string(), z.array(analysisRow)),
   excluded: z.array(z.object({ receipt: z.string(), reasons: strings }).passthrough()),
   frames: z.array(z.object({ at: z.string(), active: strings, new: strings, visible: strings })).optional(),
 });

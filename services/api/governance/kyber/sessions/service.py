@@ -38,6 +38,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import parse_iso
 from shared.logger.logger import get_logger, metrics
 from shared.temporal.clock import SYSTEM_CLOCK, Clock
@@ -621,7 +622,7 @@ class KyberSessionService:
         return session
 
     async def _revoke_matching(self, filters: dict[str, Any], reason: str) -> list[WorkforceSession]:
-        rows = await self._repo.find_many(filters, limit=1000)
+        rows = await self._repo.find_many(filters, limit=ALL_ROWS)
         revoked: list[WorkforceSession] = []
         for row in rows:
             if row.get("status") in _TERMINAL_STATUSES:
@@ -669,7 +670,7 @@ class KyberSessionService:
         up the new authority on the next sign-in.
         """
         target = frozenset(new_template_ids)
-        rows = await self._repo.find_many({"operator_id": operator_id}, limit=1000)
+        rows = await self._repo.find_many({"operator_id": operator_id}, limit=ALL_ROWS)
         revoked = 0
         for row in rows:
             if row.get("status") in _TERMINAL_STATUSES:
@@ -685,7 +686,7 @@ class KyberSessionService:
 
     async def list_for_operator(self, operator_id: str) -> list[WorkforceSession]:
         """Every session row for a principal, newest first."""
-        rows = await self._repo.find_many({"operator_id": operator_id}, limit=200)
+        rows = await self._repo.find_many({"operator_id": operator_id}, limit=ALL_ROWS)
         return [WorkforceSession(**row) for row in rows]
 
     async def list_active_for_operator(self, operator_id: str) -> list[WorkforceSession]:
@@ -703,7 +704,7 @@ class KyberSessionService:
         """
         now = self._now()
         expired = 0
-        for row in await self._repo.find_many({}, limit=1000):
+        for row in await self._repo.find_many({}, limit=ALL_ROWS):
             if row.get("status") in _TERMINAL_STATUSES:
                 continue
             session = WorkforceSession(**row)

@@ -17,11 +17,11 @@ support/high-value cases via the same promote path).
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger, metrics
 from repositories.repos import get_pool
+from journeys.measurement.row_values import parse_ts
 from journeys.comms.contracts import CATEGORY_CONSENT_PURPOSE, MessageCategory
 
 logger = get_logger("aether.comms.graph")
@@ -173,7 +173,10 @@ class CommsGraphProjector:
             had_replies = agg["reply_count"] > 0
             for k, v in deltas.items():
                 agg[k] += v
-            agg["last_observed_at"] = occurred_at
+            # Messages can arrive out of order: an older one never moves the dates inward.
+            for field, outermost in (("first_observed_at", min), ("last_observed_at", max)):
+                times = [v for v in (agg.get(field), occurred_at) if parse_ts(v)]
+                agg[field] = outermost(times, key=parse_ts) if times else None
             agg["confidence"] = max(agg.get("confidence") or 0.0, confidence)
             if campaign_id and campaign_id not in agg["campaign_ids"]:
                 agg["campaign_ids"].append(campaign_id)
@@ -209,7 +212,8 @@ class CommsGraphProjector:
                           $6, now())
                 ON CONFLICT (tenant_id, sender_ref, recipient_ref, channel, edge_type)
                 DO UPDATE SET
-                    last_observed_at = EXCLUDED.last_observed_at,
+                    first_observed_at = LEAST(communication_relationships.first_observed_at, EXCLUDED.first_observed_at),
+                    last_observed_at = GREATEST(communication_relationships.last_observed_at, EXCLUDED.last_observed_at),
                     message_count = communication_relationships.message_count + $7,
                     delivered_count = communication_relationships.delivered_count + $8,
                     human_click_count = communication_relationships.human_click_count + $9,
@@ -230,7 +234,7 @@ class CommsGraphProjector:
                 RETURNING *
                 """,
                 tenant_id, sender_ref, recipient_ref, channel, edge_type,
-                _ts(occurred_at), deltas["message_count"], deltas["delivered_count"],
+                parse_ts(occurred_at), deltas["message_count"], deltas["delivered_count"],
                 deltas["human_click_count"], deltas["reply_count"],
                 campaign_id, confidence, consent_purpose, evidence,
             )
@@ -387,14 +391,3 @@ def _confidence(row: dict[str, Any]) -> float:
         return float(value) if value is not None else 0.5
     except (TypeError, ValueError):
         return 0.5
-
-
-def _ts(value: Any) -> Any:
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            return datetime.now(timezone.utc)
-    return datetime.now(timezone.utc)

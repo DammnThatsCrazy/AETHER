@@ -25,6 +25,7 @@ from .memory_records import (
     _text,
 )
 from .repositories.base_fact_repo import SemanticFactRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 _CARD_TABLE = "semantic_context_cards"
 _EMBEDDING_TABLE = "semantic_embedding_metadata"
@@ -135,8 +136,9 @@ class SemanticEmbeddingMetadata(BaseModel):
 class MemoryAuthorityFactStore(Protocol):
     async def upsert(self, fact: dict[str, Any]) -> dict[str, Any]: ...
 
+    @allows_all_rows
     async def list_by_tenant(
-        self, tenant_id: str, subject: Optional[str] = None, *, limit: int = 500, offset: int = 0
+        self, tenant_id: str, subject: Optional[str] = None, *, limit: int = ALL_ROWS, offset: int = 0
     ) -> list[dict[str, Any]]: ...
 
     async def find_by_ids(

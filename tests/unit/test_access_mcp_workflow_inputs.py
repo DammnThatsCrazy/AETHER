@@ -152,7 +152,7 @@ def test_rejects_invalid_host_or_port(origin: str) -> None:
 
 @pytest.mark.parametrize("path", ["/mcp", "/mcp/foo", "/McpOperator"])
 def test_rejects_path_overlapping_reserved_tfmcp_route(path: str) -> None:
-    with pytest.raises(ValueError, match="reserved /mcp\*"):
+    with pytest.raises(ValueError, match=r"reserved /mcp\*"):
         _validate(access_mcp_path=path)
 
 

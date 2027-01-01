@@ -637,37 +637,6 @@ def test_dsr_blocked_by_legal_hold_and_release_unblocks():
         assert unblocked["rows_removed"] == 2
 
 
-def test_deletion_plan_reaches_externalized_objects_via_adapter():
-    with fresh() as b:
-        _seed(b, n=2, anonymous_id="anon-a", user_id="user-a", prefix="a")
-        _seed(b, n=1, anonymous_id="anon-b", prefix="z")
-        _run(b.compactor().compact_once())
-
-        privacy = importlib.import_module("shared.privacy.retention")
-        plan = privacy.DeletionPlan("user-a", "t1")
-        plan.build_standard_plan()
-        step = next(
-            s for s in plan.steps
-            if s["store"] == "object_store" and s["table"] == "bronze_sdk_events"
-        )
-        assert step["behavior"] == "hard_delete"
-
-        adapter = b.lifecycle_mod.ExternalizedBronzeDSRAdapter(
-            "t1", lifecycle=b.lifecycle()
-        )
-        result = _run(
-            plan.execute({"object_store:bronze_sdk_events": adapter})
-        )
-        executed = next(
-            s for s in result["steps"]
-            if s["store"] == "object_store" and s["table"] == "bronze_sdk_events"
-        )
-        assert executed["status"] == "executed"
-        assert executed["records_affected"] == 4  # 2 rows + 2 packed records
-        assert all(r["anonymous_id"] == "anon-b" for r in _live_rows(b))
-        _assert_chain_intact(b, "t1")
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 # LEGAL HOLDS — fail-closed placement
 # ═══════════════════════════════════════════════════════════════════════════
@@ -920,18 +889,17 @@ def test_compaction_race_rebuilds_pack_without_concurrently_erased_rows():
         assert payload["who"] == "racer"
 
 
-def test_default_dsar_erasure_reaches_externalized_bronze():
-    """DSARRequest.process_erasure with NO adapters must still erase packed
-    payloads — the canonical adapter is wired automatically.
+def test_a_data_subject_erasure_reaches_externalized_bronze():
+    """The erasure a data subject request runs must erase packed payloads too.
 
     Uses the module's shared in-memory object store (what default resolution
     binds, mirroring production where both paths hit the same S3 bucket) so
-    the auto-wired adapter sees the object the compactor wrote.
+    the erasure sees the object the compactor wrote.
 
     Env is pinned for the duration: default object-store resolution reads
     AETHER_ENV / OBJECT_BACKEND at import, and other suites in the same
     worker mutate os.environ directly — without pinning, a leaked non-local
-    env sends the adapter down the fail-closed S3 path."""
+    env sends it down the fail-closed S3 path."""
     import os
 
     _keys = ("AETHER_ENV", "OBJECT_BACKEND", "DATABASE_URL")
@@ -941,7 +909,7 @@ def test_default_dsar_erasure_reaches_externalized_bronze():
     os.environ.pop("DATABASE_URL", None)
     try:
         with fresh() as b:
-            retention = importlib.import_module("shared.privacy.retention")
+            planes = importlib.import_module("governance.consent.erasure_planes")
             shared_store = b.object_store_mod._SHARED_MEMORY_STORE  # fresh per eviction
             manager = b.manager_mod.StorageManager(
                 object_store=shared_store,
@@ -952,18 +920,11 @@ def test_default_dsar_erasure_reaches_externalized_bronze():
             _run(b.compactor(min_age_hours=1, manager=manager).compact_once())
             assert len(shared_store.list()) == 1
 
-            request = retention.DSARRequest(
-                request_type="erasure", entity_id="subject-x", tenant_id="t1"
-            )
-            result = _run(request.process_erasure())
-            failed_steps = [
-                f"{s['store']}:{s['table']} -> {s.get('error')}"
-                for s in result.get("steps", result.get("results", []))
-                if isinstance(s, dict) and s.get("status") == "failed"
-            ]
-            assert result["failed"] == 0, f"failed steps: {failed_steps}"
+            receipts = _run(planes.erase_bronze_plane(
+                planes.ErasureSubject(tenant_id="t1", user_id="subject-x")))
+            assert receipts[planes.BRONZE_EVENTS_COMPONENT].detail["packed_records"] == 2
 
-            # Regardless of report shape: the packed object is actually gone.
+            # The packed object itself is gone, whatever the receipt says.
             assert shared_store.list() == []
     finally:
         for key, value in saved.items():

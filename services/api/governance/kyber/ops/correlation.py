@@ -55,6 +55,7 @@ import os
 from datetime import datetime
 from typing import Any, Coroutine, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
@@ -503,7 +504,7 @@ class IncidentCorrelator:
             ``missing_inputs`` encountered (an unavailable graph plane shows up
             here rather than as quietly lower confidence).
         """
-        loose = await self._signals.list_unattached(limit=1000)
+        loose = await self._signals.list_unattached(limit=ALL_ROWS)
         by_basis: dict[str, int] = {}
         missing: list[str] = []
         created = 0

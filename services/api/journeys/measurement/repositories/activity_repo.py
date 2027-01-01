@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 from typing import Any, Optional
 from uuid import UUID
 
 from repositories.repos import get_pool
 from shared.logger.logger import get_logger
+from journeys.measurement.row_values import parse_ts
 
 logger = get_logger("aether.measurement.activity_repo")
 
@@ -99,11 +101,11 @@ class ActivityRepository:
             activity.get("contract_address"), activity.get("tx_hash"),
             activity.get("block_number"), activity.get("campaign_id"),
             activity.get("conversion_id"), activity.get("commerce_order_ref"),
-            _parse_ts(activity.get("occurred_at")),
-            _parse_ts(activity.get("client_occurred_at")),
-            _parse_ts(activity.get("server_received_at")) or datetime.now(timezone.utc),
-            _parse_ts(activity.get("chain_observed_at")),
-            _parse_ts(activity.get("chain_confirmed_at")),
+            parse_ts(activity.get("occurred_at")),
+            parse_ts(activity.get("client_occurred_at")),
+            parse_ts(activity.get("server_received_at")) or datetime.now(timezone.utc),
+            parse_ts(activity.get("chain_observed_at")),
+            parse_ts(activity.get("chain_confirmed_at")),
             activity.get("activity_status", "observed"), activity.get("source_event_id"),
             activity.get("source_system"), activity.get("source_connector_id"),
             activity.get("identity_method"), activity.get("identity_confidence"),
@@ -328,14 +330,14 @@ class ActivityRepository:
         except (IndexError, ValueError):
             return 0
 
+    @allows_all_rows
     async def list_by_profile(
         self,
         tenant_id: str,
         profile_id: str,
         *,
         identity_type: str = "profile",
-        limit: int = 2000,
-        cursor: Optional[str] = None,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
         statuses: Optional[list[str]] = None,
         after: Optional[datetime] = None,
@@ -388,11 +390,6 @@ class ActivityRepository:
             conditions.append(f"occurred_at < ${p}")
             params.append(before)
             p += 1
-        if cursor:
-            conditions.append(f"(occurred_at, activity_id::text) > (${p}, ${p+1})")
-            cur_ts, cur_id = _decode_cursor(cursor)
-            params.extend([cur_ts, cur_id])
-            p += 2
 
         params.append(limit)
         sql = f"""
@@ -405,12 +402,13 @@ class ActivityRepository:
             rows = await conn.fetch(sql, *params)
         return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_anonymous(
         self,
         tenant_id: str,
         anonymous_id: str,
         *,
-        limit: int = 2000,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
         statuses: Optional[list[str]] = None,
     ) -> list[dict[str, Any]]:
@@ -447,12 +445,13 @@ class ActivityRepository:
             rows = await conn.fetch(sql, *params)
         return [dict(r) for r in rows]
 
+    @allows_all_rows
     async def list_by_wallet(
         self,
         tenant_id: str,
         wallet_id: str,
         *,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         families: Optional[list[str]] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()
@@ -746,7 +745,7 @@ class ActivityRepository:
                 ):
                     continue
                 if cutoff is not None:
-                    received = _parse_ts(row.get("server_received_at"))
+                    received = parse_ts(row.get("server_received_at"))
                     if received is None:
                         continue
                     received = coerce_utc_lenient(received) or received
@@ -824,17 +823,6 @@ def _json_list(value: Any) -> str:
     return json.dumps(value, default=str)
 
 
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return None
-
-
 def _ts_str(dt: datetime) -> str:
     return dt.isoformat()
 
@@ -858,13 +846,3 @@ def _decimal(value: Any):
         return Decimal(str(value))
     except Exception:
         return None
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, str]:
-    try:
-        parts = cursor.split("|", 1)
-        ts = datetime.fromisoformat(parts[0])
-        uid = parts[1] if len(parts) > 1 else ""
-        return ts, uid
-    except Exception:
-        return datetime.now(timezone.utc), ""

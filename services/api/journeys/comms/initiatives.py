@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import allows_all_rows
 from shared.logger.logger import get_logger, metrics
 from repositories.repos import get_pool
 
@@ -91,6 +92,7 @@ class InitiativeRepository:
             )
         return dict(rec) if rec else None
 
+    @allows_all_rows
     async def list_for_tenant(self, tenant_id: str, limit: int = 50) -> list[dict[str, Any]]:
         pool = await self._pool()
         if pool is None:

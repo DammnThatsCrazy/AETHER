@@ -129,7 +129,7 @@ const campaignListSchema = z.object({
 const financialAccount = z.object({
   id: z.string(), provider: z.string(), label: z.string(), subject: z.object({ kind: z.string(), id: z.string() }),
   access: z.string(), status: z.string(), state: z.string(), history_days: z.number(), checked_at: z.string().nullish(),
-  sources: z.record(z.object({
+  sources: z.record(z.string(), z.object({
     state: z.string().optional(), through: z.string().nullable(), reports: z.number(),
     gaps: z.array(z.object({ from: z.string(), until: z.string() })).optional(),
   })),
@@ -146,7 +146,7 @@ export type FinancialAccount = z.infer<typeof financialAccount>;
 const feedReport = z.object({
   public_sample: z.boolean().optional(),
   source: z.object({ server: z.string(), tool: z.string(), integration: z.string() }).optional(),
-  basis: z.string().optional(), metric_units: z.record(z.string()).optional(),
+  basis: z.string().optional(), metric_units: z.record(z.string(), z.string()).optional(),
   receipt_integrity: z.literal('verified').optional(),
   provider: z.string(), activity: z.string(), channel: z.string(),
   observed_at: z.string(), received_at: z.string(), stage: z.string().nullable(),
@@ -2031,15 +2031,8 @@ export const api = {
         days_remaining: number;
       }),
 
-    /** Begin the durable 30-day account-deletion recovery workflow. */
-    deleteAccount: (body: { idempotency_key: string; reauth_evidence: {
-      verified: true;
-      method: 'password' | 'mfa' | 'webauthn' | 'identity_provider';
-      evidence_id: string;
-      verified_at: string;
-      assurance_level: 'step_up' | 'high' | 'aal2' | 'aal3';
-      provider?: string;
-    } }) =>
+    /** Begin the 30-day account deletion. The server wants a sign-in from the last 15 minutes. */
+    deleteAccount: (body: { idempotency_key: string }) =>
       restClient.post('/v1/account-lifecycle/deletion', wrap(deletionWorkflowSchema), body).then(r => r.data),
 
     /** Read a previously requested deletion workflow. */
@@ -2047,15 +2040,8 @@ export const api = {
       restClient.get(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}`, wrap(deletionWorkflowSchema)).then(r => r.data),
 
     /** Cancel deletion while the 30-day recovery window is open. */
-    cancelDeletion: (workflowId: string, reauth_evidence: {
-      verified: true;
-      method: 'password' | 'mfa' | 'webauthn' | 'identity_provider';
-      evidence_id: string;
-      verified_at: string;
-      assurance_level: 'step_up' | 'high' | 'aal2' | 'aal3';
-      provider?: string;
-    }) =>
-      restClient.post(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}/cancel`, wrap(deletionWorkflowSchema), { reauth_evidence }).then(r => r.data),
+    cancelDeletion: (workflowId: string) =>
+      restClient.post(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}/cancel`, wrap(deletionWorkflowSchema), {}).then(r => r.data),
 
     /** Durable human sessions for the authenticated tenant (no token hashes). */
     sessions: (params?: { limit?: number; offset?: number }) =>

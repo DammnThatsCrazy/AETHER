@@ -28,6 +28,7 @@ import uuid
 from datetime import timedelta
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import ConflictError, NotFoundError, utc_now
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
@@ -221,10 +222,7 @@ class CredentialAuthority:
     async def _idempotent_get(self, tenant_id: str, key: Optional[str]) -> Optional[dict]:
         if not key:
             return None
-        try:
-            stored = await get_store("credential_idempotency").get(f"{tenant_id}:{key}")
-        except Exception:
-            return None
+        stored = await get_store("credential_idempotency").get(f"{tenant_id}:{key}")
         return stored.get("result") if stored else None
 
     async def _idempotent_put(self, tenant_id: str, key: Optional[str], result: dict) -> None:
@@ -235,7 +233,7 @@ class CredentialAuthority:
                 f"{tenant_id}:{key}", {"result": result}, ttl_seconds=86400
             )
         except Exception:
-            pass
+            logger.warning("credential idempotency record not saved", exc_info=True)
 
     # ── mutations ─────────────────────────────────────────────────────────
     async def create_pending(
@@ -963,7 +961,7 @@ class CredentialAuthority:
 
         now = utc_now()
         rows = await self._repo.find_many(
-            filters={"state": CredentialState.PREVIOUS}, limit=10000
+            filters={"state": CredentialState.PREVIOUS}, limit=ALL_ROWS
         )
         swept = 0
         for row in rows:

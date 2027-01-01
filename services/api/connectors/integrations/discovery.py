@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, Iterable
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, ForbiddenError
 from shared.privacy.generated_integration_consent import (
     INTEGRATION_CONSENT_REGISTRY_VERSION,
@@ -317,14 +318,14 @@ async def approve_manifest(
 
 async def list_detections(tenant_id: str) -> list[dict[str, Any]]:
     require_integration_discovery()
-    return await detected_integrations.list_for_tenant(tenant_id, limit=1000)
+    return await detected_integrations.list_for_tenant(tenant_id, limit=ALL_ROWS)
 
 
 async def list_manifests(tenant_id: str) -> list[dict[str, Any]]:
     require_integration_discovery()
     return await integration_policy_manifests.list_for_tenant(
         tenant_id,
-        limit=1000,
+        limit=ALL_ROWS,
     )
 
 
@@ -334,7 +335,7 @@ async def _mark_detections_manifested(
 ) -> None:
     detections = await detected_integrations.list_for_tenant(
         tenant_id,
-        limit=1000,
+        limit=ALL_ROWS,
     )
     for record in detections:
         if record.get("connector_type") != connector_type:

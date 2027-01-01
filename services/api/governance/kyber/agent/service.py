@@ -5,16 +5,22 @@ revoke it at any moment, and it stops working if the owner who created it stops
 being an active owner. The key alone can read. To change anything the agent
 files the exact change here, and only an owner's approval of that exact change
 lets it through, once.
+
+The owner may also give a standing yes to one type of change, after seeing how
+that type has gone. Aether then approves such a change as it is filed, tells the
+owner about each one, and withdraws the permission itself if one goes wrong.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import (
     BadRequestError,
     ForbiddenError,
@@ -30,6 +36,7 @@ from .contracts import (
     OWNER_ROLE_TEMPLATE,
     PLATFORM_TENANT,
     AgentAction,
+    AgentGrant,
     AgentKey,
 )
 
@@ -41,6 +48,10 @@ PENDING_DAYS = 7
 APPROVED_HOURS = 24
 _TOUCH_SECONDS = 60
 _KEY_PAGE = 200
+#: How many of the newest changes the record of each type is counted from.
+RECORD_WINDOW = 1000
+#: A change still running after this long counts as one nobody has confirmed.
+_OVERDUE = timedelta(hours=1)
 
 
 def hash_key(raw: str) -> str:
@@ -54,6 +65,21 @@ def request_digest(method: str, path: str, tenant_id: Optional[str], body: Any) 
 
 def external_digest(operation: str, target: str, params: dict[str, Any]) -> str:
     return _digest({"operation": operation, "target": target, "params": params})
+
+
+def external_change_type(operation: str, target: str, params: dict[str, Any]) -> Optional[str]:
+    """What a permission for this outside change would cover, or None if it cannot have one.
+
+    It names everything that decides how far the change reaches: the repository
+    and branch of a merge; the workflow, branch and every input of a deployment
+    except the ones that only name the build.
+    """
+    if operation == "github.merge" and params.get("base"):
+        return f"github.merge {re.sub(r'#[0-9]+$', '', target)} into {params['base']}"
+    if operation == "github.deploy" and isinstance(params.get("inputs"), dict):
+        inputs = {k: v for k, v in params["inputs"].items() if k not in ("source_run_id", "release_manifest_checksum")}
+        return f"github.deploy {target} {json.dumps(inputs, sort_keys=True)}"
+    return None
 
 
 def _digest(value: Any) -> str:
@@ -79,6 +105,25 @@ class AgentActionRepository(BaseRepository):
         super().__init__("kyber_agent_actions")
 
 
+class AgentGrantRepository(BaseRepository):
+    """JSONB store for ``kyber_agent_grants``."""
+
+    def __init__(self) -> None:
+        super().__init__("kyber_agent_grants")
+
+
+async def _tell_owner(severity: str, message: str, key: str) -> None:
+    """Message the owner from Aether, not through the agent. The record stands if this fails."""
+    try:
+        from actions.agent.ops_alerts import record_alert
+        from shared.auth.platform_operator import platform_operator_tenant_id
+
+        await record_alert(await platform_operator_tenant_id() or PLATFORM_TENANT, severity,
+                           "platform_agent", message, dedupe_key=key)
+    except Exception as exc:
+        logger.error(f"kyber: owner not messaged about {key}: {exc}")
+
+
 async def _audit(actor_id: str, actor_type: str, event: str, resource: str, *, outcome: str = "allowed",
                  tenant_id: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> None:
     from governance.security.audit_ledger import audit_ledger
@@ -102,6 +147,7 @@ class AgentService:
     def __init__(self, *, clock: Clock = SYSTEM_CLOCK) -> None:
         self._keys = AgentKeyRepository()
         self._actions = AgentActionRepository()
+        self._grants = AgentGrantRepository()
         self._clock = clock
 
     def set_clock(self, clock: Clock) -> None:
@@ -217,7 +263,7 @@ class AgentService:
         await _audit(key.operator_id, "agent", "action_requested", action.action_id,
                      tenant_id=(action.request or {}).get("tenant_id"),
                      metadata={"title": action.title, "digest": action.digest, "action_class": action.action_class})
-        return action
+        return await self._approve_if_granted(action)
 
     async def get(self, action_id: str) -> AgentAction:
         row = await self._actions.find_by_id(action_id)
@@ -225,6 +271,7 @@ class AgentService:
             raise NotFoundError("Agent action")
         return await self._expire(AgentAction(**_strip(row, AgentAction)))
 
+    @allows_all_rows
     async def list(self, *, status: Optional[str] = None, key_id: Optional[str] = None,
                    limit: int = 100) -> list[AgentAction]:
         """Newest first, except that pending requests come oldest first.
@@ -280,7 +327,13 @@ class AgentService:
 
     async def start(self, action: AgentAction) -> AgentAction:
         """Use the approval. Only one caller can win."""
-        return await self._move(action, "running", {"started_at": self._now().isoformat()})
+        if action.grant_id and await self._usable_grant(action) is None:
+            raise approval_required("The owner withdrew the permission for this type of change")
+        started = await self._move(action, "running", {"started_at": self._now().isoformat()})
+        if started.grant_id:
+            await _tell_owner("P3", f"The agent is making a change you let it make without asking: {action.title} "
+                                    f"({action.change_type})", action.action_id)
+        return started
 
     async def claim_external(self, action_id: str, *, key: AgentKey) -> AgentAction:
         action = self._own(await self.get(action_id), key)
@@ -293,13 +346,29 @@ class AgentService:
         await _audit(action.agent_operator_id, "agent", f"action_{status}", action.action_id,
                      outcome="allowed" if status == "succeeded" else "failed",
                      tenant_id=(action.request or {}).get("tenant_id"), metadata=outcome)
+        # A command that fails its checks stays unverified, because it did run.
+        if status in ("failed", "unknown") or outcome.get("failed_checks"):
+            await self._lose_grant(done)
         return done
 
-    async def confirm(self, action_id: str) -> None:
-        """The command behind an unverified action has since passed its checks."""
+    async def recheck(self, action_id: str, command: dict[str, Any]) -> None:
+        """Aether has checked the command behind an unverified action again."""
         action = await self.get(action_id)
-        if action.status == "unverified":
-            await self.finish(action, "succeeded", {**action.outcome, "command_status": "verified"})
+        if action.status != "unverified":
+            return
+        if command["status"] == "verified":
+            await self.finish(action, "succeeded", {**action.outcome, "command_status": "verified", "failed_checks": []})
+        elif command["metadata"].get("failed_checks"):
+            await self._lose_grant(action)
+
+    async def _lose_grant(self, action: AgentAction) -> None:
+        """A change went wrong. If it was made under a live permission, end that and say so."""
+        grant = await self._grant(action.grant_id) if action.grant_id else None
+        if grant is None or grant.revoked_at is not None:
+            return
+        await self._withdraw(grant, by="aether", reason=f"{action.title} went wrong")
+        await _tell_owner("P1", "A change made under your permission went wrong, so the agent must ask again: "
+                                f"{action.title} ({action.change_type})", grant.grant_id)
 
     async def finish_external(self, action_id: str, *, key: AgentKey, status: str, detail: str) -> AgentAction:
         action = self._own(await self.get(action_id), key)
@@ -323,7 +392,131 @@ class AgentService:
             except BadRequestError:
                 row = await self._actions.find_by_id(action.action_id)
                 return AgentAction(**_strip(row or {}, AgentAction))
+        if action.status == "approved" and action.grant_id and await self._usable_grant(action) is None:
+            return await self._ask_again(action)
         return action
+
+    # ── Standing permissions ────────────────────────────────────────────────
+
+    async def record(self) -> dict[str, Any]:
+        """How each type of change has gone, for the owner to judge. No score, no threshold."""
+        rows = await self._actions.find_many({}, limit=RECORD_WINDOW, sort_by="created_at")
+        grants = {(g.key_id, g.change_type): g for g in await self.list_grants() if g.revoked_at is None}
+        types: dict[tuple[str, str], dict[str, Any]] = {}
+        for action in (AgentAction(**_strip(r, AgentAction)) for r in rows):
+            if action.change_type is None:
+                continue
+            key = (action.key_id, action.change_type)
+            entry = types.setdefault(key, {
+                "key_id": action.key_id, "change_type": action.change_type, "counts": {}, "last_at": action.created_at,
+                # Who says a change worked: Aether's own checks, only its reply, or the agent's host.
+                "confirmed_by": "agent_host" if action.kind == "external"
+                                else "aether_checks" if "command" in action.evidence else "aether_reply",
+            })
+            entry["counts"][action.status] = entry["counts"].get(action.status, 0) + 1
+        for key, grant in grants.items():
+            types.setdefault(key, {"key_id": key[0], "change_type": key[1], "counts": {}, "last_at": None,
+                                   "confirmed_by": grant.record.get("confirmed_by")})["grant"] = grant.model_dump(
+                                       exclude={"tenant_id", "record"})
+        return {"types": [{"grant": None, **entry} for entry in types.values()],
+                "counted": len(rows), "complete": len(rows) < RECORD_WINDOW}
+
+    async def list_grants(self) -> list[AgentGrant]:
+        """Every live permission, and the most recent of the rest."""
+        rows = await self._grants.find_many({}, limit=_KEY_PAGE)
+        live = await self._grants.find_many({"revoked_at": None}, limit=RECORD_WINDOW)
+        grants = {r["grant_id"]: AgentGrant(**_strip(r, AgentGrant)) for r in [*rows, *live]}
+        return sorted(grants.values(), key=lambda g: g.created_at, reverse=True)
+
+    async def give_grant(self, *, key_id: str, change_type: str, owner_id: str, note: str) -> AgentGrant:
+        """Let this key make this type of change without asking. It must have done it well before."""
+        row = await self._keys.find_by_id(key_id)
+        if row is None or row.get("revoked_at"):
+            raise NotFoundError("Agent key")
+        entry = next((t for t in (await self.record())["types"]
+                      if (t["key_id"], t["change_type"]) == (key_id, change_type)), None)
+        if entry is None or not entry["counts"].get("succeeded"):
+            raise BadRequestError("The agent has not yet made a change of this type that worked")
+        if entry["grant"] is not None:
+            return await self._grant(entry["grant"]["grant_id"])
+        grant = AgentGrant(key_id=key_id, change_type=change_type, environment=row["environment"],
+                           granted_by=owner_id, note=note, created_at=self._now().isoformat(),
+                           record={k: entry[k] for k in ("counts", "confirmed_by")})
+        await self._grants.insert(grant.grant_id, grant.model_dump())
+        await _audit(owner_id, "olympus_operator", "permission_given", grant.grant_id,
+                     metadata={"change_type": change_type, "key_id": key_id, "record": grant.record})
+        return grant
+
+    async def revoke_grant(self, grant_id: str, *, owner_id: str) -> AgentGrant:
+        return await self._withdraw(await self._grant(grant_id), by=owner_id, reason="withdrawn by the owner")
+
+    async def _grant(self, grant_id: str) -> AgentGrant:
+        row = await self._grants.find_by_id(grant_id)
+        if row is None:
+            raise NotFoundError("Agent permission")
+        return AgentGrant(**_strip(row, AgentGrant))
+
+    async def _withdraw(self, grant: AgentGrant, *, by: str, reason: str) -> AgentGrant:
+        """End every live permission for this key and type, so a second copy cannot outlive this one."""
+        patch = {"revoked_at": self._now().isoformat(), "revoked_by": by, "revoke_reason": reason}
+        same = {"key_id": grant.key_id, "change_type": grant.change_type, "revoked_at": None}
+        for row in await self._grants.find_many(same, limit=_KEY_PAGE):
+            live = AgentGrant(**_strip(row, AgentGrant))
+            if await self._grants.replace_if_matches(
+                live.grant_id, {**live.model_dump(), **patch}, PLATFORM_TENANT, {"revoked_at": None}
+            ):
+                await _audit(by, "system" if by == "aether" else "olympus_operator", "permission_withdrawn",
+                             live.grant_id, metadata={"change_type": live.change_type, "reason": reason})
+        return await self._grant(grant.grant_id)
+
+    async def _usable_grant(self, action: AgentAction) -> Optional[AgentGrant]:
+        """The live permission covering this change, or None if the owner must be asked.
+
+        A permission rests while an earlier change under it is unconfirmed: the
+        agent may not build on a result nobody has checked.
+        """
+        if action.change_type is None:
+            return None
+        rows = await self._grants.find_many(
+            {"key_id": action.key_id, "change_type": action.change_type, "revoked_at": None}, limit=1)
+        if not rows:
+            return None
+        grant = AgentGrant(**_strip(rows[0], AgentGrant))
+        if not await self._is_owner(grant.granted_by, grant.environment):
+            return None
+        if await self._actions.find_many({"grant_id": grant.grant_id, "status": "unverified"}, limit=1):
+            return None
+        running = await self._actions.find_many(
+            {"grant_id": grant.grant_id, "status": "running"}, limit=1, sort_by="created_at", sort_order="asc")
+        if running and self._now() - parse_iso(running[0]["started_at"]) > _OVERDUE:
+            return None
+        return grant
+
+    async def _approve_if_granted(self, action: AgentAction) -> AgentAction:
+        grant = await self._usable_grant(action)
+        if grant is None:
+            return action
+        now = self._now()
+        approved = await self._move(action, "approved", {
+            "grant_id": grant.grant_id, "decided_by": grant.granted_by, "decided_at": now.isoformat(),
+            "decision_note": "Approved by standing permission",
+            "expires_at": (now + timedelta(hours=APPROVED_HOURS)).isoformat(),
+        })
+        await _audit(grant.granted_by, "system", "action_approved_by_permission", action.action_id,
+                     tenant_id=(action.request or {}).get("tenant_id"),
+                     metadata={"grant_id": grant.grant_id, "change_type": action.change_type, "digest": action.digest})
+        return approved
+
+    async def _ask_again(self, action: AgentAction) -> AgentAction:
+        """Its permission no longer stands and it has not run, so it goes back to the owner."""
+        try:
+            return await self._move(action, "pending", {
+                "grant_id": None, "decided_by": None, "decided_at": None, "decision_note": None,
+                "expires_at": (self._now() + timedelta(days=PENDING_DAYS)).isoformat(),
+            })
+        except BadRequestError:
+            row = await self._actions.find_by_id(action.action_id)
+            return AgentAction(**_strip(row or {}, AgentAction))
 
     @staticmethod
     def _own(action: AgentAction, key: AgentKey) -> AgentAction:

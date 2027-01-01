@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, UnauthorizedError, parse_iso
 from shared.logger.logger import get_logger, metrics
 from shared.temporal.clock import SYSTEM_CLOCK, Clock
@@ -343,7 +344,7 @@ class StepUpService:
             return None
 
         now = self._now()
-        rows = await self._repo.find_many({"session_id": session_id}, limit=100)
+        rows = await self._repo.find_many({"session_id": session_id}, limit=ALL_ROWS)
         best: Optional[StepUpGrant] = None
         for row in rows:
             grant = StepUpGrant(**row)
@@ -387,7 +388,7 @@ class StepUpService:
     async def revoke_for_session(self, session_id: str) -> int:
         """Revoke every elevation on a session. Returns the count revoked."""
         now = self._now().isoformat()
-        rows = await self._repo.find_many({"session_id": session_id}, limit=500)
+        rows = await self._repo.find_many({"session_id": session_id}, limit=ALL_ROWS)
         revoked = 0
         for row in rows:
             grant = StepUpGrant(**row)
@@ -402,7 +403,7 @@ class StepUpService:
 
     async def list_for_session(self, session_id: str) -> list[StepUpGrant]:
         """Every grant recorded against a session, newest first."""
-        rows = await self._repo.find_many({"session_id": session_id}, limit=200)
+        rows = await self._repo.find_many({"session_id": session_id}, limit=ALL_ROWS)
         return [StepUpGrant(**row) for row in rows]
 
     async def describe(self, session_id: str) -> dict[str, Any]:

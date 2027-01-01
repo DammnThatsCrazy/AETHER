@@ -9,8 +9,10 @@ from decimal import Decimal
 from typing import Any, Iterable, Optional
 from uuid import UUID, uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal
 
 logger = get_logger("aether.measurement.adjustment_repo")
 
@@ -66,15 +68,15 @@ class AdjustmentRepository:
                 """,
                 row.get("adjustment_id"), row.get("tenant_id"),
                 row.get("conversion_id"),
-                row.get("adjustment_type"), _to_decimal(row.get("amount")),
+                row.get("adjustment_type"), to_decimal(row.get("amount")),
                 row.get("currency", "USD"),
-                _to_decimal(row.get("normalized_amount")),
-                _parse_ts(row.get("occurred_at")),
+                to_decimal(row.get("normalized_amount")),
+                parse_ts(row.get("occurred_at")),
                 row.get("reason"), row.get("source_event_id"),
                 row.get("connector_record_id"),
                 json.dumps(row.get("evidence_ids", []), default=str),
                 key, row.get("schema_version", 1),
-                _parse_ts(row.get("created_at")),
+                parse_ts(row.get("created_at")),
             )
             if inserted is not None:
                 return dict(inserted)
@@ -185,8 +187,9 @@ class AdjustmentRepository:
     async def net_adjustment(self, tenant_id: str, conversion_id: str) -> Decimal:
         """Sum all adjustment amounts for a conversion (can be negative for refunds)."""
         rows = await self.list_for_conversion(tenant_id, conversion_id)
-        return sum((_to_decimal(r.get("normalized_amount") or r.get("amount")) or Decimal("0") for r in rows), Decimal("0"))
+        return sum((to_decimal(r.get("normalized_amount") or r.get("amount")) or Decimal("0") for r in rows), Decimal("0"))
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
@@ -194,7 +197,7 @@ class AdjustmentRepository:
         adjustment_type: Optional[str] = None,
         after: Optional[datetime] = None,
         before: Optional[datetime] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         cursor: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         pool = await self._pool()
@@ -204,8 +207,7 @@ class AdjustmentRepository:
                 if r.get("tenant_id") == tenant_id
                 and (adjustment_type is None or r.get("adjustment_type") == adjustment_type)
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""), reverse=True)
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "adjustment_id", limit=limit, cursor=cursor, newest_first=True)
 
         conditions = ["tenant_id = $1"]
         params: list[Any] = [tenant_id]
@@ -223,15 +225,15 @@ class AdjustmentRepository:
             params.append(before)
             p += 1
         if cursor:
-            conditions.append(f"occurred_at < ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(occurred_at, adjustment_id) < (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM revenue_adjustments
             WHERE {' AND '.join(conditions)}
-            ORDER BY occurred_at DESC
+            ORDER BY occurred_at DESC, adjustment_id DESC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -240,29 +242,3 @@ class AdjustmentRepository:
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        return datetime.fromisoformat(cursor)
-    except ValueError:
-        return datetime.now(timezone.utc)

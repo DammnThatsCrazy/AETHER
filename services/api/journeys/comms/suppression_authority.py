@@ -31,6 +31,7 @@ from typing import Any, Optional
 
 from journeys.comms.contracts import SuppressionScope
 from journeys.comms.repository import CommunicationSuppressionRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 # Canonical event → (reason, default scope) for suppression-bearing events.
 _EVENT_SUPPRESSION_REASON: dict[str, tuple[str, str]] = {
@@ -171,8 +172,9 @@ class SuppressionAuthorityService:
             recipient_alias_id=recipient_alias_id, channel=channel,
         )
 
+    @allows_all_rows
     async def list_for_tenant(
-        self, tenant_id: str, *, provider: Optional[str] = None, limit: int = 500,
+        self, tenant_id: str, *, provider: Optional[str] = None, limit: int = ALL_ROWS,
     ) -> list[dict[str, Any]]:
         return await self.repo.list_active_for_tenant(
             tenant_id, provider=provider, limit=limit,

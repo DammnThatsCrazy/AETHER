@@ -11,7 +11,7 @@ Public surface:
   - BronzeObjectCompactor / BronzeRowStore
                                 object-backed Bronze compaction + historical
                                 payload routing (FT-8)
-  - StorageLifecycle / ExternalizedBronzeDSRAdapter
+  - StorageLifecycle
                                 retention / deletion / DSR / legal holds
                                 across row store + object store + descriptor
                                 index (FT-8)
@@ -33,8 +33,6 @@ from shared.storage.descriptor import (  # noqa: F401
     sha256_hex,
 )
 from shared.storage.lifecycle import (  # noqa: F401
-    ExternalizedBronzeDSRAdapter,
-    LegalHoldActiveError,
     StorageLifecycle,
 )
 from shared.storage.manager import (  # noqa: F401

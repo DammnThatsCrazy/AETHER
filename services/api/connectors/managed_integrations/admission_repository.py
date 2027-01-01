@@ -30,12 +30,14 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import (
     ADMISSION_STAGES,
     CONTINUOUS_LIFECYCLE_ACTIONS,
 )
+from connectors.managed_integrations.row_values import iso, rowcount
 
 # Must stay string-identical to the alembic migration
 # ``20260906_rcp_admission.py`` (parity-checked by repo-doctor).
@@ -73,31 +75,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
-def _rowcount(result: Any) -> int:
-    """Asyncpg ``pool.execute`` returns a command-status *string* — parse the
-    trailing count like every other repo."""
-    try:
-        return int(str(result).split()[-1])
-    except (ValueError, IndexError):
-        return 0
-
-
 class AdmissionRecordView(BaseModel):
     """The typed storage view for one §16 admission record.
 
@@ -123,8 +100,8 @@ class AdmissionRecordView(BaseModel):
 
 def _admission_row(row: dict) -> dict:
     row = dict(row)
-    row["created_at"] = _iso(row.get("created_at"))
-    row["updated_at"] = _iso(row.get("updated_at"))
+    row["created_at"] = iso(row.get("created_at"))
+    row["updated_at"] = iso(row.get("updated_at"))
     return row
 
 
@@ -237,7 +214,7 @@ class AdmissionRecordRepository:
             tenant_id, environment_id, admission_id, current_stage,
             lifecycle_state, active, at,
         )
-        if _rowcount(result) == 0:
+        if rowcount(result) == 0:
             return None
         record = await pool.fetchrow(
             "SELECT * FROM admission_records WHERE admission_id=$1",
@@ -302,6 +279,7 @@ class AdmissionRecordRepository:
         )
         return _admission_row(dict(record)) if record is not None else None
 
+    @allows_all_rows
     async def list(
         self,
         *,

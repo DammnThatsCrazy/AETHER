@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from journeys.comms.entitlements import is_comms_connector
+from shared.common.all_rows import ALL_ROWS
 
 _IDENTITY_RESOLVED = "resolved"
 _IDENTITY_PROVISIONAL = "provisional"
@@ -79,7 +80,7 @@ async def _suppression_coverage(tenant_id: str, provider: str) -> dict[str, int]
     from journeys.comms.repository import CommunicationSuppressionRepository
 
     repo = CommunicationSuppressionRepository()
-    active = await repo.list_active_for_tenant(tenant_id, provider=provider, limit=1000)
+    active = await repo.list_active_for_tenant(tenant_id, provider=provider, limit=ALL_ROWS)
     return {"active_suppressions": len(active)}
 
 

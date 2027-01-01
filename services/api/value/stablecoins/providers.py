@@ -16,6 +16,7 @@ from repositories.stablecoin_repos import (
     StablecoinProviderHealthRepository,
 )
 from repositories.lake import BronzeRepository, SilverRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 from .ingestion import ProviderObservation, StablecoinIngestionPipeline
@@ -179,16 +180,16 @@ class StablecoinProviderIngestionRunner:
             raise ValueError("tenant_id is required for stablecoin rollback")
         source_tag = f"tenant:{tenant_id}:stablecoin:{provider}"
         deleted_observations = 0
-        for row in await self.observations.find_many(filters={"tenant_id": tenant_id, "source_execution_id": source_execution_id}, limit=10000):
+        for row in await self.observations.find_many(filters={"tenant_id": tenant_id, "source_execution_id": source_execution_id}, limit=ALL_ROWS):
             if await self.observations.delete(row["id"]):
                 deleted_observations += 1
         deleted_silver = 0
-        for row in await self.silver.find_many(filters={"tenant_id": tenant_id, "source_tag": source_tag, "source_execution_id": source_execution_id}, limit=10000):
+        for row in await self.silver.find_many(filters={"tenant_id": tenant_id, "source_tag": source_tag, "source_execution_id": source_execution_id}, limit=ALL_ROWS):
             if str(row.get("source", "")) == provider:
                 if await self.silver.delete(row["id"]):
                     deleted_silver += 1
         deleted_bronze = 0
-        for row in await self.bronze.find_many(filters={"tenant_id": tenant_id, "source_tag": source_tag}, limit=10000):
+        for row in await self.bronze.find_many(filters={"tenant_id": tenant_id, "source_tag": source_tag}, limit=ALL_ROWS):
             if str(row.get("provider_record_id", "")).startswith(f"{source_execution_id}:"):
                 if await self.bronze.delete(row["id"]):
                     deleted_bronze += 1

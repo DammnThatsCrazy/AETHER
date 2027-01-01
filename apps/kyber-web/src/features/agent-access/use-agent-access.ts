@@ -53,7 +53,7 @@ const authorityTenantSchema = z.object({
   tenant_id: z.string(),
   known: z.boolean(),
   missing_inputs: z.array(z.string()),
-  counts_by_state: z.record(count),
+  counts_by_state: z.record(z.string(), count),
   authorizations_scanned: z.number(),
   scan_limit: z.number(),
 }).passthrough();
@@ -72,7 +72,7 @@ const authorityPostureSchema = z.object({
   scope: z.string(),
   totals_known: z.boolean(),
   missing_inputs: z.array(z.string()),
-  counts_by_state: z.record(count),
+  counts_by_state: z.record(z.string(), count),
   tenants: z.array(authorityTenantSchema),
   tenant_discovery: tenantDiscoverySchema,
   summary: z.string(),
@@ -98,7 +98,7 @@ const driftTenantSchema = z.object({
   tenant_id: z.string(),
   known: z.boolean(),
   missing_inputs: z.array(z.string()),
-  counts: z.record(count),
+  counts: z.record(z.string(), count),
 }).passthrough();
 
 export type DriftTenantRow = z.infer<typeof driftTenantSchema>;
@@ -107,7 +107,7 @@ const driftPostureSchema = z.object({
   scope: z.string(),
   totals_known: z.boolean(),
   missing_inputs: z.array(z.string()),
-  counts: z.record(count),
+  counts: z.record(z.string(), count),
   findings: z.array(driftFindingSchema),
   findings_scope: z.string(),
   findings_page_limit: z.number(),
@@ -149,7 +149,7 @@ const blastRadiusSchema = z.object({
   exposure_known: z.boolean(),
   missing_inputs: z.array(z.string()),
   basis: z.string(),
-  counts: z.record(count),
+  counts: z.record(z.string(), count),
   servers: z.array(z.string()),
   capabilities: z.array(blastCapabilitySchema).optional(),
   agents: z.array(blastAgentSchema).optional(),

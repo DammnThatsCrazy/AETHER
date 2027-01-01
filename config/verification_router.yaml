@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins, python_lint]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins, python_lint]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -138,6 +138,12 @@ checks:
     risk: high
     command: [python, scripts/security/check_action_pins.py]
     runtime_budget_seconds: 5
+  # Ruff reads the whole tree in about a second, so it is not worth selecting.
+  python_lint:
+    owner: quality
+    risk: high
+    command: [python, -m, ruff, check, .]
+    runtime_budget_seconds: 30
   # Any frontend change can orphan a file, and any ledger change can strand an
   # allowlist row, so the reachability check also runs in every PR-lane plan.
   frontend_reachability:

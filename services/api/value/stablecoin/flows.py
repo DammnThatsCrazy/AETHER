@@ -25,6 +25,7 @@ from value.stablecoin.foundation import (
     utc_now_iso,
 )
 from value.stablecoin.models import StablecoinFlowComputeRequest
+from shared.common.all_rows import ALL_ROWS
 
 METRIC_VERSION = "1.0.0"
 
@@ -56,7 +57,7 @@ class FlowService:
                 "canonical_asset_id": request.canonical_asset_id,
                 "finality_status": "finalized",
             },
-            limit=100_000,
+            limit=ALL_ROWS,
         )
 
         gross = Decimal("0")

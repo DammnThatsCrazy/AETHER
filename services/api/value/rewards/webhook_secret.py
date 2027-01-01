@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+from shared.common.common import NotFoundError
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.rewards.webhook_secret")
@@ -70,7 +71,7 @@ async def store_secret(tenant_id: str, secret: str, *, actor: str,
         existing = await credential_authority.get_active_secret(
             tenant_id, WEBHOOK_PROVIDER, env, WEBHOOK_SLOT
         )
-    except Exception:
+    except NotFoundError:
         existing = None
 
     if existing is None:

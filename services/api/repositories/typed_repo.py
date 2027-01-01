@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any, Optional, Sequence
 
 from repositories.repos import get_pool
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.repository.typed")
@@ -52,11 +53,11 @@ def _jsonb(value: Any) -> str:
     return json.dumps(value, default=str)
 
 
-def _instant(column: str, value: Any) -> Any:
-    """Bind an ISO-8601 string for a ``*_at`` (timestamptz) column as an aware
-    datetime: asyncpg rejects strings for timestamptz parameters. Unparseable
-    or non-string values pass through unchanged, so PostgreSQL still decides."""
-    if not column.endswith("_at") or not isinstance(value, str) or not value:
+def _instant(value: Any) -> Any:
+    """An ISO-8601 string as an aware datetime: asyncpg rejects strings for
+    timestamptz parameters. Unparseable or non-string values pass through
+    unchanged, so PostgreSQL still decides."""
+    if not isinstance(value, str) or not value:
         return value
     from shared.temporal.instant import try_parse_instant
 
@@ -80,13 +81,17 @@ class TypedTableRepository:
     conflict_key: tuple[str, ...] = ("tenant_id", "idempotency_key")
     # Some immutable ledgers store the original ISO-8601 representation as TEXT.
     text_instant_columns: frozenset[str] = frozenset()
+    # Time columns whose name does not end in ``_at`` (those are recognised by name).
+    instant_columns: frozenset[str] = frozenset()
 
     def _bind(self, column: str, value: Any) -> Any:
         if column in self.jsonb_columns and value is not None:
             return _jsonb(value)
         if column in self.text_instant_columns:
             return value
-        return _instant(column, value)
+        if column.endswith("_at") or column in self.instant_columns:
+            return _instant(value)
+        return value
 
     def __init__(self) -> None:
         if not self.table_name or not self.columns:
@@ -225,6 +230,7 @@ class TypedTableRepository:
         if col not in self.columns and col not in ("created_at", "updated_at"):
             raise ValueError(f"unknown column for {self.table_name}: {col!r}")
 
+    @allows_all_rows
     async def find_many(
         self,
         filters: Optional[dict[str, Any]] = None,
@@ -286,7 +292,8 @@ class TypedTableRepository:
         )
         return int(row["n"]) if row else 0
 
-    async def distinct_tenant_ids(self, limit: int = 10000) -> list[str]:
+    @allows_all_rows
+    async def distinct_tenant_ids(self, limit: int = ALL_ROWS) -> list[str]:
         """Distinct tenant_ids present in this table (cross-tenant enumeration).
 
         Mirrors ``BaseRepository.distinct_tenant_ids`` for Alembic-owned typed

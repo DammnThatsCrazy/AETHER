@@ -10,6 +10,7 @@ environment. Local development never fabricates Stripe resources or URLs.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -380,6 +381,54 @@ async def create_overage_invoice_item(
     except Exception as e:
         logger.warning(f"Stripe overage invoice failed: {e}")
         raise ServiceUnavailableError(f"Stripe overage invoice failed: {e}")
+
+
+# ---------------------------------------------------------------------------
+# Subscription changes
+# ---------------------------------------------------------------------------
+
+async def _change_subscription(call: Any, subscription_id: str, **changes: Any) -> dict[str, Any]:
+    """Run one Stripe subscription call, or raise. Never reports a change Stripe did not make."""
+    _ensure_real_stripe()
+    try:
+        return dict(await asyncio.to_thread(call, subscription_id, **changes))
+    except Exception as e:
+        logger.error(f"Stripe subscription change failed: {type(e).__name__}")
+        raise ServiceUnavailableError(
+            "Stripe did not accept the subscription change, or was unavailable. Nothing was changed.") from e
+
+
+async def cancel_subscription(subscription_id: str) -> bool:
+    """End a subscription now, so nothing more is charged. False when it had already ended."""
+    _ensure_real_stripe()
+    current = await _change_subscription(
+        stripe.Subscription.retrieve, subscription_id)  # type: ignore[union-attr]
+    if current.get("status") in {"canceled", "incomplete_expired"}:
+        return False
+    await _change_subscription(stripe.Subscription.cancel, subscription_id)  # type: ignore[union-attr]
+    return True
+
+
+async def set_cancel_at_period_end(subscription_id: str, cancel: bool) -> dict[str, Any]:
+    """Stop (or resume) renewal at the end of the period already paid for."""
+    _ensure_real_stripe()
+    return await _change_subscription(
+        stripe.Subscription.modify, subscription_id, cancel_at_period_end=cancel)  # type: ignore[union-attr]
+
+
+async def change_subscription_plan(subscription_id: str, plan_tier: PlanTier) -> dict[str, Any]:
+    """Move a subscription to another plan, keeping monthly or annual billing. Stripe prorates."""
+    _ensure_real_stripe()
+    current = await _change_subscription(
+        stripe.Subscription.retrieve, subscription_id)  # type: ignore[union-attr]
+    item = dict(dict(current["items"])["data"][0])
+    recurring = dict(dict(item.get("price") or {}).get("recurring") or {})
+    price_id = get_stripe_price_id(plan_tier, "annual" if recurring.get("interval") == "year" else "monthly")
+    return await _change_subscription(
+        stripe.Subscription.modify, subscription_id,  # type: ignore[union-attr]
+        items=[{"id": item["id"], "price": price_id}],
+        metadata={**dict(current.get("metadata") or {}), "plan_tier": plan_tier.value},
+    )
 
 
 # ---------------------------------------------------------------------------

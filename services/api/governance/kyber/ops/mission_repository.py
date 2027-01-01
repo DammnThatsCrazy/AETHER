@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.temporal.instant import ensure_aware_utc
 
 from .mission_contracts import MONITORING_ACTIVE_STATUSES, MissionStatus
@@ -110,12 +111,13 @@ class MissionRepository(BaseRepository):
         """
         if not objective_id:
             return None
-        rows = await self.find_many({"objective_id": objective_id}, limit=50)
+        rows = await self.find_many({"objective_id": objective_id}, limit=ALL_ROWS)
         if not rows:
             return None
         rows.sort(key=lambda row: str(row.get("created_at") or ""))
         return rows[0]
 
+    @allows_all_rows
     async def list_by_status(
         self, status: Optional[str] = None, *, limit: int = 200
     ) -> list[dict[str, Any]]:
@@ -150,6 +152,7 @@ class MissionRepository(BaseRepository):
         )
         return ordered[:limit]
 
+    @allows_all_rows
     async def list_for_tenant(
         self, tenant_id: str, *, limit: int = 200
     ) -> list[dict[str, Any]]:

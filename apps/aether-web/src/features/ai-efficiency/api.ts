@@ -21,7 +21,7 @@ const BASE = '/v1/economic/ai';
 // as null and stay null — they are displayed as "unknown", never rendered as 0.
 
 /** Per-currency amounts, e.g. { USD: 1240.5, EUR: 96.4 }. Never merged across currencies. */
-const currencyAmountsSchema = z.record(z.number());
+const currencyAmountsSchema = z.record(z.string(), z.number());
 
 export type CurrencyAmounts = Record<string, number>;
 

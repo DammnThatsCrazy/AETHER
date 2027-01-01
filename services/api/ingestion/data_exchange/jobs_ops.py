@@ -102,7 +102,7 @@ from ingestion.data_exchange.retention import (
     decide_artifact_retention,
 )
 from ingestion.data_exchange.storage import tenant_object_prefix
-from shared.common.common import BadRequestError
+from shared.common.common import BadRequestError, NotFoundError
 from shared.logger.logger import get_logger
 from shared.temporal.instant import coerce_utc_lenient
 from shared.storage.object_store import (
@@ -717,7 +717,7 @@ async def cleanup_artifacts(
     for artifact_id in artifact_ids or []:
         try:
             row = await repo.get(tenant_id, str(artifact_id))
-        except Exception:  # NotFoundError etc.
+        except NotFoundError:
             report["not_found_rows"].append(str(artifact_id))
             continue
         already_tombstoned = artifact_is_tombstone(row.get("status"))

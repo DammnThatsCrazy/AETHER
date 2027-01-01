@@ -408,7 +408,11 @@ async function main() {
     if (positionals.length < 3 || Object.keys(options).length > 0) {
       throw new Error(`Unexpected arguments for access find.\n\n${HELP}`);
     }
-    const output = findAccessOperations({ query: positionals.slice(2).join(' ') }, process.env);
+    const query = positionals.slice(2).join(' ').trim();
+    if (query.length < 2 || query.length > 200) {
+      throw new Error('access find needs a query of 2 to 200 characters.');
+    }
+    const output = findAccessOperations({ query }, process.env);
     if (json) writeJson(output);
     else if (output.results.length === 0) {
       process.stdout.write('No supported read operation matches that query.\n');

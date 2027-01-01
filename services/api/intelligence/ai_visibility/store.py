@@ -21,6 +21,7 @@ from typing import Any, Optional
 from repositories.repos import BaseRepository, tenant_record_id
 
 from .contracts import digest
+from shared.common.all_rows import ALL_ROWS
 
 TABLES = (
     "ai_visibility_question_sets",
@@ -71,7 +72,7 @@ class _TenantRepo(BaseRepository):
         return await self.find_many({"tenant_id": tenant_id, **filters}, limit=limit)
 
     async def purge_tenant(self, tenant_id: str) -> int:
-        rows = await self.find_many({"tenant_id": tenant_id}, limit=100000)
+        rows = await self.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
         if not rows:
             return 0
         return await self.delete_for_tenant_where(tenant_id, "id", [r["id"] for r in rows])
@@ -116,7 +117,7 @@ class AnswerRepository(_TenantRepo):
         return "aa_" + digest(run_id, question_id, engine, country, repeat)
 
     async def for_run(self, tenant_id: str, run_id: str) -> list[dict[str, Any]]:
-        return await self.find_many({"tenant_id": tenant_id, "run_id": run_id}, limit=100000)
+        return await self.find_many({"tenant_id": tenant_id, "run_id": run_id}, limit=ALL_ROWS)
 
 
 class SiteCheckRepository(_TenantRepo):
@@ -302,7 +303,7 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     removed = 0
     qids: set[str] = set()
     texts: set[str] = set()
-    for listed in await repo.list(tenant_id, limit=10000):
+    for listed in await repo.list(tenant_id, limit=ALL_ROWS):
         row: Optional[dict[str, Any]] = listed
         set_id = listed.get("record_id") or listed["set_id"]
         # A set edited meanwhile fails the revision match: re-read and retry,
@@ -326,7 +327,7 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
             raise RuntimeError(f"question set {set_id} kept changing during erasure; retry the erasure")
     answers = AnswerRepository()
     hit = []
-    for a in await answers.list(tenant_id, limit=100000):
+    for a in await answers.list(tenant_id, limit=ALL_ROWS):
         q = a.get("question") or {}
         if q.get("source_ref") in refs:
             hit.append(a["id"])
@@ -338,13 +339,13 @@ async def erase_source_refs(tenant_id: str, source_refs: list[str]) -> int:
     qids.discard(None)
     if qids:
         runs = ProbeRunRepository()
-        for run in await runs.list(tenant_id, limit=10000):
+        for run in await runs.list(tenant_id, limit=ALL_ROWS):
             scrubbed = _scrub_run(run, qids)
             if scrubbed is not None:
                 await runs.put(tenant_id, run.get("run_id") or run["id"], scrubbed)
                 removed += 1
         fixes = FixRepository()
-        for fix in await fixes.list(tenant_id, limit=10000):
+        for fix in await fixes.list(tenant_id, limit=ALL_ROWS):
             scrubbed = _scrub_fix(fix, qids, texts)
             if scrubbed is not None:
                 await fixes.put(tenant_id, fix.get("fix_id") or fix["id"], scrubbed)

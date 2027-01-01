@@ -55,6 +55,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Protocol
 
 # Lightweight plane imports — always importable.
+from shared.common.all_rows import ALL_ROWS
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope,
     ProjectionContext,
@@ -160,7 +161,7 @@ class RepositoryFraudSourceReader:
         try:
             from intelligence.fraud360.store import FraudHypothesisRepository
 
-            rows = await FraudHypothesisRepository().list(tenant_id, limit=500)
+            rows = await FraudHypothesisRepository().list(tenant_id, limit=ALL_ROWS)
         except Exception:  # noqa: BLE001 - backing source unavailable -> degrade
             return []
         return [

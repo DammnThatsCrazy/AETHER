@@ -64,7 +64,7 @@ const dataExchangeSettingsSchema = z
     exports: dataExchangeSettingsBlockSchema,
     reports: dataExchangeSettingsBlockSchema,
     transfers: dataExchangeSettingsBlockSchema,
-    capabilities: z.record(z.unknown()).optional(),
+    capabilities: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
 
@@ -78,7 +78,7 @@ const dataExchangeCapabilitiesSchema = z
     data_exchange: z
       .object({
         enabled: z.boolean(),
-        flags: z.record(z.boolean()).optional(),
+        flags: z.record(z.string(), z.boolean()).optional(),
       })
       .passthrough(),
     available_formats: z.array(z.string()).optional(),
@@ -124,7 +124,7 @@ export function dataExchangeSurfaceEnabled(
 
 // ── Usage read adapter (GET /v1/data-exchange/usage) ────────────────────────
 
-const usageCounterSchema = z.record(z.unknown());
+const usageCounterSchema = z.record(z.string(), z.unknown());
 
 const dataExchangeUsageSchema = z
   .object({
@@ -132,7 +132,7 @@ const dataExchangeUsageSchema = z
     imports: usageCounterSchema.optional(),
     exports: usageCounterSchema.optional(),
     reports: usageCounterSchema.optional(),
-    quotas: z.record(z.unknown()).optional(),
+    quotas: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
 
@@ -238,7 +238,7 @@ const dataExchangeDownloadUrlSchema = z
   .object({
     artifact_id: z.string(),
     download_url: z.string(),
-    download_headers: z.record(z.string()).optional(),
+    download_headers: z.record(z.string(), z.string()).optional(),
     expires_at: z.string().nullish(),
     checksum_sha256: z.string().nullish(),
   })

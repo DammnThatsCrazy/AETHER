@@ -117,3 +117,29 @@ def test_production_equivalent_ci_filters_real_stack_with_impact_authority() -> 
         "${{ !cancelled() && (github.event_name != 'pull_request' || "
         "needs.classify-impact.outputs.run_real_stack == 'true') }}"
     )
+
+
+def test_development_gets_the_full_regression_once_a_day() -> None:
+    """`schedule` runs only on the default branch, so development starts its own."""
+    path = ROOT / ".github" / "workflows" / "development-regression.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert _triggers(workflow) == {"push": {"branches": ["development"]}}
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    job = workflow["jobs"]["start"]
+    assert job["permissions"] == {"actions": "write"}
+    script = job["steps"][0]["run"]
+    assert "-f branch=development -f event=workflow_dispatch" in script
+    assert "workflows/repo-health.yml/dispatches\" -f ref=development" in script
+
+
+def test_jobs_that_install_playwright_pin_a_supported_runner() -> None:
+    """`ubuntu-latest` moved to 26.04, where the Playwright in use has no chromium."""
+    unpinned = [
+        f"{path.name}:{name}"
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items()
+        if any("playwright install" in str(step.get("run", "")) for step in job.get("steps", []))
+        and job["runs-on"] != "ubuntu-24.04"
+    ]
+    assert unpinned == []

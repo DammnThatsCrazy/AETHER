@@ -27,6 +27,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     AetherError,
     APIResponse,
@@ -933,7 +934,7 @@ async def provider_connections_overview(request: Request):
     """Per-provider connection counts by lifecycle state (aggregate-only)."""
     _require_operator(request)
     orchestrator = _get_orchestrator()
-    rows = await _await_or_error(orchestrator.connections.find_many(filters={}, limit=5000))
+    rows = await _await_or_error(orchestrator.connections.find_many(filters={}, limit=ALL_ROWS))
     by_provider: dict[str, dict[str, int]] = {}
     total = 0
     for row in rows:
@@ -1108,7 +1109,7 @@ async def provider_runtime_tenant_view(tenant_id: str, request: Request):
     _require_operator(request)
     orchestrator = _get_orchestrator()
     connections = await _await_or_error(
-        orchestrator.connections.list_for_tenant(tenant_id, limit=500)
+        orchestrator.connections.list_for_tenant(tenant_id, limit=ALL_ROWS)
     )
     items: list[dict[str, Any]] = []
     health_engine = _get_health_engine()

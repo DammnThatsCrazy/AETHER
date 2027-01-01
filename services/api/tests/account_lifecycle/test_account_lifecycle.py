@@ -91,8 +91,7 @@ async def test_request_suspends_and_revokes_all_exposed_credentials():
     assert (await APIKeyRepository().find_by_id("key-a"))["status"] == "revoked"
     assert (await public_ingest_service._repo.find_by_id(ingest["id"]))["status"] == "revoked"
     assert credential["tenant_id"] == "tenant-a"
-    assert workflow["storage_results"]["domains"]["graph"]["status"] == "unavailable"
-    assert workflow["storage_results"]["domains"]["object_store"]["status"] == "deferred"
+    assert workflow["storage_results"]["domains"]["graph"]["status"] == "pending"
     assert set(workflow["erasure_manifest"]["domains"]) == {
         domain.name for domain in STORAGE_DOMAIN_REGISTRY
     }
@@ -142,10 +141,8 @@ async def test_processing_is_idempotent_and_retains_billing_and_audit_as_detache
     assert completed["status"] == "completed"
     assert replay["id"] == completed["id"]
     assert replay["retry_count"] == 1
-    assert replay["erasure_manifest"]["fully_erased"] is False
-    assert replay["erasure_manifest"]["completion"] == (
-        "completed_with_unavailable_or_deferred_domains"
-    )
+    assert replay["erasure_manifest"]["fully_erased"] is True
+    assert replay["erasure_manifest"]["completion"] == "completed"
     assert replay["storage_results"]["domains"]["billing"]["status"] == "retained"
     assert replay["storage_results"]["domains"]["audit"]["status"] == "retained"
     stubs = await service._retention_repo.find_many(limit=10)
@@ -201,13 +198,13 @@ async def test_completed_offboarding_issues_a_ledgered_receipt():
     receipt = manifest["receipt"]
     assert receipt["sha256"] == receipt_digest(manifest)
     assert receipt["ledger_recorded"] is True
-    assert receipt["fully_erased"] is False  # never claims more than the manifest
+    assert receipt["fully_erased"] is manifest["fully_erased"]  # never claims more than the manifest
 
     events = await audit_ledger._repo.list_for_tenant("tenant-a", limit=200)
     ledgered = [e for e in events if e.get("event_type") == "account_deletion.receipt"]
     assert ledgered and ledgered[-1]["metadata"]["receipt_sha256"] == receipt["sha256"]
 
-    tampered = dict(manifest, fully_erased=True)
+    tampered = dict(manifest, fully_erased=not manifest["fully_erased"])
     assert receipt_digest(tampered) != receipt["sha256"]
 
 

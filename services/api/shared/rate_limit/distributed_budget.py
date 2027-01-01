@@ -220,6 +220,7 @@ class DistributedBudgetEngine:
             try:
                 return await self._redis.scard(key)
             except Exception:
+                logger.warning("model enumeration count unreadable", exc_info=True)
                 return 0
         return len(self._mem_counters.get(key, set()) if isinstance(self._mem_counters.get(key), set) else [])
 

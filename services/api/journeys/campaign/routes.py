@@ -56,6 +56,7 @@ from journeys.measurement.repositories.measurement_connector_repo import (
 )
 from journeys.measurement.repositories.spend_repo import SpendRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+from journeys.measurement.row_values import next_page_cursor, query_ts
 from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository, shown as shown_web3_policy
 
 logger = get_logger("aether.service.campaign")
@@ -708,9 +709,8 @@ async def get_campaign_touchpoints(
 
     from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
     tp_repo = TouchpointRepository()
-    from datetime import datetime
-    after_dt = datetime.fromisoformat(after.replace("Z", "+00:00")) if after else None
-    before_dt = datetime.fromisoformat(before.replace("Z", "+00:00")) if before else None
+    after_dt = query_ts("after", after)
+    before_dt = query_ts("before", before)
 
     rows = await tp_repo.list_by_campaign(
         tenant.tenant_id, campaign_id,
@@ -721,7 +721,7 @@ async def get_campaign_touchpoints(
         limit=limit,
         cursor=cursor,
     )
-    next_cursor = rows[-1].get("occurred_at") if len(rows) == limit else None
+    next_cursor = next_page_cursor(rows, limit, "occurred_at", "touchpoint_id")
     metrics.increment("campaign_touchpoints_read")
     return APIResponse(data={
         "campaign_id": campaign_id,
@@ -1146,9 +1146,8 @@ async def get_campaign_conversions(
 
     from journeys.measurement.repositories.conversion_repo import ConversionRepository
     cv_repo = ConversionRepository()
-    from datetime import datetime
-    after_dt = datetime.fromisoformat(after.replace("Z", "+00:00")) if after else None
-    before_dt = datetime.fromisoformat(before.replace("Z", "+00:00")) if before else None
+    after_dt = query_ts("after", after)
+    before_dt = query_ts("before", before)
 
     rows = await cv_repo.list_by_campaign(
         tenant.tenant_id, campaign_id,
@@ -1163,7 +1162,7 @@ async def get_campaign_conversions(
         limit=limit,
         cursor=cursor,
     )
-    next_cursor = rows[-1].get("occurred_at") if len(rows) == limit else None
+    next_cursor = next_page_cursor(rows, limit, "occurred_at", "conversion_id")
     metrics.increment("campaign_conversions_read")
     return APIResponse(data={
         "campaign_id": campaign_id,

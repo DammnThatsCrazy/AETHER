@@ -541,9 +541,8 @@ class RewardPolicyEngine:
 
 
 def _parse_ts(ts: str) -> float:
-    """Parse an ISO timestamp string to a Unix epoch float."""
-    try:
-        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-        return dt.timestamp()
-    except (ValueError, AttributeError):
-        return 0.0
+    """Parse an ISO timestamp to a Unix epoch float.
+
+    An unreadable time raises: read as 1970 it would end every cooldown.
+    """
+    return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()

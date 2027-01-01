@@ -189,6 +189,8 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             # Retention for journey handoff rows (anonymous IDs): one low-frequency
             # periodic loop, so it rides maintenance.
             "journey_handoff_sweep",
+            # Finishes account deletions once their recovery window ends.
+            "account_deletion",
             # Second looks at x402 payments that were not final when reported.
             "x402_recheck",
             # Rechecks tenants' approved campaign actions against the chain.

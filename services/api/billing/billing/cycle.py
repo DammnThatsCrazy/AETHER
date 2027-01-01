@@ -26,7 +26,7 @@ def _current_period() -> str:
 
 
 async def _list_active_tenant_ids() -> list[str]:
-    """Return tenant IDs with an active or past_due billing account."""
+    """Return tenant IDs whose subscription is still running, paid or past due."""
     try:
         from repositories.repos import get_pool
         pool = await get_pool()
@@ -34,7 +34,7 @@ async def _list_active_tenant_ids() -> list[str]:
             rows = await pool.fetch(
                 """
                 SELECT tenant_id FROM tenant_billing_accounts
-                WHERE subscription_status IN ('active', 'past_due')
+                WHERE subscription_status IN ('active', 'past_due', 'canceling')
                 """
             )
             return [row["tenant_id"] for row in rows]
@@ -44,7 +44,7 @@ async def _list_active_tenant_ids() -> list[str]:
     from shared.billing.stripe_repository import _mem_accounts
     return [
         tid for tid, acct in _mem_accounts.items()
-        if acct.get("subscription_status") in ("active", "past_due")
+        if acct.get("subscription_status") in ("active", "past_due", "canceling")
     ]
 
 
@@ -164,7 +164,7 @@ async def run_overage_cycle(billing_period: Optional[str] = None) -> dict:
                     error=str(e),
                 )
             except Exception:
-                pass
+                logger.exception("overage failure not recorded: tenant=%s period=%s", tenant_id, period)
 
     summary = {"period": period, "processed": processed, "skipped": skipped, "failed": failed}
     logger.info(f"Overage cycle complete: {summary}")

@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, utc_now
 from governance.security.request_context import require_kyber_operator
 from .models import (
@@ -296,7 +297,7 @@ async def admin_patch_step(step_id: str, patch: AdminStepPatch, request: Request
 @admin_router.get("/blockers")
 async def admin_blockers(request: Request):
     _admin(request)
-    blockers = await _blockers.find_many(filters={}, limit=1000)
+    blockers = await _blockers.find_many(filters={}, limit=ALL_ROWS)
     return APIResponse(data={"items": blockers, "count": len(blockers)}).to_dict()
 
 

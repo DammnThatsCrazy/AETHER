@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, ForbiddenError, utc_now
 from shared.integration_contracts.experience import ExperienceCategory
 from shared.integration_contracts.lifecycle import ConnectionState
@@ -144,7 +145,7 @@ class ActivationPlanner:
             }
 
         rows = await connector_service.repo.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS
         )
         rows_by_family = {r.get("connector_type"): r for r in rows}
 

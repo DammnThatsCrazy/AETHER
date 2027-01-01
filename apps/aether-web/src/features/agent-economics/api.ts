@@ -36,16 +36,16 @@ const periodSchema = z.object({
   independent: units, related: units, unknown: units, unproven: units, contract_income: units, refunded: units,
   seed: units, debt: units, subsidy: units, paid_by_others: units, outsourced: units, spend: units,
   independent_margin: units, without_largest_payer: units,
-  costs: z.record(units), gaps: z.array(z.string()), operations: z.array(z.string()),
+  costs: z.record(z.string(), units), gaps: z.array(z.string()), operations: z.array(z.string()),
 }).passthrough();
 export type Period = z.infer<typeof periodSchema>;
 
 const overviewSchema = z.object({
   ...frame,
-  freshness: freshness.and(z.object({ scopes: z.record(freshness) })),
+  freshness: freshness.and(z.object({ scopes: z.record(z.string(), freshness) })),
   projection: z.object({
-    unit: z.string(), decimals: z.number(), digest: z.string(), gap_text: z.record(z.string()),
-    views: z.record(z.object({ scope: z.string(), periods: z.array(periodSchema), independent_coverage: overall }).passthrough()),
+    unit: z.string(), decimals: z.number(), digest: z.string(), gap_text: z.record(z.string(), z.string()),
+    views: z.record(z.string(), z.object({ scope: z.string(), periods: z.array(periodSchema), independent_coverage: overall }).passthrough()),
     quarantined: z.array(z.object({ reason: z.string() }).passthrough()),
   }).passthrough(),
 }).passthrough();
@@ -80,7 +80,7 @@ const sellerSchema = framed(z.object({
   ...lensBase,
   orders: z.array(z.object({ order: z.string(), buyer: z.string(), state: z.string(), text: z.string(), net: units.nullable(),
     ordered_units: units.nullable(), delivered_units: units.nullable(), inside_scope: z.boolean(), operations: z.array(z.string()) }).passthrough()),
-  totals: z.record(z.object({ orders: z.number(), net: units.nullable() }).passthrough()),
+  totals: z.record(z.string(), z.object({ orders: z.number(), net: units.nullable() }).passthrough()),
   repeat_customers: z.array(z.object({ payer: z.string(), orders: z.array(z.string()), net: units }).passthrough()),
   shared_payers: z.array(z.object({ payer: z.string(), buyers: z.array(z.string()), known: z.array(z.string()),
     not_known: z.array(z.string()), text: z.string() }).passthrough()),
@@ -177,7 +177,7 @@ const moneySchema = framed(z.object({
   limits: z.array(z.object({
     mandate: z.string(), policy_version: z.string().nullable(), cap: rule, per_purchase: rule, per_period: rule,
     period_days: z.number().nullable(), allowed_payees: z.array(z.string()).nullable(),
-    allowed_networks: z.array(z.string()).nullable(), checked: z.number(), unchecked: z.record(z.number()), note: z.string().nullable(),
+    allowed_networks: z.array(z.string()).nullable(), checked: z.number(), unchecked: z.record(z.string(), z.number()), note: z.string().nullable(),
     breaches: z.array(z.object({ rule: z.string(), text: z.string(), operation: z.string(), at: z.string() }).passthrough()),
   }).passthrough()),
   budgets: z.array(budgetRow),
@@ -200,7 +200,7 @@ const accountsSchema = framed(z.object({
   }).passthrough()),
   accounts: z.array(z.object({ account_ref: z.string(), network: z.string().nullable(), actors: z.array(z.string()),
     shared: z.boolean(), statement: z.string(),
-    questions: z.record(z.object({ question: z.string(), state: z.string(), text: z.string().nullable(),
+    questions: z.record(z.string(), z.object({ question: z.string(), state: z.string(), text: z.string().nullable(),
       answers: z.array(z.object({ actor_ref: z.string() }).passthrough()) }).passthrough()) }).passthrough()),
   changes: z.array(z.object({ at: z.string(), label: z.string(), account_ref: z.string(), role: z.string(),
     actor_ref: z.string().nullable() }).passthrough()),
@@ -211,7 +211,7 @@ const review = z.object({ state: z.string(), opened_at: z.string(), opened_by: z
   case_id: z.string().nullable(), text: z.string() }).passthrough().nullable();
 const signalsSchema = z.object({
   ...frame,
-  outcomes: z.record(z.string()),
+  outcomes: z.record(z.string(), z.string()),
   settled: z.array(z.object({ signal_id: z.string(), kind: z.string(), operation: z.string().nullable(), order: z.string().nullable(),
     mandate: z.string().nullable(), case: review }).passthrough()),
   signals: z.array(z.object({ signal_id: z.string(), case: review, kind: z.string(), state: z.string(), title: z.string(), summary: z.string(), review: z.string(),
@@ -225,7 +225,7 @@ const methodsSchema = framed(z.object({
   unit: z.string(), decimals: z.number(),
   forecast: z.object({ state: z.string(), text: z.string(), start: z.string().optional(), end: z.string().optional(),
     happened: z.string().optional(), methods: z.array(said) }).passthrough(),
-  actors: z.object({ operations: z.number(), named: z.record(z.number()), on_a_shared_account: z.number() }),
+  actors: z.object({ operations: z.number(), named: z.record(z.string(), z.number()), on_a_shared_account: z.number() }),
 }).passthrough());
 
 const minimumSchema = framed(z.object({
@@ -259,7 +259,7 @@ const linesSchema = framed(z.object({
 const referenceSchema = z.object({
   samples: z.array(z.object({ id: z.string(), title: z.string() })),
   standards: z.object({
-    layers: z.record(z.string()),
+    layers: z.record(z.string(), z.string()),
     traps: z.array(z.object({ id: z.string(), text: z.string() }).passthrough()),
     entries: z.array(z.object({ id: z.string(), name: z.string(), layer: z.string(), status: z.string(),
       can_show: z.array(z.string()), cannot_show: z.array(z.string()) }).passthrough()),
@@ -268,7 +268,7 @@ const referenceSchema = z.object({
 
 const finding = z.object({ state: z.string(), text: z.string() });
 const sharedWalletSchema = z.object({
-  evidence: z.record(z.boolean()), identity: finding, authority: finding, execution: finding, settlement: finding,
+  evidence: z.record(z.string(), z.boolean()), identity: finding, authority: finding, execution: finding, settlement: finding,
   delivery: finding, decision: z.string(),
   amount: z.object({ gross: units, refund: units, net: units, asset: z.string(), decimals: z.number() }).passthrough().nullable(),
 }).passthrough();
@@ -283,10 +283,10 @@ const casebookSchema = z.object({
 const snapshotSchema = z.object({ snapshot_id: z.string(), state: z.string(), kept_at: z.string(), digest: z.string().nullable() }).passthrough();
 const checkedSchema = snapshotSchema.and(z.object({ check: z.object({ state: z.string(),
   why: z.array(z.object({ code: z.string(), count: z.number(), text: z.string() })) }).passthrough() }));
-const signedSchema = z.object({ disclosure_id: z.string(), summary: z.record(z.unknown()),
+const signedSchema = z.object({ disclosure_id: z.string(), summary: z.record(z.string(), z.unknown()),
   signature: z.object({ alg: z.string(), key_id: z.string(), value: z.string() }) }).passthrough();
 
-const tallySchema = z.record(z.number());
+const tallySchema = z.record(z.string(), z.number());
 const broughtSchema = z.object({
   records: z.number(), restated: z.number(), doubted: z.number(), by_kind: tallySchema, dry_run: z.boolean(), organization: z.string(), outcomes: tallySchema,
   skipped: z.array(z.object({ source: z.string(), reason: z.string(), count: z.number(), text: z.string() }).passthrough()),
@@ -331,7 +331,7 @@ function useRead<S extends z.ZodTypeAny>(path: string, schema: S, params: Record
   const query = new URLSearchParams(params).toString();
   const url = `${PREFIX}${path}${query ? `?${query}` : ''}`;
   const enabled = useAgentEconomicsEnabled() && ready;
-  return useQuery<z.infer<S>>({ key: `agent-economics:${scope.tenant_id}:${url}`, fetcher: () => restClient.get(url, schema).catch((e: unknown) => { throw new Error(plain(e)); }), enabled });
+  return useQuery<z.infer<S>>({ key: `agent-economics:${scope.tenant_id}:${url}`, fetcher: () => restClient.get(url, schema as z.ZodType<z.infer<S>>).catch((e: unknown) => { throw new Error(plain(e)); }), enabled });
 }
 
 export const useReference = () => useRead('/reference', referenceSchema);

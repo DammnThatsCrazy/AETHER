@@ -66,7 +66,7 @@ export const fundingSessionSchema = z.object({
   occurred_at: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
-  metadata: z.record(z.unknown()).nullish(),
+  metadata: z.record(z.string(), z.unknown()).nullish(),
 }).passthrough();
 
 export type FundingSessionRecord = z.infer<typeof fundingSessionSchema>;
@@ -309,8 +309,8 @@ export const tenantDiagnosticsResponseSchema = z.object({
   tenant_id: z.string(),
   providers: z.array(tenantProviderDiagnosticsSchema),
   backlogs: tenantBacklogsSchema,
-  recent_audit: z.array(z.record(z.unknown())),
-  recent_repair_outcomes: z.array(z.record(z.unknown())),
+  recent_audit: z.array(z.record(z.string(), z.unknown())),
+  recent_repair_outcomes: z.array(z.record(z.string(), z.unknown())),
 }).passthrough();
 
 export type TenantDiagnosticsResponse = z.infer<typeof tenantDiagnosticsResponseSchema>;
@@ -358,7 +358,7 @@ export async function fetchCommerceOrderEvidence(
 ): Promise<Record<string, unknown> | null> {
   const r = await restClient.get(
     `/v1/commerce/reconciliation/order-payments${buildQS({ commerce_order_ref: commerceOrderRef })}`,
-    wrap(z.record(z.unknown()).nullable()),
+    wrap(z.record(z.string(), z.unknown()).nullable()),
   );
   return r.data;
 }

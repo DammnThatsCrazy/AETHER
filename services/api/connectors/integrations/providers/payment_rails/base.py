@@ -519,15 +519,13 @@ class PaymentRailAdapter(ABC):
         sandbox/live credential environment from the receiving endpoint.
         """
         if _credential_authority_enabled():
-            try:
-                from connectors.providers.credentials.authority import credential_authority
+            from connectors.providers.credentials.authority import credential_authority
 
-                return await credential_authority.get_verification_secrets(
-                    tenant_id, self.provider_name,
-                    _resolve_environment(environment), self.WEBHOOK_SLOT,
-                )
-            except Exception:  # noqa: BLE001 — authority unavailable → fail closed
-                return []
+            # A failed read raises, so the provider retries the delivery.
+            return await credential_authority.get_verification_secrets(
+                tenant_id, self.provider_name,
+                _resolve_environment(environment), self.WEBHOOK_SLOT,
+            )
         try:
             secret = await get_payment_rails_vault().get_key(tenant_id, self.vault_provider_name)
         except ValueError:

@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from config.settings import settings
 from governance.consent.authority import evaluate_consent
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 from .eligibility import Eligibility
@@ -541,12 +542,12 @@ class SemanticIntelligenceService:
         from .repositories.base_fact_repo import SemanticFactRepository
 
         repo = SemanticFactRepository("gold_narrative_state")
-        rows = await repo.list_by_tenant(tenant_id)
+        rows = await repo.list_by_tenant(tenant_id, limit=ALL_ROWS)
         if rows:
             return rows
         # No durable projection yet — build it, then serve the persisted rows.
         await self.recompute_narrative_states(tenant_id)
-        return await repo.list_by_tenant(tenant_id)
+        return await repo.list_by_tenant(tenant_id, limit=ALL_ROWS)
 
     async def cascades(self, tenant_id: str):
         return await cascades_for_tenant(tenant_id)

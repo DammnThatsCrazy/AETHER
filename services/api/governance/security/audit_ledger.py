@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.integrity import hash_chain
 from shared.logger.logger import get_logger
 
@@ -175,8 +176,8 @@ class AuditLedger:
         audit-event-specific field/partition/variant accessors.
         """
         raw_events = (
-            await self._repo.list_for_tenant(tenant_id or "", limit=10_000)
-            if tenant_id else await self._repo.list_all(limit=10_000)
+            await self._repo.list_for_tenant(tenant_id or "", limit=ALL_ROWS)
+            if tenant_id else await self._repo.list_all(limit=ALL_ROWS)
         )
         # (raw dict, parsed model) pairs — kept together because `_chain_seq` is
         # a repository-only bookkeeping field, not part of the SecurityAuditEvent

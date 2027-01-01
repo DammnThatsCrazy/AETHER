@@ -37,10 +37,11 @@ def _state() -> dict[str, BaseConnector]:
 
 @pytest.fixture(autouse=True)
 def _reset_ledger():
-    """The in-memory retirement ledger is module-global; clear it between
-    tests so idempotency assertions are deterministic."""
+    """The in-memory retirement ledger is module-global; clear it around
+    each test, so neither these nor later tests see a retired connector."""
     registry_mod._RETIRED_AT.clear()
     yield
+    registry_mod._RETIRED_AT.clear()
 
 
 def _assert_retired_shape(result: RetireResult, connector_type: str) -> None:

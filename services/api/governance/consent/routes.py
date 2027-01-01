@@ -17,6 +17,7 @@ from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from governance.consent.authority import record_consent_receipt_envelope
 from governance.consent.control_plane import CanonicalConsentReceiptInput
 from governance.consent import dsr_deadlines
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError, utc_now
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger
@@ -486,7 +487,7 @@ async def list_dsrs(request: Request, status: Optional[str] = None, overdue: Opt
     filters: dict = {"tenant_id": tenant.tenant_id}
     if status:
         filters["status"] = status
-    dsrs = [dsr_deadlines.annotate(d) for d in await _repo.find_many(filters=filters)]
+    dsrs = [dsr_deadlines.annotate(d) for d in await _repo.find_many(filters=filters, limit=ALL_ROWS)]
     if overdue is not None:
         dsrs = [d for d in dsrs if bool(d.get("overdue")) == overdue]
     return APIResponse(data=dsrs).to_dict()

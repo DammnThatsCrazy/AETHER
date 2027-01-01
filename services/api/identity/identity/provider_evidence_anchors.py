@@ -6,6 +6,7 @@ import hashlib
 from typing import Any
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 
 
 class ProviderIdentityEvidenceAnchorRepository(BaseRepository):
@@ -73,7 +74,7 @@ class ProviderIdentityEvidenceAnchorRepository(BaseRepository):
             "tenant_id": tenant_id,
             "lifecycle_type": lifecycle_type,
             "lifecycle_id": lifecycle_id,
-        }, limit=10000)
+        }, limit=ALL_ROWS)
         for row in rows:
             row["lifecycle_status"] = status
             await self.update(str(row["id"]), row)

@@ -13,11 +13,20 @@ const action = (over: Record<string, unknown> = {}) => ({
 
 const BASE = '/v1/kyber/agent';
 
+const changeType = (over: Record<string, unknown> = {}) => ({
+  key_id: 'kak_1', change_type: 'command retry_job', counts: { succeeded: 3, rejected: 1 },
+  confirmed_by: 'aether_checks', grant: null, ...over,
+});
+const recordOf = (...types: unknown[]) => ({
+  [`${BASE}/record`]: { body: { data: { types, counted: 4, complete: true } } },
+});
+
 /** Specific routes first: the stub answers with the first pattern that matches. */
 const open = (actions: { status: string }[], extra: Record<string, StubRoute> = {}) =>
   renderWithAuth(<PlatformAgentPage />, {
     extraRoutes: {
       ...extra,
+      ...(`${BASE}/record` in extra ? {} : recordOf()),
       [`${BASE}/actions?status=pending`]: { body: { data: actions.filter((a) => a.status === 'pending') } },
       [`${BASE}/actions`]: { body: { data: actions } },
       [`${BASE}/keys`]: { body: { data: [] } },
@@ -67,6 +76,33 @@ describe('PlatformAgentPage', () => {
     expect(await screen.findByText('Older, still waiting')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByText('Newer')).toBeInTheDocument();
+  });
+
+  it('shows how a type of change has gone and lets the owner allow it', async () => {
+    const { fetchStub } = open([], { ...recordOf(changeType()), [`${BASE}/permissions`]: { body: { data: {} } } });
+    const row = await screen.findByTestId('change-type');
+    expect(row).toHaveTextContent('3 worked, 0 failed or unknown, 1 you declined. Aether checked each result.');
+    await userEvent.click(screen.getByRole('button', { name: 'Allow without asking' }));
+    await waitFor(() => {
+      const sent = fetchStub.mock.calls.find(([, init]) => init?.method === 'POST');
+      expect(String(sent?.[0])).toContain(`${BASE}/permissions`);
+      expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ key_id: 'kak_1', change_type: 'command retry_job' });
+    });
+  });
+
+  it('withdraws a permission and never offers one for a type that has not worked yet', async () => {
+    const { fetchStub } = open([action({ status: 'succeeded', grant_id: 'kag_1' })], {
+      ...recordOf(
+        changeType({ grant: { grant_id: 'kag_1', created_at: new Date().toISOString() } }),
+        changeType({ change_type: 'github.merge o/r into main', counts: { failed: 1 }, confirmed_by: 'agent_host' }),
+      ),
+      '/kag_1/withdraw': { body: { data: {} } },
+    });
+    expect(await screen.findByText('Under your permission')).toBeInTheDocument();
+    expect(screen.getByText(/You can allow it once one has worked/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow without asking' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Make it ask again' }));
+    await waitFor(() => expect(fetchStub.mock.calls.some(([url]) => String(url).includes('/permissions/kag_1/withdraw'))).toBe(true));
   });
 
   it('offers to connect an agent when none is connected', async () => {

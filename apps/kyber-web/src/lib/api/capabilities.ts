@@ -26,7 +26,7 @@ const releaseSchema = z.object({
 const operatorEnvelopeSchema = z.object({
   data: z.object({
     release: releaseSchema,
-    feature_flags: z.record(z.boolean()),
+    feature_flags: z.record(z.string(), z.boolean()),
     extraction_defense_mode: z.string().nullable().optional(),
     evaluated_at: z.string(),
   }),

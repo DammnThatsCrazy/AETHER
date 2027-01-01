@@ -5,6 +5,7 @@ import asyncio
 import json
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 
 
@@ -175,7 +176,7 @@ class CustomerSuccessTriggerRepository(BaseRepository):
         super().__init__("customer_success_triggers")
 
     async def open_for_tenant_type(self, tenant_id: str, trigger_type: str) -> list[dict]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id, "trigger_type": trigger_type}, limit=100)
+        rows = await self.find_many(filters={"tenant_id": tenant_id, "trigger_type": trigger_type}, limit=ALL_ROWS)
         return [row for row in rows if row.get("status") in (None, "open", "in_progress")]
 
 

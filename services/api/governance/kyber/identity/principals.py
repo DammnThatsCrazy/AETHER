@@ -25,6 +25,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import try_parse_instant
 from governance.kyber.access.contracts import (
     AuthenticationEvent,
@@ -251,7 +252,7 @@ class PrincipalService:
         fail closed on employment status, because an administrator inspecting a
         suspended operator still needs to see what that operator was holding.
         """
-        records = await self.bindings.find_many({"operator_id": operator_id}, limit=500)
+        records = await self.bindings.find_many({"operator_id": operator_id}, limit=ALL_ROWS)
         bindings = [RoleBinding(**r) for r in records]
         if include_inactive:
             return bindings
@@ -286,7 +287,7 @@ class PrincipalService:
         self, operator_id: str, *, environment: Optional[str] = None
     ) -> list[CapabilityGrant]:
         """Live allow/deny overrides applicable to the named environment."""
-        records = await self.grants.find_many({"operator_id": operator_id}, limit=500)
+        records = await self.grants.find_many({"operator_id": operator_id}, limit=ALL_ROWS)
         grants: list[CapabilityGrant] = []
         for record in records:
             grant = CapabilityGrant(**record)

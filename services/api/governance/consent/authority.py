@@ -39,6 +39,7 @@ from governance.consent.control_plane import (
     TenantProcessingProfileRepository,
     consent_receipt_history,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, utc_now
 from shared.logger.logger import get_logger
 
@@ -202,7 +203,7 @@ class ConsentReceiptRepository(BaseRepository):
         # authoritative and only accept an exact subject match.
         if not rows:
             candidates = await self.find_many(
-                filters={"tenant_id": tenant_id, "purpose": purpose}, limit=10000
+                filters={"tenant_id": tenant_id, "purpose": purpose}, limit=ALL_ROWS
             )
             rows = [row for row in candidates
                     if row.get("subject_id") == subject_id or row.get("subject_ref") == subject_id]

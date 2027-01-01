@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Query, Request
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse
 from shared.logger.logger import get_logger
 from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
@@ -55,7 +56,7 @@ async def measurement_overview(
         tid,
         after_occurred=period_start,
         attribution_eligible_only=True,
-        limit=5000,
+        limit=ALL_ROWS,
     )
     attributed = 0
     for conv in conversions:
@@ -120,11 +121,11 @@ async def measurement_quality(
     now = datetime.now(timezone.utc)
     period_start = now - timedelta(days=window_days)
 
-    runs = await _run_repo.list_runs(tid, limit=5000)
+    runs = await _run_repo.list_runs(tid, limit=ALL_ROWS)
     complete = sum(1 for r in runs if r.get("status") == "complete")
     failed = sum(1 for r in runs if r.get("status") == "failed")
 
-    spend_rows = await _spend_repo.list_by_tenant(tid, period_start=period_start, limit=5000)
+    spend_rows = await _spend_repo.list_by_tenant(tid, period_start=period_start, limit=ALL_ROWS)
     connectors = await _connector_repo.list_by_tenant(tid)
 
     return APIResponse(data={

@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from repositories.repos import get_pool
 from ingestion.data_exchange.authz import require_data_exchange
 from ingestion.data_exchange.contracts import ImportMappingContract
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, ForbiddenError, NotFoundError
 from shared.temporal.instant import coerce_utc_lenient
 
@@ -258,6 +259,7 @@ class SavedImportMappingRepository:
             raise NotFoundError("saved import mapping")
         return self._meta_from(dict(record))
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,

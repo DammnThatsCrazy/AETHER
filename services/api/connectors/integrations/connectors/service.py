@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from config.settings import settings
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import ForbiddenError
 from shared.logger.logger import get_logger
 
@@ -166,7 +167,7 @@ class ConnectorService:
     async def list_for_tenant(self, tenant_id: str) -> list[dict[str, Any]]:
         """Descriptors merged with this tenant's config/status (no secrets)."""
         rows = {r["connector_type"]: r for r in await self.repo.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000)}
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS)}
         out: list[dict[str, Any]] = []
         for desc in list_descriptors():
             cfg = rows.get(desc["connector_type"])
@@ -650,7 +651,7 @@ class ConnectorService:
     async def health_for_tenant(self, tenant_id: str) -> list[dict[str, Any]]:
         """Per-connector health detail for a single tenant (Kyber drill-down)."""
         rows = {r["connector_type"]: r for r in await self.repo.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000)}
+            filters={"tenant_id": tenant_id}, limit=ALL_ROWS)}
         out: list[dict[str, Any]] = []
         for desc in list_descriptors():
             ct = desc["connector_type"]
@@ -671,7 +672,7 @@ class ConnectorService:
 
     async def overview(self) -> dict[str, Any]:
         """Aggregate connector status across all tenants (Kyber fleet view)."""
-        rows = await self.repo.find_many(limit=10000)
+        rows = await self.repo.find_many(limit=ALL_ROWS)
         by_status: dict[str, int] = {}
         by_type: dict[str, int] = {}
         total_errors = 0

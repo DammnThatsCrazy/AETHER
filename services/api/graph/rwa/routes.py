@@ -38,6 +38,7 @@ from typing import Optional
 from fastapi import APIRouter, Request, Query
 from pydantic import BaseModel
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, NotFoundError, utc_now
 from shared.logger.logger import get_logger, metrics
 from graph.rwa.models import (
@@ -133,7 +134,7 @@ async def get_policies(asset_id: str, request: Request):
     tenant = request.state.tenant
     tenant.require_permission("read")
     await _require_owned_asset(asset_id, tenant.tenant_id)
-    policies = await policy_repo.for_tenant(tenant.tenant_id).find_many(filters={"asset_id": asset_id}, limit=100)
+    policies = await policy_repo.for_tenant(tenant.tenant_id).find_many(filters={"asset_id": asset_id}, limit=ALL_ROWS)
     return APIResponse(data={"asset_id": asset_id, "policies": policies, "count": len(policies)}).to_dict()
 
 

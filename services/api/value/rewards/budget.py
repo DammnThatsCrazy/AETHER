@@ -47,6 +47,7 @@ from pydantic import BaseModel
 
 from repositories.repos import BaseRepository
 from value.rewards.policy_engine import _amount_to_decimal
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 
@@ -166,7 +167,7 @@ class BudgetReservationService:
 
         cutoff = utc_now() - timedelta(seconds=max_age_seconds)
         rows = await self._reservations.find_many(
-            filters={"state": "reserved"}, limit=5000
+            filters={"state": "reserved"}, limit=ALL_ROWS
         )
         released = 0
         for row in rows:

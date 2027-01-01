@@ -30,6 +30,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse
 from shared.logger.logger import get_logger
 
@@ -76,11 +77,11 @@ def _require_privileged(request: Request):
 @admin_router.get("/overview")
 async def overview(request: Request) -> dict:
     _require_admin(request)
-    events = await _audit_repo.list_all(limit=5000)
-    decisions = await policy_engine.list_decisions(limit=2000)
+    events = await _audit_repo.list_all(limit=ALL_ROWS)
+    decisions = await policy_engine.list_decisions(limit=ALL_ROWS)
     blocked = [d for d in decisions if not d.get("allowed")]
     isolation = await tenant_isolation_verifier.latest()
-    break_glass = await break_glass_service.list_requests(limit=500)
+    break_glass = await break_glass_service.list_requests(limit=ALL_ROWS)
     data = {
         "audit_events_total": len(events),
         "audit_events_by_outcome": dict(Counter(e.get("outcome") for e in events)),
@@ -132,7 +133,7 @@ async def operator_access(request: Request) -> dict:
         role: [g.model_dump() for g in ROLE_GRANTS.get(role, [])]
         for role in ROLE_SPECS if role.startswith("olympus_") or role == "auditor"
     }
-    break_glass = await break_glass_service.list_requests(limit=500)
+    break_glass = await break_glass_service.list_requests(limit=ALL_ROWS)
     return APIResponse(data={
         "operator_roles": roles,
         "break_glass_requests": break_glass,
@@ -277,5 +278,5 @@ async def break_glass_revoke(request_id: str, request: Request) -> dict:
 @admin_router.get("/break-glass")
 async def break_glass_list(request: Request, tenant_id: Optional[str] = None) -> dict:
     _require_admin(request)
-    rows = await break_glass_service.list_requests(tenant_id, limit=500)
+    rows = await break_glass_service.list_requests(tenant_id, limit=ALL_ROWS)
     return APIResponse(data={"items": rows, "count": len(rows)}).to_dict()

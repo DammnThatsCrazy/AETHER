@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from config.settings import settings
 from governance.security.request_context import require_platform_operator
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import PlanTier
 from shared.common.common import (
     APIResponse,
@@ -71,10 +72,9 @@ _FIRST_ADMIN_PERMISSIONS = [
 
 
 class AccountDeletionRequest(BaseModel):
-    """Trusted step-up evidence required by the recovery-window workflow."""
+    """The caller must have signed in within the last 15 minutes."""
 
     idempotency_key: str = Field(min_length=1, max_length=256)
-    reauth_evidence: dict = Field(default_factory=dict)
 
 
 class FirstAdminBootstrapRequest(BaseModel):
@@ -466,7 +466,7 @@ async def _evict_tenant_api_keys(tenant_id: str, *, fail_closed: bool = False) -
         from shared.cache.cache import CacheKey
         from dependencies.providers import get_registry
         cache = get_registry().cache
-        keys = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=500)
+        keys = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         for rec in keys:
             key_hash = rec.get("key_hash", "")
             if key_hash:
@@ -500,7 +500,7 @@ async def _evict_tenant_api_keys(tenant_id: str, *, fail_closed: bool = False) -
 
 async def _revoke_tenant_api_keys(tenant_id: str) -> int:
     """Mark every durable tenant API key revoked before cleanup succeeds."""
-    records = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+    records = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     revoked = 0
     failures: list[str] = []
     for record in records:
@@ -522,147 +522,32 @@ async def _revoke_tenant_api_keys(tenant_id: str) -> int:
     return revoked
 
 
-async def _erase_tenant_scoped_rehearsal_data(tenant_id: str) -> dict[str, int]:
-    """Erase every tenant-scoped surface exercised by the staging rehearsal.
+async def _cascade_delete_tenant(tenant_id: str, actor_id: str) -> dict:
+    """Erase a tenant now, through the same workflow as a customer's own request.
 
-    The account-lifecycle worker is intentionally a recovery-window workflow;
-    the admin DELETE used by a short-lived rehearsal needs an immediate,
-    idempotent path.  Keep its surface list explicit so a new rehearsal write
-    cannot silently become an orphan: it must be added here (and covered by a
-    test) before the cleanup endpoint can report success. Scenario proof rows
-    are immutable during their retention window but erased with their owning
-    tenant. Billing and security-audit evidence is retained by policy and is
-    not included in this operational-data erasure set.
+    Raises unless every store finished, so a 200 always means it did. What was
+    kept by law, and any table nobody has written a rule for, is in the result.
     """
-    from repositories.lake import BronzeRepository, GoldRepository, SilverRepository
-    from repositories.repos import BaseRepository, ConsentRepository
-    from identity.identity.scenario_evidence import IdentityScenarioEvidenceRepository
+    from tenancy.account_lifecycle.service import account_lifecycle_service
 
-    stores = (
-        ("consent_records", ConsentRepository()),
-        # DSR propagation/index rows are operational state for this tenant;
-        # the immutable security/audit ledgers remain retained separately.
-        ("dsr_propagation_records", BaseRepository("dsr_propagation_records")),
-        ("dsr_subject_index", BaseRepository("dsr_subject_index")),
-        ("dsr_artifact_index", BaseRepository("dsr_artifact_index")),
-        ("bronze_feeds", BronzeRepository("feeds")),
-        ("bronze_sdk_events", BronzeRepository("sdk_events")),
-        ("silver_sdk_events", SilverRepository("sdk_events")),
-        ("gold_sdk_events", GoldRepository("sdk_events")),
-        ("analytics_events", BaseRepository("events")),
-        ("analytics_sessions", BaseRepository("sessions")),
-        ("profiles", BaseRepository("profiles")),
-    )
-    counts: dict[str, int] = {}
-    failures: list[str] = []
-    for name, repository in stores:
-        try:
-            counts[name] = await repository.delete_by_entity("tenant_id", tenant_id)
-        except Exception as exc:
-            failures.append(f"{name}: {exc}")
-    try:
-        counts["identity_scenario_execution_evidence"] = (
-            await IdentityScenarioEvidenceRepository().delete_for_tenant(tenant_id)
-        )
-    except Exception as exc:
-        failures.append(f"identity_scenario_execution_evidence: {exc}")
-    if failures:
-        raise RuntimeError(
-            "tenant-scoped rehearsal erasure failed before tenant deletion: "
-            + "; ".join(failures)
-        )
-
-    # Graph observations are stored in the shared graph projection, not in a
-    # JSONB repository.  The graph client drops only vertices/edges carrying
-    # this tenant and fails closed if the configured backend cannot do so.
-    try:
-        from dependencies.providers import get_registry
-        counts["tenant_graph"] = await get_registry().graph.delete_tenant_data(tenant_id)
-    except Exception as exc:
-        raise RuntimeError(
-            f"tenant-scoped rehearsal graph erasure failed before tenant deletion: {exc}"
-        ) from exc
-    return counts
-
-
-async def _cascade_delete_tenant(tenant_id: str) -> dict:
-    """Delete all data for a tenant across every table. Returns per-table counts.
-
-    Public ingest identifiers are revoked before the tenant row is removed so
-    contained registration credentials cannot outlive their owner.
-    """
-    counts: dict = {}
-
-    # 1. Revoke durable credentials, then fail closed while invalidating cache.
-    # APIKeyValidator trusts cache hits, so deleting rows first is unsafe.
-    counts["api_keys_revoked"] = await _revoke_tenant_api_keys(tenant_id)
+    # APIKeyValidator trusts a cached key for up to a day, so prove each is gone
+    # before the rows that name them are erased.
+    counts: dict = {"api_keys_revoked": await _revoke_tenant_api_keys(tenant_id)}
     counts["keys_evicted"] = await _evict_tenant_api_keys(tenant_id, fail_closed=True)
 
-    # Public registration can issue a contained ingest identifier before the
-    # tenant is activated. Revoke those identifiers before deleting the tenant
-    # row so an otherwise successful GDPR/cleanup delete cannot leave a live
-    # credential pointing at an owner that no longer exists.
-    from tenancy.auth.sessions import public_ingest_service
-    counts["public_ingest_identifiers_revoked"] = (
-        await public_ingest_service.revoke_all_for_tenant(tenant_id)
-    )
-
-    # 1b. Close every data source the tenant owns: revoke its data-rights grants
-    # (the revocation fence denies any in-flight raw write) and delete provider
-    # credentials, closing each connection. Failures leave the tenant present.
-    from connectors.provider_runtime.tenant_offboarding import close_tenant_sources
-
-    counts["sources"] = await close_tenant_sources(tenant_id, actor="tenant_deletion")
-    # Any export or transfer built before deletion is refused at download from
-    # here on, even while the remaining rows are being erased (PC-05).
-    from governance.policy.revocation_epoch import revocation_epochs
-
-    await revocation_epochs.advance(tenant_id, reason="tenant_offboarded", actor_id="tenant_deletion")
-    from governance.consent.erasure_journal import journal_tenant_deletion
-
-    journal_tenant_deletion(tenant_id)
-
-    # 2. Erase every non-retained data surface written by the rehearsal before
-    # removing the owning rows.  Any failure leaves the tenant present and the
-    # API keys revoked, making retry safe and observable.
-    counts["tenant_scoped_data"] = await _erase_tenant_scoped_rehearsal_data(tenant_id)
-
-    # 3. Cancel Stripe subscription (best-effort — never blocks deletion)
-    try:
-        from shared.billing import stripe_client, stripe_repository
-        billing = await stripe_repository.get_billing_account(tenant_id)
-        sub_id = (billing or {}).get("stripe_subscription_id", "")
-        if sub_id:
-            await stripe_client.cancel_subscription(sub_id)
-    except Exception as e:
-        logger.debug(f"Stripe subscription cancel skipped: tenant={tenant_id} error={e}")
-
-    # 4. Delete API key rows
-    counts["api_keys"] = await _key_repo.delete_by_entity("tenant_id", tenant_id)
-
-    # 5. Delete user rows.  Do not swallow errors: a 200 response must mean
-    # cleanup actually completed, not merely that one table was reachable.
-    from repositories.repos import UserRepository
-    counts["users"] = await UserRepository().delete_by_entity("tenant_id", tenant_id)
-
-    # 6. Delete billing account row
-    from repositories.repos import get_pool
-    pool = await get_pool()
-    if pool is not None:
-        result = await pool.execute(
-            "DELETE FROM tenant_billing_accounts WHERE tenant_id = $1", tenant_id
-        )
-        counts["billing_accounts"] = int(result.split()[-1]) if result else 0
-    else:
-        from shared.billing.stripe_repository import _mem_accounts
-        counts["billing_accounts"] = 1 if _mem_accounts.pop(tenant_id, None) else 0
-
-    # 7. Delete the tenant record itself and fail closed if it vanished between
-    # the initial lookup and this point.
-    counts["tenants"] = 1 if await _repo.delete(tenant_id) else 0
-    if counts["tenants"] != 1:
-        raise RuntimeError("tenant row was not deleted; cleanup is incomplete")
-    counts["cleanup_complete"] = True
+    workflow = await account_lifecycle_service.delete_now(tenant_id, actor_id=actor_id)
+    domains = workflow["storage_results"]["domains"]
+    if workflow["status"] != "completed":
+        unfinished = {name: d["error"] for name, d in domains.items() if d["status"] == "failed"}
+        raise ServiceUnavailableError(
+            f"Tenant deletion is {workflow['status']}; a store was unavailable. Call again to resume: {unfinished}")
+    counts |= {
+        "deletion_id": workflow["id"],
+        "stores": {name: {"status": d["status"], "records": d["records_affected"]} for name, d in domains.items()},
+        "kept": domains["workspace_records"].get("kept", {}),
+        "fully_erased": workflow["erasure_manifest"]["fully_erased"],
+        "cleanup_complete": True,
+    }
     return counts
 
 
@@ -700,13 +585,9 @@ async def register(body: RegisterRequest, request: Request = None):
     _SAFE = APIResponse(data={"message": "Check your email for a verification code.", "email": email}).to_dict()
 
     # If already fully registered, return safe response (anti-enumeration)
-    try:
-        from repositories.repos import UserRepository
-        existing = await UserRepository().find_by_email(email)
-        if existing:
-            return _SAFE
-    except Exception:
-        pass
+    from repositories.repos import UserRepository
+    if await UserRepository().find_by_email(email):
+        return _SAFE
 
     from shared.auth.password import hash_password
     from shared.auth.verification import generate_otp, store_otp
@@ -773,13 +654,9 @@ async def verify_email(body: VerifyEmailRequest, response: Response = None, requ
     await throttle.verify_failures.clear(email_key, cache)
 
     # Retrieve pending registration (graceful if missing — re-verify after restart)
-    pending: dict = {}
-    try:
-        from repositories.repos import UserRepository
-        user_repo = UserRepository()
-        pending = await user_repo.find_by_id(f"pending:{email}") or {}
-    except Exception:
-        pass
+    from repositories.repos import UserRepository
+    user_repo = UserRepository()
+    pending = await user_repo.find_by_id(f"pending:{email}") or {}
 
     name = pending.get("name", "")
     plan_tier_value = pending.get("plan_tier", "alpha")
@@ -984,16 +861,10 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     await throttle.login_failures.clear(email_key, cache)
 
     # Confirm tenant is active
-    plan_tier_value = "alpha"
-    try:
-        tenant_rec = await _repo.find_by_id(tenant_id) or {}
-        if tenant_rec.get("status") == "inactive":
-            raise BadRequestError("This account has been deactivated.")
-        plan_tier_value = tenant_rec.get("plan_tier", "alpha") or "alpha"
-    except BadRequestError:
-        raise
-    except Exception:
-        pass
+    tenant_rec = await _repo.find_by_id(tenant_id) or {}
+    if tenant_rec.get("status") == "inactive":
+        raise BadRequestError("This account has been deactivated.")
+    plan_tier_value = tenant_rec.get("plan_tier", "alpha") or "alpha"
 
     metrics.increment("auth_logins", labels={"method": "password"})
     logger.info(f"Login: tenant={tenant_id}")
@@ -1360,13 +1231,14 @@ async def delete_my_account(body: AccountDeletionRequest, request: Request):
         raise UnauthorizedError("Authentication required.")
     tenant.require_permission("admin")
 
+    from tenancy.account_lifecycle.routes import recent_sign_in
     from tenancy.account_lifecycle.service import account_lifecycle_service
 
     workflow = await account_lifecycle_service.request_deletion(
         tenant_id=tenant.tenant_id,
         actor_id=str(getattr(tenant, "user_id", None) or tenant.tenant_id),
         idempotency_key=body.idempotency_key,
-        reauth_evidence=body.reauth_evidence,
+        reauth_evidence=await recent_sign_in(request),
     )
     metrics.increment("tenant_deletion_workflows_requested", labels={"method": "self_service"})
     logger.info("Self-service account deletion workflow requested: tenant=%s", tenant.tenant_id)
@@ -1421,25 +1293,51 @@ async def deactivate_tenant(tenant_id: str, request: Request):
     }).to_dict()
 
 
+class DeletionCancelRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+def _operator_id(request: Request) -> str:
+    tenant = request.state.tenant
+    return str(getattr(tenant, "user_id", None) or tenant.tenant_id)
+
+
+@admin_auth_router.post("/v1/admin/tenants/{tenant_id}/deletion/cancel")
+async def cancel_tenant_deletion(tenant_id: str, body: DeletionCancelRequest, request: Request):
+    """Undo a customer's deletion request inside its 30-day window.
+
+    The request closed the workspace and ended all its access, so the customer
+    cannot do this themselves. They sign in again afterwards; API keys must be
+    created anew.
+    """
+    require_platform_operator(request)
+    from tenancy.account_lifecycle.service import account_lifecycle_service
+
+    workflow = await account_lifecycle_service.cancel_for_tenant(
+        tenant_id, actor_id=_operator_id(request), reason=body.reason,
+    )
+    metrics.increment("tenant_deletions_cancelled")
+    return APIResponse(data=workflow).to_dict()
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Admin: DELETE /v1/admin/tenants/{tenant_id}  — GDPR erasure
 # ──────────────────────────────────────────────────────────────────────
 
 @admin_auth_router.delete("/v1/admin/tenants/{tenant_id}")
 async def gdpr_delete_tenant(tenant_id: str, request: Request):
-    """Permanently delete a tenant and all associated data (GDPR right to erasure).
+    """Permanently delete a tenant and its data now, without the 30-day window.
 
-    Cascade order: durable credential revocation → cache invalidation →
-    contained-ingest revocation → tenant-scoped rehearsal data erasure →
-    Stripe cancellation → owner rows. Irreversible. Billing and security-audit
-    evidence retained under policy is detached rather than erased.
+    Irreversible. Cancels the Stripe subscription first, then erases every
+    store. Rows a retention rule keeps (billing, audit, consent evidence) stay
+    and are listed under ``kept``. Repeat the call to resume a failed one.
     """
     require_platform_operator(request)
     tenant_rec = await _repo.find_by_id(tenant_id)
     if not tenant_rec:
         raise NotFoundError("tenant")
 
-    deleted = await _cascade_delete_tenant(tenant_id)
+    deleted = await _cascade_delete_tenant(tenant_id, _operator_id(request))
 
     metrics.increment("tenant_deletions", labels={"method": "admin_gdpr"})
     logger.info(f"GDPR delete: tenant={tenant_id} counts={deleted}")
@@ -1447,5 +1345,8 @@ async def gdpr_delete_tenant(tenant_id: str, request: Request):
     return APIResponse(data={
         "tenant_id": tenant_id,
         "deleted": deleted,
-        "message": "Tenant and all associated data have been permanently deleted.",
+        "message": (
+            "The tenant's data is permanently deleted, except the records listed under 'kept'."
+            if deleted["kept"] else "Tenant and all associated data have been permanently deleted."
+        ),
     }).to_dict()

@@ -19,6 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, ForbiddenError, NotFoundError, parse_iso
 from shared.logger.logger import get_logger, metrics
 
@@ -502,7 +503,7 @@ class DuneFeederService:
         total_gold = await self._gold.count(tier_filters)
 
         # Unique source tags: bounded by distinct Dune queries, not row count.
-        tag_rows = await self._bronze.find_many(filters=tier_filters, limit=10000)
+        tag_rows = await self._bronze.find_many(filters=tier_filters, limit=ALL_ROWS)
         unique_tags = {r.get("source_tag") for r in tag_rows if r.get("source_tag")}
 
         # Platform callers (tenant_scope=None) aggregate across all tenants;

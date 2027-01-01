@@ -15,6 +15,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, field_validator
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     APIResponse, BadRequestError, NotFoundError,
     PaginatedResponse, PaginationMeta, utc_now,
@@ -239,7 +240,7 @@ async def export_data(
             results = await repo.query_events(
                 tenant.tenant_id,
                 body.query.model_dump(exclude_none=True),
-                limit=10_000,
+                limit=ALL_ROWS,
             )
             job["row_count"] = len(results)
             job["status"] = "completed"
@@ -533,7 +534,7 @@ async def commerce_kpi(request: Request, period: str = "30d"):
             pass
 
     settlements_repo = SettlementEventRepository()
-    rows = await settlements_repo.find_many(filters={"tenant_id": tenant_id}, limit=10000)
+    rows = await settlements_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     if cutoff:
         rows = [r for r in rows if r.get("occurred_at", "") >= cutoff]
 

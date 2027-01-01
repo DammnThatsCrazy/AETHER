@@ -40,6 +40,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import ConflictError, utc_now
 
 from .contracts import (
@@ -554,6 +555,7 @@ class PatternRegistryRepository(BaseRepository):
                 return copy.deepcopy(updated)
         raise ConflictError("pattern changed concurrently; retry")
 
+    @allows_all_rows
     async def scan(self, tenant_id: str, *, status: Optional[str] = None, kind: Optional[str] = None,
                    limit: int = _SCAN_LIMIT) -> list[dict[str, Any]]:
         filters: dict[str, Any] = {"tenant_id": tenant_id}
@@ -599,7 +601,8 @@ class PatternRegistryRepository(BaseRepository):
         rows = [json.loads(r["data"]) if isinstance(r["data"], str) else dict(r["data"]) for r in records]
         return _visible([r for r in rows if r.get("tenant_id") == tenant_id])
 
-    async def for_entities(self, tenant_id: str, entity_keys: list[str], limit: int = 2_000) -> list[dict[str, Any]]:
+    @allows_all_rows
+    async def for_entities(self, tenant_id: str, entity_keys: list[str], limit: int = ALL_ROWS) -> list[dict[str, Any]]:
         """Patterns implicating any of ``entity_keys`` (graph overlay)."""
         keys = sorted(set(entity_keys))[:3_000]
         if not keys:
@@ -610,13 +613,15 @@ class PatternRegistryRepository(BaseRepository):
             rows = [r for r in await self.scan(tenant_id) if wanted & set(r.get("affected_entity_keys") or [])]
         return rows[:limit]
 
-    async def for_segment(self, tenant_id: str, segment_key: str, limit: int = 500) -> list[dict[str, Any]]:
+    @allows_all_rows
+    async def for_segment(self, tenant_id: str, segment_key: str, limit: int = ALL_ROWS) -> list[dict[str, Any]]:
         """Patterns concentrated in one ``dimension=value`` (segment lenses)."""
         rows = await self._jsonb_any(tenant_id, "segment_keys", [segment_key], limit)
         if rows is None:
             rows = [r for r in await self.scan(tenant_id) if segment_key in (r.get("segment_keys") or [])]
         return rows[:limit]
 
+    @allows_all_rows
     async def for_entity(self, tenant_id: str, entity_key: str, limit: int = 50) -> list[dict[str, Any]]:
         """Patterns implicating one entity. On PostgreSQL this is a GIN-indexed
         ``data->'affected_entity_keys' ? $2`` lookup; in memory it filters."""

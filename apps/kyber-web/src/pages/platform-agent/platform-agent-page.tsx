@@ -2,7 +2,7 @@
  * Platform agent: what it wants to do, what it did, and its connection.
  *
  * The agent can read the platform but change nothing until the owner approves
- * the exact change here. Its own words are labelled as such; what will really
+ * the exact change here, or has allowed that type of change for good. Its own words are labelled as such; what will really
  * happen comes from Aether and is always shown beside them.
  */
 
@@ -10,13 +10,17 @@ import { useCallback, useState } from 'react';
 import { Badge, Button, DataTable } from '@aether/ui';
 import { ActionError } from '@kyber/features/auth';
 import {
+  allowChangeType,
   createAgentKey,
   decideAgentAction,
   fetchAgentActions,
   fetchAgentKeys,
+  fetchAgentRecord,
   PENDING_PAGE,
   revokeAgentKey,
+  withdrawPermission,
   type AgentAction,
+  type AgentChangeType,
 } from '@kyber/features/platform-agent';
 import { describeAuthError } from '@kyber/lib/auth';
 import { formatRelativeTime } from '@kyber/lib/utils';
@@ -33,6 +37,21 @@ const STATUS: Record<string, { label: string; variant: 'default' | 'success' | '
   cancelled: { label: 'Withdrawn', variant: 'default' },
   expired: { label: 'Expired', variant: 'default' },
 };
+
+/** Who says a change worked. The owner weighs the agent's own word differently. */
+const CONFIRMED_BY: Record<string, string> = {
+  aether_checks: 'Aether checked each result',
+  aether_reply: 'Aether accepted each request; results were not checked further',
+  agent_host: 'The agent reported each result; Aether did not check it',
+};
+
+function tally({ counts }: AgentChangeType): string {
+  const bad = (counts.failed ?? 0) + (counts.unknown ?? 0);
+  const parts = [`${counts.succeeded ?? 0} worked`, `${bad} failed or unknown`];
+  if (counts.unverified) parts.push(`${counts.unverified} not confirmed`);
+  if (counts.rejected) parts.push(`${counts.rejected} you declined`);
+  return parts.join(', ');
+}
 
 function whatHappens(action: AgentAction): string {
   if (action.request) return `${action.request.method} ${action.request.path}`;
@@ -53,6 +72,7 @@ function facts(action: AgentAction): string {
 export function PlatformAgentPage() {
   const actions = useSecurityResource((signal) => fetchAgentActions(signal));
   const keys = useSecurityResource((signal) => fetchAgentKeys(signal));
+  const record = useSecurityResource((signal) => fetchAgentRecord(signal));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -66,11 +86,11 @@ export function PlatformAgentPage() {
       } catch (err) {
         setError(describeAuthError(err));
       } finally {
-        await Promise.all([actions.refresh(), keys.refresh()]);
+        await Promise.all([actions.refresh(), keys.refresh(), record.refresh()]);
         setBusy(false);
       }
     },
-    [actions, keys],
+    [actions, keys, record],
   );
 
   const { waiting, past } = actions.data ?? { waiting: [], past: [] };
@@ -79,7 +99,7 @@ export function PlatformAgentPage() {
   return (
     <SecurityPageShell
       title="Platform agent"
-      description="The agent can look at anything in Aether and Kyber. It changes nothing until you approve the exact change here."
+      description="The agent can look at anything in Aether and Kyber. It changes nothing until you approve the exact change here, or allow that type of change."
       actions={
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(async () => undefined)}>
           Refresh
@@ -153,9 +173,12 @@ export function PlatformAgentPage() {
                 key: 'status',
                 header: 'Status',
                 render: (row) => (
-                  <Badge size="sm" variant={STATUS[row.status]?.variant ?? 'default'}>
-                    {STATUS[row.status]?.label ?? row.status}
-                  </Badge>
+                  <>
+                    <Badge size="sm" variant={STATUS[row.status]?.variant ?? 'default'}>
+                      {STATUS[row.status]?.label ?? row.status}
+                    </Badge>
+                    {row.grant_id && <span className="block text-text-muted">Under your permission</span>}
+                  </>
                 ),
               },
               {
@@ -165,6 +188,55 @@ export function PlatformAgentPage() {
               },
             ]}
           />
+        </SecurityCard>
+      )}
+
+      {!record.isForbidden && (record.error !== null || (record.data?.types.length ?? 0) > 0) && (
+        <SecurityCard title="What it may do without asking">
+          {record.error !== null && <ActionError message={record.error} />}
+          <p className="text-xs text-text-secondary">
+            You decide when a type of change has gone well enough. Aether messages you about every change made this
+            way, and the agent must ask again after one that fails or that nobody can confirm.
+          </p>
+          {record.data?.complete === false && (
+            <p className="text-xs text-warning">Counted from the newest {record.data.counted} changes.</p>
+          )}
+          {record.data?.types.map((type) => (
+            <div
+              key={`${type.key_id}:${type.change_type}`}
+              className="flex flex-wrap items-center justify-between gap-2 text-xs"
+              data-testid="change-type"
+            >
+              <div className="min-w-0">
+                <p className="font-mono break-all">{type.change_type}</p>
+                <p className="text-text-muted">
+                  {tally(type)}.{' '}
+                  {type.counts.succeeded
+                    ? `${CONFIRMED_BY[type.confirmed_by ?? ''] ?? 'Nobody confirmed the results'}.`
+                    : 'You can allow it once one has worked.'}
+                </p>
+              </div>
+              {type.grant ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => void run(() => withdrawPermission(type.grant!.grant_id))}
+                >
+                  Make it ask again
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy || !type.counts.succeeded}
+                  onClick={() => void run(() => allowChangeType(type))}
+                >
+                  Allow without asking
+                </Button>
+              )}
+            </div>
+          ))}
         </SecurityCard>
       )}
 

@@ -11,6 +11,7 @@ from intelligence.signals.signal_translator import (
     signals_from_churn_model,
     signals_from_location_history,
 )
+from shared.common.all_rows import ALL_ROWS
 
 
 async def recompute_signals_for_entity(
@@ -72,7 +73,7 @@ async def recompute_signals_for_entity(
 
     current_generated_ids = {row["signal_id"] for row in generated}
     previous_rows = await signal_repo.list_for_entity(
-        entity_id, tenant_id, include_stale=True, limit=1000
+        entity_id, tenant_id, include_stale=True, limit=ALL_ROWS
     )
     for row in previous_rows:
         if (

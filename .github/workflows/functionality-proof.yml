@@ -198,7 +198,8 @@ jobs:
   # -------------------------------------------------------------------
   e2e:
     name: End-to-End Tests
-    runs-on: ubuntu-latest
+    # Playwright cannot install chromium on Ubuntu 26.04, which `ubuntu-latest` is now.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     if: >-
       ${{ github.event_name != 'pull_request' ||

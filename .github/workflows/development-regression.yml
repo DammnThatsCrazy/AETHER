@@ -1,0 +1,42 @@
+name: Development daily regression
+
+# GitHub runs `schedule` only from the default branch (`main`), so the nightly
+# repo-health run never sees `development`. The first push to `development` each
+# UTC day starts the same full regression on it; a day without a push has nothing
+# new to test. It is a health signal, never a merge gate.
+on:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One at a time, so that two quick merges cannot both find no run for today.
+  group: development-regression
+  cancel-in-progress: false
+
+jobs:
+  start:
+    name: Start today's full regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # list and dispatch repo-health.yml
+    steps:
+      - name: Dispatch repo-health once per UTC day
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          today="$(date -u +%F)"
+          runs="$(gh api --method GET "repos/$GH_REPO/actions/workflows/repo-health.yml/runs" \
+            -f branch=development -f event=workflow_dispatch -f created=">=$today" \
+            --jq '[.workflow_runs[] | select(.conclusion != "cancelled")] | length')"
+          if [ "$runs" -gt 0 ]; then
+            echo "repo-health already ran on development today ($today)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api --method POST "repos/$GH_REPO/actions/workflows/repo-health.yml/dispatches" -f ref=development
+          echo "started repo-health on development for $today" >> "$GITHUB_STEP_SUMMARY"

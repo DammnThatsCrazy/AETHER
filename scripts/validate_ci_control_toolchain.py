@@ -83,7 +83,7 @@ def _forbidden_imports(path: Path) -> list[str]:
 
 def main() -> int:
     errors: list[str] = []
-    for module in ("yaml", "jsonschema"):
+    for module in ("yaml", "jsonschema", "ruff"):
         try:
             importlib.import_module(module)
         except ImportError as exc:

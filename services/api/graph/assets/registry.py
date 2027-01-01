@@ -41,6 +41,7 @@ from graph.assets.models import (
     FiatCurrencyMetadata,
 )
 from value.x402.verification import _CHAIN_TO_NETWORK
+from shared.common.all_rows import ALL_ROWS
 
 # Sentinel tenant for platform-scope global actions (mirrors the stablecoin
 # registry's _PLATFORM_TENANT convention for non-tenant-scoped records).
@@ -233,7 +234,7 @@ class UniversalAssetRegistry:
         if not symbol:
             return []
         needle = symbol.lower()
-        rows = await self.assets.find_many(limit=10000)
+        rows = await self.assets.find_many(limit=ALL_ROWS)
         return [
             self._asset_to_contract(row)
             for row in rows
@@ -258,7 +259,7 @@ class UniversalAssetRegistry:
         are one identity); Solana mints are case-sensitive base58. Mirrors
         StablecoinRegistry.resolve_deployment.
         """
-        rows = await self.deployments.find_many({"chain_id": chain_id}, limit=10000)
+        rows = await self.deployments.find_many({"chain_id": chain_id}, limit=ALL_ROWS)
         needle = contract_or_mint.lower() if contract_or_mint.startswith("0x") else contract_or_mint
         for row in rows:
             candidate = row.get("contract_or_mint") or ""

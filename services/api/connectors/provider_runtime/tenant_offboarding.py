@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.provider_runtime.tenant_offboarding")
@@ -41,7 +42,7 @@ async def close_tenant_sources(
         counts["grants_revoked"] += 1
 
     connections = [
-        c for c in await orchestrator.connections.list_for_tenant(tenant_id, limit=10_000)
+        c for c in await orchestrator.connections.list_for_tenant(tenant_id, limit=ALL_ROWS)
         if c.tenant_id == tenant_id
     ]
     # A broker secret may be shared by several rows; every row is closing, so

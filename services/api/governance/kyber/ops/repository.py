@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 #: Statuses the partial unique index treats as "an exception that is still
 #: live". Compression targets exactly these, so a resolved or suppressed
@@ -81,13 +82,14 @@ class ExceptionRepository(BaseRepository):
         matches: list[dict[str, Any]] = []
         for status in OPEN_EXCEPTION_STATUSES:
             matches.extend(
-                await self.find_many({"dedupe_key": dedupe_key, "status": status}, limit=50)
+                await self.find_many({"dedupe_key": dedupe_key, "status": status}, limit=ALL_ROWS)
             )
         if not matches:
             return None
         matches.sort(key=lambda row: str(row.get("first_seen_at") or row.get("created_at") or ""))
         return matches[0]
 
+    @allows_all_rows
     async def list_by_status(
         self,
         status: Optional[str] = None,
@@ -142,6 +144,7 @@ class IncidentRepository(BaseRepository):
         payload.setdefault("tenant_id", _first_tenant(payload))
         return await self.insert(payload["incident_id"], payload)
 
+    @allows_all_rows
     async def list_by_status(
         self,
         status: Optional[str] = None,
@@ -184,6 +187,7 @@ class IncidentSignalRepository(BaseRepository):
         rows.sort(key=lambda row: str(row.get("observed_at") or ""))
         return rows
 
+    @allows_all_rows
     async def list_unattached(self, *, limit: int = 500) -> list[dict[str, Any]]:
         """Signals that no incident has claimed yet.
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 #: Marks a row in ``sdk_installations`` as a registered site's install
 #: handshake rather than an installed SDK. Owned here because this module owns
@@ -49,10 +50,12 @@ class SDKInstallationRepository(BaseRepository):
             return await self.update(record_id, record)
         return await self.insert(record_id, record)
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
 
-    async def list_fleet_for_tenant(self, tenant_id: str, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_fleet_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         """Installed SDKs only — site-install rows are not fleet members.
 
         Filtered here rather than in the query because ``find_many``'s filters
@@ -86,7 +89,8 @@ class SDKManifestVersionRepository(BaseRepository):
     async def get_version(self, tenant_id: str, version: str) -> Optional[dict]:
         return await self.find_by_id(self.record_id(tenant_id, version))
 
-    async def list_versions(self, tenant_id: str, limit: int = 1000) -> list[dict]:
+    @allows_all_rows
+    async def list_versions(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
 
 

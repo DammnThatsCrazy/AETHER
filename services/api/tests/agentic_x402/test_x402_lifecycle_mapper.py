@@ -77,7 +77,7 @@ async def test_x402_payment_settled_writes_settlement():
     # Now settle it
     result = await mapper.handle_event(
         "x402_payment_settled",
-        {"metadata": SERVER_OBSERVED, 
+        {"metadata": SERVER_OBSERVED,
             "settlement_event_id": "se-002",
             "payment_intent_id": "pi-002",
             "agent_id": AGENT,

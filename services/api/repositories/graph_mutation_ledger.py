@@ -47,6 +47,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import BadRequestError, utc_now
 from shared.temporal.instant import TemporalError, parse_instant_strict
 from shared.graph.mutation_models import MutationRecord
@@ -567,11 +568,12 @@ class GraphMutationLedgerRepository:
         )
         return _normalize_row(dict(row)) if row is not None else None
 
+    @allows_all_rows
     async def list_records(
         self,
         tenant_id: str,
         aggregate_id: Optional[str] = None,
-        limit: int = 1000,
+        limit: int = ALL_ROWS,
         *,
         since_offset: Optional[int] = None,
         touching_vertex: Optional[str] = None,
@@ -654,12 +656,13 @@ class GraphMutationLedgerRepository:
             found.setdefault(row["source_event_id"], set()).add(row["aggregate_id"])
         return found
 
+    @allows_all_rows
     async def list_records_known_as_of(
         self,
         tenant_id: str,
         as_of: str,
         aggregate_id: Optional[str] = None,
-        limit: int = 1000,
+        limit: int = ALL_ROWS,
         after_offset: Optional[int] = None,
     ) -> list[dict]:
         """The ledger prefix "closed at" the knowledge instant ``as_of``.
@@ -782,11 +785,12 @@ class GraphMutationLedgerRepository:
                 return out
             after = int(rows[-1]["ledger_offset"])
 
+    @allows_all_rows
     async def list_fact_versions(
         self,
         tenant_id: str,
         aggregate_id: Optional[str] = None,
-        limit: int = 1000,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         pool = await get_pool()
         if pool is None:

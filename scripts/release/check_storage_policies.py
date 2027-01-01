@@ -52,7 +52,10 @@ VALID_CODEC = {"zstd", "none"}
 
 _BACKEND_REL = Path("services") / "api"
 _STORE_RE = re.compile(r'super\(\)\.__init__\(\s*"([A-Za-z_][A-Za-z0-9_]*)"')
-_CREATE_RE = re.compile(r"CREATE TABLE IF NOT EXISTS\s+([A-Za-z_][A-Za-z0-9_]*)")
+# The opening parenthesis keeps prose about "CREATE TABLE" statements out.
+_CREATE_RE = re.compile(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+# One-table migrations name it once: ``TABLE = "x"`` and ``CREATE TABLE {TABLE} (``.
+_CREATE_CONST_RE = re.compile(r"CREATE TABLE\s+(?:IF NOT EXISTS\s+)?\{([A-Za-z_][A-Za-z0-9_]*)\}\s*\(")
 _TABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 
 
@@ -197,6 +200,8 @@ def alembic_table_names(root: Path) -> set[str]:
         text = path.read_text(encoding="utf-8")
         names.update(_CREATE_RE.findall(text))
         tree = ast.parse(text)
+        constants = _module_string_constants(tree)
+        names.update(constants[c] for c in _CREATE_CONST_RE.findall(text) if c in constants)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and node.args:
                 callee = node.func

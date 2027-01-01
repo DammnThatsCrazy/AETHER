@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 
 CONCLUSIONS = ("dismissed", "needs_more_evidence", "confirmed_common_control")
 MAX_HYPOTHESES = 25
@@ -177,7 +178,7 @@ async def erase_investigations(tenant_id: str, refs: Any, *, repo: Any = None) -
         return 0
     repo = repo or LineageInvestigationRepository()
     deleted = 0
-    for case in await repo.find_many(filters={"tenant_id": tenant_id}, limit=10_000):
+    for case in await repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS):
         if case.get("tenant_id") != tenant_id:
             continue
         named = {case.get("principal_entity_id")} | {

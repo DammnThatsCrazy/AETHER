@@ -18,6 +18,7 @@ from governance.security.request_context import (
     is_platform_operator_request,
     require_platform_operator,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import PlanTier, legacy_tier_to_plan, APIKeyTier
 from shared.billing.overage import OverageCalculator
 from shared.billing import stripe_client, stripe_repository
@@ -223,7 +224,7 @@ async def create_api_key(tenant_id: str, body: APIKeyCreate, request: Request):
 async def list_api_keys(tenant_id: str, request: Request):
     request.state.tenant.require_permission("admin")
     require_platform_operator(request)
-    keys = await _key_repo.find_many(filters={"tenant_id": tenant_id})
+    keys = await _key_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     safe_keys = [{k: v for k, v in key.items() if k != "key_hash"} for key in keys]
     return APIResponse(data=safe_keys).to_dict()
 
@@ -937,7 +938,7 @@ async def kyber_identity_health(request: Request):
     _require_kyber_operator(request)
     from identity.identity.repository import IdentityResolutionRepository
     identity_repo = IdentityResolutionRepository()
-    tenants = await _repo.find_many(limit=10000)
+    tenants = await _repo.find_many(limit=ALL_ROWS)
     results = []
     for t in tenants:
         tid = t.get("id") or t.get("tenant_id")
@@ -969,7 +970,7 @@ async def kyber_resolution_queue(
     _require_kyber_operator(request)
     from identity.identity.repository import IdentityResolutionRepository
     identity_repo = IdentityResolutionRepository()
-    tenants = await _repo.find_many(limit=10000)
+    tenants = await _repo.find_many(limit=ALL_ROWS)
     all_conflicts: list[dict] = []
     for t in tenants:
         tid = t.get("id") or t.get("tenant_id")
@@ -996,7 +997,7 @@ async def kyber_merge_split_audit(
     _require_kyber_operator(request)
     from identity.identity.repository import IdentityResolutionRepository
     identity_repo = IdentityResolutionRepository()
-    tenants = await _repo.find_many(limit=10000)
+    tenants = await _repo.find_many(limit=ALL_ROWS)
     audit_records: list[dict] = []
     for t in tenants:
         tid = t.get("id") or t.get("tenant_id")
@@ -1026,7 +1027,7 @@ async def kyber_resolution_health(request: Request):
     _require_kyber_operator(request)
     from identity.identity.repository import IdentityResolutionRepository
     identity_repo = IdentityResolutionRepository()
-    tenants = await _repo.find_many(limit=10000)
+    tenants = await _repo.find_many(limit=ALL_ROWS)
     results = []
     for t in tenants:
         tid = t.get("id") or t.get("tenant_id")

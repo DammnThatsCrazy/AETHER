@@ -23,6 +23,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 from repositories.repos import (
@@ -624,9 +625,9 @@ async def list_channels(request: Request):
     filters: dict[str, Any] = {"tenant_id": tenant_id}
     if user_id:
         # Return both user-specific and tenant-wide channels
-        rows = await _channel_repo.find_many(filters=filters)
+        rows = await _channel_repo.find_many(filters=filters, limit=ALL_ROWS)
     else:
-        rows = await _channel_repo.find_many(filters=filters)
+        rows = await _channel_repo.find_many(filters=filters, limit=ALL_ROWS)
     # Strip credentials_ref from response
     for row in rows:
         row.pop("credentials_ref", None)
@@ -764,7 +765,7 @@ async def _resolve_channel_credentials(channel: dict) -> str:
         if record:
             return record.get("api_key") or ""
     except Exception:
-        pass
+        logger.warning("channel credential unreadable", exc_info=True)
     return ""
 
 
@@ -921,7 +922,7 @@ async def _active_slack_bindings(team_id: str, tenant_id: str | None = None) -> 
     # workspace_id is nested in channel_config, so it is filtered here; a
     # dedicated indexed column with a uniqueness constraint would also close
     # the race between two concurrent installs.
-    rows = await _channel_repo.find_many(filters=filters, limit=10000)
+    rows = await _channel_repo.find_many(filters=filters, limit=ALL_ROWS)
     return [r for r in rows if (r.get("channel_config") or {}).get("workspace_id") == team_id]
 
 
@@ -1173,7 +1174,7 @@ async def list_webhooks(request: Request, limit: int = Query(default=50, ge=1, l
     request.state.tenant.require_permission("read")
     wh_repo = WebhookRepository()
     all_hooks = await wh_repo.find_many(
-        filters={"tenant_id": request.state.tenant.tenant_id}, limit=500,
+        filters={"tenant_id": request.state.tenant.tenant_id}, limit=ALL_ROWS,
         sort_by="created_at", sort_order="desc",
     )
     hooks = all_hooks[offset:offset + limit]
@@ -1382,7 +1383,7 @@ async def create_alert(body: _AlertRule, request: Request):
 async def list_alerts(request: Request):
     from repositories.repos import AlertRepository
     alert_repo = AlertRepository()
-    alerts = await alert_repo.find_many(filters={"tenant_id": request.state.tenant.tenant_id})
+    alerts = await alert_repo.find_many(filters={"tenant_id": request.state.tenant.tenant_id}, limit=ALL_ROWS)
     return APIResponse(data=alerts).to_dict()
 
 

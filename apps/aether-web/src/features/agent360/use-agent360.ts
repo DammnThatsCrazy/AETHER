@@ -11,8 +11,8 @@ const runEvidenceSchema = z.object({
   source_status: z.enum(['available', 'empty', 'unavailable']),
   evidence_count: z.number().optional(),
   evidence_truncated: z.boolean().optional(),
-  evidence: z.array(z.record(z.unknown())).default([]),
-  coverage: z.record(z.enum(['observed', 'not_observed'])).optional(),
+  evidence: z.array(z.record(z.string(), z.unknown())).default([]),
+  coverage: z.record(z.string(), z.enum(['observed', 'not_observed'])).optional(),
   explanation_boundary: z.string().optional(),
 }).passthrough();
 
@@ -43,7 +43,7 @@ const agentRunIndexEnvelopeSchema = z.object({
 
 const marketplaceCatalogEnvelopeSchema = z.object({
   data: z.object({
-    listings: z.array(z.record(z.unknown())).default([]),
+    listings: z.array(z.record(z.string(), z.unknown())).default([]),
     observed_at: z.string().nullable().optional(),
     last_success_at: z.string().nullable().optional(),
     source_status: z.string(),
@@ -57,7 +57,7 @@ export type AgentRunIndex = z.infer<typeof agentRunIndexEnvelopeSchema>['data'];
 export type AgentMarketplaceCatalog = z.infer<typeof marketplaceCatalogEnvelopeSchema>['data'];
 
 const responseSchema = z.object({
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
   status: z.string(),
   timestamp: z.string(),
 }).passthrough();
@@ -145,7 +145,7 @@ const agentBehaviorEnvelopeSchema = z.object({
     agent_ref: z.string(),
     source_truncated: z.boolean().optional(),
     source_status: z.string().optional(),
-    sections: z.record(behaviorSectionSchema).nullable(),
+    sections: z.record(z.string(), behaviorSectionSchema).nullable(),
   }).passthrough(),
   status: z.string(),
   timestamp: z.string(),

@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger, metrics
 from shared.temporal.instant import coerce_utc_lenient
 from shared.outbox import (
@@ -151,6 +152,7 @@ class AgentMarketplaceGraphOutboxRepository:
         metrics.increment("agent_marketplace_graph_outbox_enqueued_total")
         return row, True
 
+    @allows_all_rows
     async def find_many(
         self, *, filters: Optional[dict] = None, limit: int = 100,
         sort_by: str = "created_at", sort_order: str = "asc", offset: int = 0,
@@ -166,7 +168,8 @@ class AgentMarketplaceGraphOutboxRepository:
     async def get(self, row_id: str) -> Optional[dict]:
         return await self._store.get(row_id)
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 100_000) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]:
         rows = await self._store.find(tenant_id=tenant_id)
         rows.sort(key=lambda row: row.get("created_at") or "")
         return rows[:limit]

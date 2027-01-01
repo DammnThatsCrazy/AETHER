@@ -7,6 +7,8 @@ numbers. A failed read is unavailable, never zero.
 
 from __future__ import annotations
 
+import base64
+import json
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -15,7 +17,8 @@ import pytest
 
 from actions.agent_correlation.mappers import PROVIDERS
 
-from journeys.campaign.attribution_cursor import AttributionCursorStale
+from journeys.campaign import attribution_cursor as cursors
+from journeys.campaign.attribution_cursor import AttributionCursorDenied, AttributionCursorStale
 from journeys.campaign.attribution_reader import AttributionNotFound, AttributionReader
 from journeys.campaign.campaign360_provider import AttributionRead, ConversionRecordRead
 from tests.unit.test_campaign360_provider import CAMPAIGN_ID, _attestation, _coverage_source
@@ -286,6 +289,26 @@ async def test_list_is_ordered_and_cursor_rejects_changed_snapshot() -> None:
     reader._runs.credits.append(_credit("cr-4", "conv-4", CAMPAIGN_ID, "1.000000", run="run-4"))
     with pytest.raises(AttributionCursorStale):
         await reader.list_conversions(TENANT, CAMPAIGN_ID, limit=2, cursor=first["next_cursor"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", [7, None, "x", [], [1, 2], ["2026-10-01", "conv-1", "x"], {"a": 1}])
+async def test_a_forged_position_is_denied_not_an_error(position) -> None:
+    reader = _reader([_credit(f"cr-{n}", f"conv-{n}", CAMPAIGN_ID, "1.000000") for n in range(3)])
+    first = await reader.list_conversions(TENANT, CAMPAIGN_ID, limit=1)
+    token = first["next_cursor"]
+    payload = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+    forged = base64.urlsafe_b64encode(json.dumps({**payload, "p": position}).encode()).decode().rstrip("=")
+    with pytest.raises(AttributionCursorDenied):
+        await reader.list_conversions(TENANT, CAMPAIGN_ID, limit=1, cursor=forged)
+
+
+@pytest.mark.parametrize("position", [-1, True, None, "x", 1.5, [0]])
+def test_a_forged_graph_offset_is_denied_not_an_error(position) -> None:
+    bound = cursors.binding(tenant_id=TENANT, filters={}, snapshot="s")
+    assert cursors.decode_offset(cursors.encode(3, bound), bound) == 3
+    with pytest.raises(AttributionCursorDenied):
+        cursors.decode_offset(cursors.encode(position, bound), bound)
 
 
 @pytest.mark.asyncio

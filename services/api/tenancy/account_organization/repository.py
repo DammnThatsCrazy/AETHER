@@ -14,6 +14,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import ConflictError
 from shared.temporal import parse_instant_strict
 
@@ -110,7 +111,7 @@ class OrganizationRepository:
         whose time cannot be read counts, failing closed.
         """
         rows = await self.members.find_many(
-            {"tenant_id": tenant_id, "user_id": user_id, "status": "removed"}, limit=50,
+            {"tenant_id": tenant_id, "user_id": user_id, "status": "removed"}, limit=ALL_ROWS,
         )
         if since is None:
             return bool(rows)
@@ -182,7 +183,7 @@ class OrganizationRepository:
     ) -> Optional[dict[str, Any]]:
         rows = await self.invitations.find_many(
             {"tenant_id": tenant_id, "email": email, "status": "pending"},
-            limit=50,
+            limit=ALL_ROWS,
         )
         return rows[0] if rows else None
 
@@ -195,7 +196,7 @@ class OrganizationRepository:
         """
         return await self.invitations.find_many(
             {"email": email, "status": "pending"},
-            limit=50,
+            limit=ALL_ROWS,
             sort_by="created_at",
             sort_order="desc",
         )
@@ -247,13 +248,13 @@ class OrganizationRepository:
         """
         rows = await self.invitations.find_many(
             {"email": email, "status": "accepted", "accepted_user_id": accepted_user_id},
-            limit=50,
+            limit=ALL_ROWS,
         )
         return [row for row in rows if not row.get("provisioned_at")]
 
     async def list_invitations(self, tenant_id: str) -> list[dict[str, Any]]:
         return await self.invitations.find_many(
-            {"tenant_id": tenant_id}, limit=200, sort_by="created_at", sort_order="desc"
+            {"tenant_id": tenant_id}, limit=ALL_ROWS, sort_by="created_at", sort_order="desc"
         )
 
     async def get_invitation(self, tenant_id: str, invitation_id: str) -> Optional[dict[str, Any]]:

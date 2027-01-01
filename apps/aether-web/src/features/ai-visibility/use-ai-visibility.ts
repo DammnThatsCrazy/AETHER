@@ -37,8 +37,8 @@ const scoresSchema = z.object({
   answers: z.number().optional(),
   overall: overallSchema.optional(),
   share_of_voice: z.array(sovSchema).optional(),
-  nobody_recommended: z.array(z.record(z.unknown())).optional(),
-  discovered_competitors: z.array(z.record(z.unknown())).optional(),
+  nobody_recommended: z.array(z.record(z.string(), z.unknown())).optional(),
+  discovered_competitors: z.array(z.record(z.string(), z.unknown())).optional(),
 }).passthrough();
 
 const setSchema = z.object({
@@ -101,7 +101,7 @@ const referralsSchema = z.object({
   first_party: z.object({
     totals: z.object({ visitors: z.number().optional(), conversions: z.number().optional(), revenue_usd: z.number().optional() })
       .passthrough().optional(),
-    by_engine: z.array(z.record(z.unknown())).optional(),
+    by_engine: z.array(z.record(z.string(), z.unknown())).optional(),
   }).passthrough().nullable().optional(),
   conversion_rate: rate,
   value_per_visitor_usd: rate,
@@ -112,7 +112,7 @@ export const overviewSchema = z.object({
   own_brand: z.object({ name: z.string(), domains: z.array(z.string()).optional() }).passthrough().nullable(),
   question_sets: section(z.array(setSchema)),
   sources_cited: section(z.object({
-    domains: z.array(domainSchema), listicles: z.array(z.record(z.unknown())), community: z.array(z.record(z.unknown())),
+    domains: z.array(domainSchema), listicles: z.array(z.record(z.string(), z.unknown())), community: z.array(z.record(z.string(), z.unknown())),
   }).passthrough()),
   claims: section(z.array(z.object({ wrong_facts: z.array(wrongFactSchema) }).passthrough())),
   site: section(z.object({ site: z.string().optional(), findings: z.array(findingSchema) }).passthrough()),

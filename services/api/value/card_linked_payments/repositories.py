@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
 
@@ -67,7 +68,8 @@ class CardLinkedFlowRepository:
         await self._store.set(self._key(tenant_id, record["id"]), record)
         return record
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 500, **filters: Any) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS, **filters: Any) -> list[dict]:
         records = await self._store.find(tenant_id=tenant_id, **{k: v for k, v in filters.items() if v is not None})
         records.sort(key=lambda r: r.get("occurred_at") or "", reverse=True)
         return records[:limit]
@@ -85,7 +87,8 @@ class CardBenchmarkRepository:
         await self._store.set(key, record)
         return record
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 500, **filters: Any) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS, **filters: Any) -> list[dict]:
         records = await self._store.find(tenant_id=tenant_id, **{k: v for k, v in filters.items() if v is not None})
         records.sort(key=lambda r: r.get("observed_at") or "", reverse=True)
         return records[:limit]
@@ -135,7 +138,8 @@ class CardReconciliationRepository:
         await self._store.set(f"{tenant_id}:{record['reconciliation_id']}", record)
         return record
 
-    async def list_for_tenant(self, tenant_id: str, limit: int = 500, **filters: Any) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS, **filters: Any) -> list[dict]:
         records = await self._store.find(tenant_id=tenant_id, **{k: v for k, v in filters.items() if v is not None})
         return records[:limit]
 
@@ -159,7 +163,8 @@ class CardLinkedAuditRepository:
         metrics.increment("card_linked_audit_total", labels={"kind": kind})
         return record
 
-    async def list_for_tenant(self, tenant_id: str, kind: str | None = None, limit: int = 500) -> list[dict]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, kind: str | None = None, limit: int = ALL_ROWS) -> list[dict]:
         filters: dict[str, Any] = {"tenant_id": tenant_id}
         if kind:
             filters["kind"] = kind

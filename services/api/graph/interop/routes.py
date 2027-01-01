@@ -27,6 +27,7 @@ from repositories.interop_repos import (
     InteropReconciliationRepo,
     SecurityPolicySnapshotRepo,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import Permissions
 from graph.interop.correlation import CorrelationEngine
 from graph.interop.foundation import (
@@ -148,13 +149,13 @@ async def message_detail(interop_message_id: str, request: Request):
     scope = message["tenant_id"]
     transitions = await InteropMessageEventRepo().find_many(
         {"tenant_id": scope, "interop_message_id": interop_message_id},
-        limit=200, order_by="observed_at", descending=False,
+        limit=ALL_ROWS, order_by="observed_at", descending=False,
     )
     attempts = await DeliveryAttemptRepo().find_many(
-        {"tenant_id": scope, "interop_message_id": interop_message_id}, limit=100,
+        {"tenant_id": scope, "interop_message_id": interop_message_id}, limit=ALL_ROWS,
     )
     legs = await InteropAssetLegRepo().find_many(
-        {"tenant_id": scope, "interop_message_id": interop_message_id}, limit=100,
+        {"tenant_id": scope, "interop_message_id": interop_message_id}, limit=ALL_ROWS,
     )
     return {
         "message": _stringify([message])[0],

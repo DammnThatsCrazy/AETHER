@@ -21,6 +21,8 @@ from pydantic import (
     model_validator,
 )
 
+from shared.temporal.instant import parse_instant_strict
+
 AI_EXECUTION_SCHEMA_VERSION = "ai.execution.v1"
 
 CostBasis = Literal["billed", "provider_reported", "calculated", "estimated", "unknown"]
@@ -286,6 +288,13 @@ class AIInvocationClientObserved(BaseModel):
         if isinstance(data, dict):
             _scan_banned_keys(data)
         return data
+
+    @field_validator("observed_at")
+    @classmethod
+    def _exact_instant(cls, value: str) -> str:
+        """A time without an offset, or that is not a time, would never match a window again."""
+        parse_instant_strict(value)
+        return value
 
     @field_serializer("estimated_cost", when_used="json")
     def _serialize_cost(self, value: Optional[Decimal]) -> Optional[float]:

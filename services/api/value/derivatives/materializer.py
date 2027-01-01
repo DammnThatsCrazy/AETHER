@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any, Awaitable, Callable, Optional
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import coerce_utc_lenient
 from repositories.derivatives_repos import (
     FillRepo,
@@ -174,7 +175,7 @@ def _signed_size(state: PositionEpochState | None) -> Decimal:
 
 
 async def _latest_mark(prices: PriceObservationRepo, tenant_id: str, market_id: str) -> Optional[dict]:
-    rows = await prices.find_many({"tenant_id": tenant_id, "canonical_market_id": market_id}, limit=500)
+    rows = await prices.find_many({"tenant_id": tenant_id, "canonical_market_id": market_id}, limit=ALL_ROWS)
     marks = [r for r in rows if str(r.get("price_type") or "").lower() in _MARK_PRICE_TYPES]
     if not marks:
         return None
@@ -183,7 +184,7 @@ async def _latest_mark(prices: PriceObservationRepo, tenant_id: str, market_id: 
 
 async def _venue_position(positions: PositionRepo, tenant_id: str, account_id: str, market_id: str) -> Optional[dict]:
     rows = await positions.find_many(
-        {"tenant_id": tenant_id, "trading_account_id": account_id, "canonical_market_id": market_id}, limit=500,
+        {"tenant_id": tenant_id, "trading_account_id": account_id, "canonical_market_id": market_id}, limit=ALL_ROWS,
     )
     if not rows:
         return None

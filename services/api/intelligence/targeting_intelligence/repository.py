@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import NotFoundError
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
@@ -43,6 +44,7 @@ class _TenantStore:
             raise NotFoundError("Targeting record")
         return record
 
+    @allows_all_rows
     async def list_for_tenant(self, tenant_id: str, *, limit: int = 100, **filters) -> list[dict]:
         query: dict[str, Any] = {"tenantId": tenant_id}
         query.update({k: v for k, v in filters.items() if v is not None})
@@ -51,7 +53,7 @@ class _TenantStore:
             key=lambda r: r.get("computedAt") or r.get("createdAt") or r.get("asOf") or "",
             reverse=True,
         )
-        return records[: max(1, min(limit, 500))]
+        return records[: max(1, limit)]
 
     async def list_all(self) -> list[dict]:
         """Cross-tenant listing — Kyber operator aggregates only."""
@@ -101,11 +103,13 @@ class TargetingAuditStore:
         await self._store.set(f"{tenant_id}:{entry['id']}", entry)
         return entry
 
+    @allows_all_rows
     async def list_for_tenant(self, tenant_id: str, limit: int = 100) -> list[dict]:
         records = await self._store.find(tenantId=tenant_id)
         records.sort(key=lambda r: r.get("occurredAt") or "", reverse=True)
         return records[:limit]
 
+    @allows_all_rows
     async def list_all(self, limit: int = 200) -> list[dict]:
         records = await self._store.find()
         records.sort(key=lambda r: r.get("occurredAt") or "", reverse=True)

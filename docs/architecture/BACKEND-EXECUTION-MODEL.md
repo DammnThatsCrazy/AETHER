@@ -296,6 +296,10 @@ depending on an operator manually draining a queue:
   journey handoff rows older than 90 days (they hold anonymous IDs). Runs even
   when `JOURNEY_HANDOFF_ENABLED` is off so disabling the feature never strands
   rows.
+- **`account_deletion`** (`maintenance`, no flag) — erases workspaces whose 30-day
+  recovery window has ended, and resumes a deletion that failed or stopped. A
+  customer who asked for deletion has no access left, so nothing else can finish
+  it.
 - **`x402_recheck`** (`maintenance`, runs where `POST /v1/x402/capture` is
   mounted) — reads the chain again for x402 payments that were not final when
   reported. The wait doubles from one minute and the checks stop after three

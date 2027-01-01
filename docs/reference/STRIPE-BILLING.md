@@ -172,6 +172,9 @@ the route policy admits only a platform operator, and the handlers accept a
 | `GET`  | `/v1/admin/tenants/{tenant_id}/billing/invoices` | Locally synced Stripe invoices for the tenant. |
 | `GET`  | `/v1/admin/tenants/{tenant_id}/billing/invoices/{invoice_id}` | One locally synced invoice (tenant-scoped). |
 | `POST` | `/v1/admin/tenants/{tenant_id}/billing/overage-invoice` | Creates a Stripe overage invoice. Disabled when `STRIPE_OVERAGE_PRICE_ID` is unset. Idempotent on `(tenant_id, billing_period)`. |
+| `POST` | `/v1/admin/tenants/{tenant_id}/billing/subscription/change-plan` | Moves the Stripe subscription to another plan and keeps monthly or annual billing. The local plan changes when the webhook confirms it (`awaiting_stripe: true` until then). |
+| `POST` | `/v1/admin/tenants/{tenant_id}/billing/subscription/cancel` | Cancels in Stripe, at the period end or now. |
+| `POST` | `/v1/admin/tenants/{tenant_id}/billing/subscription/reactivate` | Undoes a pending cancellation in Stripe. |
 | `POST` | `/v1/admin/billing/stripe/webhook` | Stripe webhook ingress. Public from Aether auth (added to `PUBLIC_PATHS`); protected by `Stripe-Signature` verification. |
 
 ---
@@ -187,7 +190,7 @@ event (`customer.subscription.updated`). Specifically:
 | `checkout.session.async_payment_succeeded` | Repair the customer/subscription mapping when needed, record the settled subscription state, and send delayed activation once; the validated Checkout-requested tier is used only for that interim email. Subscription events remain authoritative for `plan_tier`. |
 | `checkout.session.async_payment_failed` | Upsert the customer/subscription mapping before recording `past_due`, so a failure delivered before checkout completion is not lost. |
 | `customer.subscription.created` | Sync subscription state. Update `plan_tier` only if status is `active`/`trialing` and the price matches a configured `STRIPE_PRICE_*`. |
-| `customer.subscription.updated` | **Authoritative.** Map subscription item Price ID back to PlanTier; on `active`/`trialing` update `plan_tier`, status, current_period_end. On `canceled`/`unpaid`/`incomplete_expired` downgrade to alpha. On `past_due` keep current plan. |
+| `customer.subscription.updated` | **Authoritative.** Map subscription item Price ID back to PlanTier; on `active`/`trialing` update `plan_tier`, status, current_period_end (stored as `canceling` when a cancellation is pending). On `canceled`/`unpaid`/`incomplete_expired` downgrade to alpha. On `past_due` keep current plan. |
 | `customer.subscription.deleted` | Mark canceled, downgrade to alpha. |
 | `invoice.paid` / `invoice.payment_succeeded` | Upsert into `stripe_invoices` (status=paid). |
 | `invoice.payment_failed` | Upsert invoice. **Does not** trigger downgrade by itself. |

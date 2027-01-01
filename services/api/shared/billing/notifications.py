@@ -98,7 +98,7 @@ class QuotaNotifier:
                 account = await stripe_repository.get_billing_account(tenant_id)
                 contact_email = (account or {}).get("contact_email", "")
             except Exception:
-                pass
+                logger.warning("quota email skipped: billing contact unreadable", exc_info=True)
         if contact_email and event_type.startswith("quota.threshold"):
             try:
                 from shared.email import email_service, templates
@@ -112,7 +112,7 @@ class QuotaNotifier:
                 )
                 await email_service.send_email(to=contact_email, subject=subject, body_html=body)
             except Exception as e:
-                logger.debug(f"Quota email skipped: {e}")
+                logger.warning(f"Quota email failed: {e}")
         elif not self._notifier:
             logger.info(f"[quota-notification] {event_type} payload={payload}")
 

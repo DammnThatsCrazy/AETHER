@@ -49,6 +49,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import get_pool
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -456,6 +457,7 @@ class MeasurementResultsRepository:
         )
         return _result_row(dict(row)) if row is not None else None
 
+    @allows_all_rows
     async def list_for_tenant(
         self,
         tenant_id: str,

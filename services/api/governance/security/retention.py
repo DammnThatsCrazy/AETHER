@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 from shared.logger.logger import get_logger
 
@@ -57,8 +58,8 @@ class DataRetentionService:
 
     async def list_policies(self, tenant_id: Optional[str] = None) -> list[dict]:
         if tenant_id is None:
-            return await self._policies.list_all(limit=500)
-        existing = await self._policies.list_for_tenant(tenant_id, limit=500)
+            return await self._policies.list_all(limit=ALL_ROWS)
+        existing = await self._policies.list_for_tenant(tenant_id, limit=ALL_ROWS)
         if existing:
             return existing
         # Seed defaults on first access so tenants always have a baseline.
@@ -285,7 +286,7 @@ class DataRetentionService:
         if tenant_id:
             filters["tenant_id"] = tenant_id
 
-        candidates = await self._requests.find_many(filters=filters, limit=5000)
+        candidates = await self._requests.find_many(filters=filters, limit=ALL_ROWS)
         applied = 0
         for row in candidates:
             created_at = row.get("created_at", "")

@@ -7,6 +7,11 @@ shared.billing.stripe_repository helpers so KYBER's commerce surface can
 change plans, cancel, and reactivate subscriptions without touching Stripe
 directly from the operator UI.
 
+Stripe charges the customer, so a change to a Stripe subscription is made in
+Stripe first and fails if Stripe refuses it. The signed webhook then confirms
+it. Only a tenant without a Stripe subscription (a contract customer) is changed
+here alone, and only by a platform operator.
+
 Endpoints:
     GET    /v1/admin/tenants/{tenant_id}/billing/subscription
     POST   /v1/admin/tenants/{tenant_id}/billing/subscription/change-plan
@@ -26,9 +31,10 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from governance.admin.routes import _enforce_tenant_scope
+from governance.security.request_context import is_platform_operator_request
 from shared.auth.auth import PlanTier
-from shared.billing import stripe_repository
-from shared.common.common import APIResponse, BadRequestError, NotFoundError
+from shared.billing import stripe_client, stripe_repository
+from shared.common.common import APIResponse, BadRequestError, ForbiddenError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.service.admin.billing_subscription")
@@ -43,7 +49,6 @@ VALID_CANCEL_REASONS = [
 
 class ChangePlanRequest(BaseModel):
     plan_tier: str = Field(..., description="One of " + "|".join(VALID_PLAN_TIERS))
-    effective_at: Optional[str] = None  # ISO timestamp; default = immediately
 
 
 class CancelSubscriptionRequest(BaseModel):
@@ -65,6 +70,16 @@ async def _require_account(tenant_id: str) -> dict[str, Any]:
     if not account:
         raise NotFoundError(f"Billing account not found for tenant: {tenant_id}")
     return account
+
+
+def _stripe_subscription(account: dict[str, Any], request: Request) -> Optional[str]:
+    """The live Stripe subscription, or None for a contract customer an operator may change."""
+    subscription_id = account.get("stripe_subscription_id")
+    if subscription_id and account.get("subscription_status") != "canceled":
+        return str(subscription_id)
+    if not is_platform_operator_request(request):
+        raise ForbiddenError("There is no running subscription to change. Start one at checkout.")
+    return None
 
 
 @router.get("/{tenant_id}/billing/subscription")
@@ -95,9 +110,12 @@ async def change_plan(tenant_id: str, body: ChangePlanRequest, request: Request)
         raise BadRequestError(
             f"Invalid plan_tier '{body.plan_tier}'. Valid: {VALID_PLAN_TIERS}"
         )
-    await _require_account(tenant_id)
-
-    await stripe_repository.update_plan_tier(tenant_id, body.plan_tier)
+    subscription_id = _stripe_subscription(await _require_account(tenant_id), request)
+    if subscription_id:
+        # The plan itself changes when Stripe's webhook confirms the new price.
+        await stripe_client.change_subscription_plan(subscription_id, PlanTier(body.plan_tier))
+    else:
+        await stripe_repository.update_plan_tier(tenant_id, body.plan_tier)
     metrics.increment("billing_plan_changes", labels={"to_tier": body.plan_tier})
     logger.info(f"Plan changed: tenant={tenant_id} new_tier={body.plan_tier}")
 
@@ -105,7 +123,9 @@ async def change_plan(tenant_id: str, body: ChangePlanRequest, request: Request)
     return APIResponse(data={
         "tenant_id": tenant_id,
         "plan_tier": account.get("plan_tier") if account else body.plan_tier,
-        "effective_at": body.effective_at or _now(),
+        "requested_plan_tier": body.plan_tier,
+        "awaiting_stripe": bool(subscription_id),
+        "effective_at": _now(),
     }).to_dict()
 
 
@@ -121,6 +141,11 @@ async def cancel_subscription(tenant_id: str, body: CancelSubscriptionRequest, r
         )
     account = await _require_account(tenant_id)
 
+    subscription_id = _stripe_subscription(account, request)
+    if subscription_id and body.cancel_at_period_end:
+        await stripe_client.set_cancel_at_period_end(subscription_id, True)
+    elif subscription_id:
+        await stripe_client.cancel_subscription(subscription_id)
     new_status = "canceling" if body.cancel_at_period_end else "canceled"
     await stripe_repository.update_subscription_state(
         tenant_id=tenant_id,
@@ -156,6 +181,11 @@ async def reactivate_subscription(tenant_id: str, body: ReactivateSubscriptionRe
             "status": current,
             "noop": True,
         }).to_dict()
+    if current == "canceled" and account.get("stripe_subscription_id"):
+        raise BadRequestError("This subscription has ended and cannot be reactivated. Start a new one at checkout.")
+    subscription_id = _stripe_subscription(account, request)
+    if subscription_id:
+        await stripe_client.set_cancel_at_period_end(subscription_id, False)
 
     await stripe_repository.update_subscription_state(
         tenant_id=tenant_id,

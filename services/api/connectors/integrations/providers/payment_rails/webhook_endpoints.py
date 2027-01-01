@@ -18,6 +18,7 @@ import secrets
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -178,7 +179,7 @@ class WebhookEndpointRegistry:
         filters: dict = {"tenant_id": tenant_id}
         if provider:
             filters["provider"] = provider
-        rows = await self._repo.find_many(filters=filters, limit=200)
+        rows = await self._repo.find_many(filters=filters, limit=ALL_ROWS)
         out = []
         for r in rows:
             if domain is not None and _domain_of(r) != domain:
@@ -200,7 +201,7 @@ class WebhookEndpointRegistry:
                 "environment": environment,
                 "state": EndpointState.ACTIVE,
             },
-            limit=50,
+            limit=ALL_ROWS,
         )
         if domain is None:
             return rows

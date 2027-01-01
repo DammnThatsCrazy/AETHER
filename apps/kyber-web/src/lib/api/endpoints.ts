@@ -50,8 +50,8 @@ const agentReviewsSchema = z.object({
       mutation_class: z.number(),
       operation: z.string(),
       status: z.string(),
-      target: z.record(z.unknown()),
-      diff: z.record(z.unknown()),
+      target: z.record(z.string(), z.unknown()),
+      diff: z.record(z.string(), z.unknown()),
     })),
   })),
 });
@@ -185,7 +185,7 @@ const providerRuntimeCatalogEntrySchema = z
     authentication: providerRuntimeAuthenticationSchema,
     // Capability badges read from the plugin's honest adapter accessors:
     // auth/account/pull/webhook/report/stream/reconciliation → boolean.
-    capabilities: z.record(z.boolean()),
+    capabilities: z.record(z.string(), z.boolean()),
     certification_state: z.string(),
     // Installed-source attribution ("legacy" | "plugin" | ...).
     source: z.string().nullish(),
@@ -214,7 +214,7 @@ const healthSchema = z.object({
   status: z.string(),
   uptime: z.number().optional(),
   version: z.string().optional(),
-  services: z.record(z.object({ status: z.string(), latency_ms: z.number().optional(), error: z.string().optional().nullable() }).passthrough()).optional(),
+  services: z.record(z.string(), z.object({ status: z.string(), latency_ms: z.number().optional(), error: z.string().optional().nullable() }).passthrough()).optional(),
   timestamp: z.string().optional(),
 }).passthrough();
 
@@ -262,7 +262,7 @@ const errorEntrySchema = z.object({
   suppressed: z.boolean().optional(),
 }).passthrough();
 
-const circuitBreakerSchema = z.record(z.object({
+const circuitBreakerSchema = z.record(z.string(), z.object({
   state: z.string(),
   failures: z.number(),
   last_failure: z.string().optional().nullable(),
@@ -331,7 +331,7 @@ const agentOpsHealthSchema = z.object({
 const vertexSchema = z.object({
   vertex_id: z.string(),
   vertex_type: z.string().nullish(),
-  properties: z.record(z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
 }).passthrough();
 export type GraphVertex = z.infer<typeof vertexSchema>;
 
@@ -386,7 +386,7 @@ const profileSchema = z.object({
   events: z.array(z.unknown()).optional(),
   connections: z.array(z.unknown()).optional(),
   timeline: z.array(z.unknown()).optional(),
-  intelligence: z.record(z.unknown()).optional(),
+  intelligence: z.record(z.string(), z.unknown()).optional(),
   identifiers: z.array(z.unknown()).optional(),
 }).passthrough();
 
@@ -404,7 +404,7 @@ const semanticFleetHealthSchema = z.object({
   quarantined_observations: z.number(),
   consent_restricted_observations: z.number(),
   model_versions: z.array(z.string()),
-  status_breakdown: z.record(z.number()),
+  status_breakdown: z.record(z.string(), z.number()),
   queue_lag_seconds: z.number().optional(),
   graph_promotion_rate: z.number().optional(),
   cross_tenant_contamination: z.boolean().optional(),
@@ -418,7 +418,7 @@ const semanticReviewQueueItemSchema = z.object({
   subject_ref: z.string().nullable().optional(),
   source_event_id: z.string().nullable().optional(),
   status: z.string(),
-  payload: z.record(z.unknown()).optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
   created_at: z.string(),
 }).passthrough();
 
@@ -428,7 +428,7 @@ const semanticReviewQueueItemSchema = z.object({
 const semanticReviewQueueSchema = z.object({
   items: z.array(semanticReviewQueueItemSchema),
   count: z.number(),
-  counts_by_queue: z.record(z.number()),
+  counts_by_queue: z.record(z.string(), z.number()),
   queues: z.array(z.string()),
 }).passthrough();
 
@@ -495,15 +495,15 @@ const discoveredPatternDetailSchema = discoveredPatternSummarySchema.extend({
     type: z.string(),
     basis: z.string(),
     strength: z.number(),
-    detail: z.record(z.unknown()),
+    detail: z.record(z.string(), z.unknown()),
     source_event_refs: z.array(z.string()),
   }).passthrough()),
   competing_explanations: z.array(z.object({ id: z.string(), note: z.string() })),
   affected_entities: z.array(z.object({ kind: z.string(), id: z.string(), key: z.string() }).passthrough()),
-  review_history: z.array(z.record(z.unknown())),
+  review_history: z.array(z.record(z.string(), z.unknown())),
   similar_patterns: z.array(discoveredPatternSummarySchema.passthrough()),
   members: z.array(discoveredPatternSummarySchema.passthrough()),
-  promotion: z.record(z.unknown()).nullable().optional(),
+  promotion: z.record(z.string(), z.unknown()).nullable().optional(),
 }).passthrough();
 
 export type DiscoveredPatternSummary = z.infer<typeof discoveredPatternSummarySchema>;
@@ -525,8 +525,8 @@ const sourceClassificationOperationsSchema = z.object({
     attribution_eligible: z.number().optional(),
     machine_excluded: z.number().optional(),
   }).passthrough().optional(),
-  classification_by_source_class: z.record(z.number()).optional(),
-  classification_by_proof_level: z.record(z.number()).optional(),
+  classification_by_source_class: z.record(z.string(), z.number()).optional(),
+  classification_by_proof_level: z.record(z.string(), z.number()).optional(),
   direct_unknown_rate: z.number().optional(),
   evidence_conflict_count: z.number().optional(),
   invalid_source_link_count: z.number().optional(),
@@ -536,7 +536,7 @@ const sourceClassificationOperationsSchema = z.object({
     expired: z.number().optional(),
     failed: z.number().optional(),
   }).passthrough().optional(),
-  install_referrer_retrieval: z.record(z.number()).optional(),
+  install_referrer_retrieval: z.record(z.string(), z.number()).optional(),
   universal_link_processing_count: z.number().optional(),
   deferred_attribution: z.object({
     resolved: z.number().optional(),
@@ -552,7 +552,7 @@ const sourceClassificationOperationsSchema = z.object({
   }).passthrough().optional(),
   utm_inconsistency_rate: z.number().optional(),
   classification_drift: z.object({
-    legacy_vs_canonical_divergence_rate: z.number().optional(),
+    legacy_vs_canonical_divergence_rate: z.number().nullable().optional(),
   }).passthrough().optional(),
 }).passthrough();
 
@@ -584,7 +584,7 @@ const continuationContextSchema = z.object({
   source_client: z.string(),
   surface: z.string(),
   resource_references: z.array(continuationReferenceSchema).optional(),
-  canonical_context: z.record(z.unknown()).nullable().optional(),
+  canonical_context: z.record(z.string(), z.unknown()).nullable().optional(),
   summary: continuationSummarySchema,
   state_revision: z.number().optional(),
   sensitivity: z.string().optional(),
@@ -794,7 +794,7 @@ export const api = {
     report: () =>
       restClient.get('/v1/diagnostics/report', wrap(z.object({
         generated_at: z.string(),
-        service_health: z.record(z.object({ status: z.string(), errors: z.number(), last_error: z.string().nullish() }).passthrough()),
+        service_health: z.record(z.string(), z.object({ status: z.string(), errors: z.number(), last_error: z.string().nullish() }).passthrough()),
       }).passthrough())).then(r => r.data),
 
     resolveError: (fingerprint: string) =>
@@ -1251,7 +1251,7 @@ export const api = {
     summary: () =>
       restClient.get('/v1/population/summary', wrap(z.object({
         total_groups: z.number().optional(), total_members: z.number().optional(),
-        by_type: z.record(z.number()).optional(), computed_at: z.string().optional(),
+        by_type: z.record(z.string(), z.number()).optional(), computed_at: z.string().optional(),
       }).passthrough())).then(r => r.data),
 
     groups: (type?: string, limit = 50) =>
@@ -1262,7 +1262,7 @@ export const api = {
   behavioral: {
     summary: () =>
       restClient.get('/v1/behavioral/summary', wrap(z.object({
-        total_signals: z.number().optional(), by_family: z.record(z.number()).optional(),
+        total_signals: z.number().optional(), by_family: z.record(z.string(), z.number()).optional(),
         top_families: z.array(z.unknown()).optional(), computed_at: z.string().optional(),
       }).passthrough())).then(r => r.data),
 
@@ -1416,7 +1416,7 @@ export const api = {
     getProfile: (userId: string) =>
       restClient.get(`/v1/consent/${userId}`, wrap(z.object({
         user_id: z.string(),
-        purposes: z.record(z.boolean()),
+        purposes: z.record(z.string(), z.boolean()),
         updated_at: z.string().optional(),
         version: z.string().optional(),
       }).passthrough())).then(r => r.data),

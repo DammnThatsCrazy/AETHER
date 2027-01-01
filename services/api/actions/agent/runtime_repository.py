@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import BadRequestError, ConflictError
 from shared.logger.logger import metrics
 from shared.store import DurableStore, get_store
@@ -516,6 +517,7 @@ class AgentRuntimeRepository:
             return None
         return run
 
+    @allows_all_rows
     async def list_runs(
         self,
         tenant_id: str,

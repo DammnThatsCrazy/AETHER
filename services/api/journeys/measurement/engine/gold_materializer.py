@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID
 
+from shared.common.all_rows import ALL_ROWS
 from shared.cis.clickhouse import ClickHouseClient
 from intelligence.computation.campaign import (
     CampaignAggregates,
@@ -26,6 +27,7 @@ from journeys.measurement.repositories.spend_repo import SpendRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 from shared.computation.allocation import AllocationPolicy
 from shared.computation.result import CanonicalResult
+from journeys.measurement.row_values import parse_ts, to_decimal
 
 logger = logging.getLogger("aether.measurement.gold_materializer")
 
@@ -73,7 +75,7 @@ async def materialize_campaign_performance_daily(
         tenant_id,
         period_start=period_start,
         period_end=period_end,
-        limit=10000,
+        limit=ALL_ROWS,
     )
 
     by_campaign: dict[str, dict[str, Any]] = {}
@@ -122,7 +124,7 @@ async def materialize_campaign_performance_daily(
         # plane (the integrity source of truth) must not truncate credit — a
         # int() here previously understated CPA and conversion_rate.
         rec["conversions_fractional"] = (
-            _to_decimal(summary.get("total_attributed_conversions")) or Decimal("0")
+            to_decimal(summary.get("total_attributed_conversions")) or Decimal("0")
         )
         rec["conversions"] = int(rec["conversions_fractional"])
 
@@ -182,7 +184,7 @@ async def materialize_campaign_performance_daily(
             # understated by per-campaign truncation.
             total_conversions = float(
                 sum(
-                    (_to_decimal(r["conversions_fractional"]) or Decimal("0"))
+                    (to_decimal(r["conversions_fractional"]) or Decimal("0"))
                     for r in by_campaign.values()
                 )
             )
@@ -275,7 +277,7 @@ async def materialize_journey_economics(
     for conv_id in conversion_ids:
         credits = await run_repo.list_credits_for_conversion(tenant_id, conv_id, active_only=True)
         for credit in credits:
-            total_attributed_revenue += _to_decimal(credit.get("attributed_net_revenue") or "0") or Decimal("0")
+            total_attributed_revenue += to_decimal(credit.get("attributed_net_revenue") or "0") or Decimal("0")
             cid = credit.get("campaign_id")
             if cid:
                 raw_conv = (
@@ -283,15 +285,15 @@ async def materialize_journey_economics(
                     if credit.get("attributed_conversions") is not None
                     else (credit.get("weight") or "0")
                 )
-                conv_w = _to_decimal(raw_conv) or Decimal("0")
+                conv_w = to_decimal(raw_conv) or Decimal("0")
                 journey_conv_by_campaign[cid] = (
                     journey_conv_by_campaign.get(cid, Decimal("0")) + conv_w
                 )
         if credits:
             conversion_count += 1
 
-    started_at = _parse_ts(journey.get("started_at"))
-    ended_at = _parse_ts(journey.get("ended_at")) or datetime.now(timezone.utc)
+    started_at = parse_ts(journey.get("started_at"))
+    ended_at = parse_ts(journey.get("ended_at")) or datetime.now(timezone.utc)
 
     context = campaign_computation_context(
         tenant_id,
@@ -320,7 +322,7 @@ async def materialize_journey_economics(
         summary = await run_repo.campaign_credit_summary(
             tenant_id, cid, start_date=started_at, end_date=ended_at,
         )
-        campaign_total_conv = _to_decimal(
+        campaign_total_conv = to_decimal(
             summary.get("total_attributed_conversions") or "0"
         ) or Decimal("0")
         journey_conv = journey_conv_by_campaign.get(cid, Decimal("0"))
@@ -366,7 +368,7 @@ async def materialize_journey_economics(
         )
         this_journey = per_journey.get(journey_id)
         allocated = (
-            _to_decimal(this_journey.value)
+            to_decimal(this_journey.value)
             if this_journey is not None and this_journey.value is not None
             else None
         )
@@ -375,7 +377,7 @@ async def materialize_journey_economics(
             and allocated is not None
             and _residual_receiver_journey(weights) == journey_id
         ):
-            residual = _to_decimal(allocation.residual) or Decimal("0")
+            residual = to_decimal(allocation.residual) or Decimal("0")
             if residual != 0:
                 allocated += residual
                 # Reflect the deterministic residual assignment on the persisted
@@ -508,7 +510,7 @@ async def backfill_tenant(
         current += timedelta(days=1)
 
     try:
-        journeys = await journey_repo.list_current(tenant_id, limit=10000)
+        journeys = await journey_repo.list_current(tenant_id, limit=ALL_ROWS)
         for journey in journeys:
             jid = journey.get("journey_id")
             try:
@@ -552,35 +554,15 @@ def _usd_total_cost(row: dict[str, Any]) -> Decimal:
     never silently summed). A USD-normalized row with no rate is treated as
     identity (legacy rows always carried rate 1.0).
     """
-    amount = _to_decimal(row.get("total_cost")) or Decimal("0")
+    amount = to_decimal(row.get("total_cost")) or Decimal("0")
     norm = str(row.get("normalized_currency") or "USD").strip().upper()
     if norm != "USD":
         raise ValueError(
             f"spend row {row.get('spend_record_id')!r} is normalized to {norm!r}, "
             "not USD — refusing to total mixed currencies"
         )
-    rate = _to_decimal(row.get("exchange_rate"))
+    rate = to_decimal(row.get("exchange_rate"))
     return amount * rate if rate is not None else amount
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return None
 
 
 async def _journey_campaign_conversions(
@@ -614,7 +596,7 @@ async def _journey_campaign_conversions(
             if credit.get("attributed_conversions") is not None
             else (credit.get("weight") or "0")
         )
-        conv_w = _to_decimal(raw_conv) or Decimal("0")
+        conv_w = to_decimal(raw_conv) or Decimal("0")
         by_campaign[cid] = by_campaign.get(cid, Decimal("0")) + conv_w
     return by_campaign
 

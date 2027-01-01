@@ -15,6 +15,7 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.service.agent.behavior")
@@ -413,7 +414,7 @@ async def bound_agents(tenant_id: str, agent_ref: str) -> dict[str, set[str]]:
     from actions.agent_marketplace.identity_binding import AgentDeploymentIdentityBindingRepository
 
     rows = await AgentDeploymentIdentityBindingRepository().find_many(
-        filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"}, limit=1000)
+        filters={"tenant_id": tenant_id, "source_agent_ref": agent_ref, "status": "active"}, limit=ALL_ROWS)
     named: dict[str, set[str]] = {}
     for row in rows:
         if row.get("binding_authority") == "tenant_admin_explicit" and row.get("source_deployment_id") and row.get("canonical_agent_entity_id"):

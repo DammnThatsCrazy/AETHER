@@ -29,6 +29,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Query, Request
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse
 from shared.integration_contracts.catalog import (
     ALL_MANIFESTS,
@@ -137,7 +138,7 @@ async def tenant_integration_readiness(
             }
         ).to_dict()
     stored = await connector_service.repo.find_many(
-        filters={"tenant_id": tenant_id}, limit=1000
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS
     )
     rows_by_family: dict[str, dict[str, Any]] = {
         r["connector_type"]: r for r in stored

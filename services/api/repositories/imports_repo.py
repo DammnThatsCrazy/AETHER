@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import NotFoundError
 
 # Cap on per-validation row errors persisted (the validator computes the full
@@ -91,7 +92,7 @@ class ImportsRepository:
         """Count the tenant's in-flight (non-terminal) import sessions."""
         from ingestion.imports.contracts import IMPORT_TERMINAL_STATUSES
 
-        rows = await self.sessions.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        rows = await self.sessions.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         return sum(1 for r in rows if r.get("status") not in IMPORT_TERMINAL_STATUSES)
 
     # ── operator (cross-tenant) reads ────────────────────────────────────────
@@ -129,7 +130,7 @@ class ImportsRepository:
 
     async def list_schemas(self, tenant_id: str, import_id: str) -> list[dict]:
         rows = await self.schemas.find_many(
-            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=100
+            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=ALL_ROWS
         )
         return rows
 
@@ -148,7 +149,7 @@ class ImportsRepository:
         self, tenant_id: str, import_id: str, fields: list[dict]
     ) -> dict:
         existing = await self.mappings.find_many(
-            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=1000
+            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=ALL_ROWS
         )
         version = len(existing) + 1
         mapping_id = f"impm_{uuid.uuid4().hex}"
@@ -166,7 +167,7 @@ class ImportsRepository:
         self, tenant_id: str, import_id: str
     ) -> Optional[dict]:
         rows = await self.mappings.find_many(
-            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=1000
+            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=ALL_ROWS
         )
         if not rows:
             return None
@@ -254,7 +255,7 @@ class ImportsRepository:
     ) -> Optional[dict]:
         rows = await self.validations.find_many(
             filters={"tenant_id": tenant_id, "import_id": import_id},
-            limit=1000,
+            limit=ALL_ROWS,
             sort_by="created_at",
             sort_order="desc",
         )
@@ -292,7 +293,7 @@ class ImportsRepository:
     async def list_commits(self, tenant_id: str, import_id: str) -> list[dict]:
         rows = await self.commits.find_many(
             filters={"tenant_id": tenant_id, "import_id": import_id},
-            limit=1000,
+            limit=ALL_ROWS,
             sort_by="created_at",
             sort_order="desc",
         )
@@ -320,7 +321,7 @@ class ImportsRepository:
 
     async def list_rollbacks(self, tenant_id: str, import_id: str) -> list[dict]:
         return await self.rollbacks.find_many(
-            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=1000
+            filters={"tenant_id": tenant_id, "import_id": import_id}, limit=ALL_ROWS
         )
 
 

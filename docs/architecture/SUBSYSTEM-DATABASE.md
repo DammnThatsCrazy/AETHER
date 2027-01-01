@@ -401,12 +401,16 @@ at the actual tool or resource invocation boundary.
   stores are never deleted by an erasure: `consent_audit_log` and
   `identity_decision_evidence` keep their rows, and the subject's references
   in their person fields are replaced in place (`BaseRepository.update`) with a
-  keyed, tenant-scoped pseudonym (`audit_subject_pseudonyms`). `DeletionPlan.execute`
-  (`shared/privacy/retention.py`) uses it for `HARD_DELETE` and `EDGE_SEVER`
-  steps whenever the store adapter provides it, so a plan only deletes its own
-  tenant's rows; a plan with no tenant fails those steps instead of deleting
-  unscoped. Adapters without it (the externalized Bronze adapter, which is bound
-  to one tenant when it is built) keep `delete_by_entity`.
+  keyed, tenant-scoped pseudonym (`audit_subject_pseudonyms`).
+- **Deleting a whole tenant** visits every base table with a tenant column and
+  applies its storage policy (`tenancy/account_lifecycle/tenant_rows.py`;
+  `docs/reference/source-of-truth/ACCOUNT_LIFECYCLE.md`). A new table needs a
+  policy and nothing else.
+- **Times in typed repositories:** `TypedTableRepository` binds ISO text to a
+  timestamp column as a datetime when the column ends in `_at` or is listed in
+  the repository's `instant_columns`. A text column that ends in `_at` goes in
+  `text_instant_columns`. `tests/unit/test_typed_repo_instants.py` compares
+  every typed repository with a migrated Postgres.
 
 - **Conditional writes (JSONB-mode tables):** `BaseRepository.insert_if_absent`
   creates a tenant-owned row only when the id is free (`ON CONFLICT DO NOTHING`),
@@ -731,6 +735,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20270104_source_operations` creates `source_inventory_snapshots`, gives equivalence keys a start and an
   end, and indexes the graph mutation ledger by source event.
 - `20270105_collector_health` creates `collector_health`, what a collector at the tenant says about itself.
+- `20270107_newest_first_indexes` indexes the agent evidence tables that are read newest first.
+- `20270106_kyber_agent_grants` creates `kyber_agent_grants`, the types of change the owner lets the platform
+  agent make without asking: who gave each, on what record, and when and why it ended (`legal`, preserve).
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

@@ -159,14 +159,19 @@ def _utc_now_iso() -> str:
 # Projection sections a delegated MCP OAuth session may not read through a
 # frame. Parity with the direct routes kept off delegated sessions
 # (``_NOT_DELEGATED_CAPABILITIES`` in the middleware): reported trading is
-# consent-gated financial activity, so a frame must not become a side door.
+# consent-gated financial activity, and campaigns need more than ``read``, so a
+# frame must not become a side door to either.
 NOT_DELEGATED_SECTIONS = frozenset({"reported_trading"})
+NOT_DELEGATED_PROJECTIONS = frozenset({"campaign360"})
 DELEGATED_CREDENTIAL_CLASSES = frozenset({"mcp_oauth"})
 
 
 def _slot_binds_not_delegated_section(slot: dict[str, Any]) -> bool:
     for binding in slot.get("projectionBindings") or ():
-        if isinstance(binding, dict) and NOT_DELEGATED_SECTIONS.intersection(binding.get("sectionIds") or ()):
+        if isinstance(binding, dict) and (
+            binding.get("projectionId") in NOT_DELEGATED_PROJECTIONS
+            or NOT_DELEGATED_SECTIONS.intersection(binding.get("sectionIds") or ())
+        ):
             return True
     return False
 

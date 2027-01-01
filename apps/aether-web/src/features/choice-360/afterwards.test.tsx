@@ -57,6 +57,13 @@ describe('what happened afterwards', () => {
     expect(container.textContent).not.toMatch(/because|caused/);
   });
 
+  it('reads an answer that leaves out the outcomes nothing had', async () => {
+    echoes = () => HttpResponse.json({ ...ECHOES, total: 2, counts: { taken_back: 2 } });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Find similar decisions' }));
+    expect(await screen.findByText(/0 held, 2 were taken back\./)).toBeInTheDocument();
+  });
+
   it('says that the work was accepted later', async () => {
     rewind = () => HttpResponse.json({ ...REWIND, ended: { outcome: 'rejected', at: '2026-03-06T10:00:00Z' }, accepted_later: '2026-03-07T10:00:00Z' });
     open();

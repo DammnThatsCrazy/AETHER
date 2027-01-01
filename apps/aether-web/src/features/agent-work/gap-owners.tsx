@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Who can close each thing an answer leaves open (services/api/shared/agents/gap_owners.py). */
-export const ownersSchema = z.record(z.object({ owner: z.string(), next_step: z.string() })).optional();
+export const ownersSchema = z.record(z.string(), z.object({ owner: z.string(), next_step: z.string() })).optional();
 
 /** One line for each kind of owner, however many gaps they can close. */
 export function GapOwners({ owners = {} }: { readonly owners?: z.infer<typeof ownersSchema> }) {

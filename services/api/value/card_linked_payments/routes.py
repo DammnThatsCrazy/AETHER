@@ -13,6 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse
 from shared.logger.logger import get_logger
 
@@ -76,7 +77,7 @@ async def list_flows(
 ):
     tenant_id = _gate(request)
     repos = get_card_linked_repositories()
-    rows = await repos.flows.list_for_tenant(tenant_id, limit=500)
+    rows = await repos.flows.list_for_tenant(tenant_id, limit=ALL_ROWS)
     rows = [r for r in rows if r.get("reconciliation_state") != "benchmark_only"]
     filtered = apply_flow_filters(rows, _filters(request))
     return APIResponse(data={

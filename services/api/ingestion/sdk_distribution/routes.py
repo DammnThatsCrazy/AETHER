@@ -28,6 +28,7 @@ from typing import Optional
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import KEY_CLASS_PUBLISHABLE
 from shared.common.common import (
     APIResponse,
@@ -227,7 +228,7 @@ async def _keys_bound_to(tenant_id: str, site_id: str) -> list[dict]:
     from repositories.repos import APIKeyRepository
 
     keys = await APIKeyRepository().find_many(
-        filters={"tenant_id": tenant_id}, limit=1000
+        filters={"tenant_id": tenant_id}, limit=ALL_ROWS
     )
     bound = []
     for key in keys:

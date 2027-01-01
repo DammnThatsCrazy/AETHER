@@ -280,6 +280,10 @@ async def test_hyperliquid_connector_real_fetch_and_normalize():
     assert len(bronze) == 2
     facts = connector.normalize(bronze[0])
     assert facts and str(facts[0].price) == "60000"
+    # Both fills share one transaction hash and must stay two fills.
+    for row in bronze:
+        row.raw_payload["hash"] = "0xsame"
+    assert [connector.normalize(row)[0].fill_id for row in bronze] == ["1", "2"]
     assert facts[0].execution_by_aether is False
     checkpoint = connector.checkpoint(bronze)
     assert checkpoint is not None and checkpoint.connector_id == "hyperliquid"

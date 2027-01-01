@@ -23,11 +23,13 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.auth.auth import PlanTier
 from shared.billing import stripe_client, stripe_repository
 from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 
+from governance.admin import operator_aggregates
 from governance.security.request_context import require_kyber_operator, require_platform_operator
 
 logger = get_logger("aether.service.billing")
@@ -352,10 +354,12 @@ async def list_value_created(request: Request, start: Optional[str] = None, end:
 @kyber_revops_router.get("/overview")
 async def kyber_revops_overview(request: Request):
     request.state.tenant.require_permission("admin")
-    contracts = await _contract_profiles.find_many(limit=10000)
-    previews = await _invoice_previews.find_many(limit=10000)
-    leakage = await _leakage_signals.find_many(limit=10000)
-    values = await _value_events.find_many(limit=10000)
+    contracts = await _contract_profiles.find_many(limit=ALL_ROWS)
+    previews = await _invoice_previews.find_many(limit=ALL_ROWS)
+    leakage = await _leakage_signals.find_many(limit=ALL_ROWS)
+    billable = await operator_aggregates.sum_by(
+        _usage_events, "quantity", "tenant_id", where=("billable", "true"))
+    created = await operator_aggregates.sum_by(_value_events, "value_amount", "currency")
     opps = await _expansion_billing_service.opportunities()
     model_mix: dict[str, int] = {}
     for c in contracts:
@@ -367,9 +371,9 @@ async def kyber_revops_overview(request: Request):
         "enterprise_contract_tenants": model_mix.get("enterprise_contract", 0),
         "pilot_tenants": model_mix.get("pilot", 0),
         "tenants_with_overages": len({s.get("tenant_id") for s in leakage if s.get("leakage_type") == "overage_not_priced"}),
-        "tenants_underutilizing_contract": 0,
-        "estimated_billable_usage": sum(float(v.get("quantity") or 0) for v in await _usage_events.find_many(limit=10000) if v.get("billable")),
-        "value_created_total": round(sum(float(v.get("value_amount") or 0) for v in values), 2),
+        "estimated_billable_usage": float(sum(billable.values())),
+        # Different currencies never add up to one number.
+        "value_created_by_currency": {c or "unstated": str(t) for c, t in sorted(created.items())},
         "invoice_previews_pending_review": sum(1 for p in previews if p.get("status") in {"draft", "review_ready"}),
         "expansion_billing_opportunities": len(opps),
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -379,7 +383,7 @@ async def kyber_revops_overview(request: Request):
 @kyber_revops_router.get("/contracts")
 async def kyber_revops_contracts(request: Request):
     request.state.tenant.require_permission("admin")
-    items = await _contract_profiles.find_many(limit=10000)
+    items = await _contract_profiles.find_many(limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -434,7 +438,7 @@ async def kyber_update_entitlement(entitlement_id: str, body: dict, request: Req
 @kyber_revops_router.get("/usage")
 async def kyber_usage_all(request: Request):
     request.state.tenant.require_permission("admin")
-    items = await _usage_events.find_many(limit=10000)
+    items = await _usage_events.find_many(limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -444,7 +448,7 @@ async def kyber_usage_tenant(tenant_id: str, request: Request, start: Optional[s
     if start and end:
         items = await _usage_events.list_for_tenant_period(tenant_id, start, end)
     else:
-        items = await _usage_events.find_many(filters={"tenant_id": tenant_id}, limit=10000)
+        items = await _usage_events.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -458,7 +462,7 @@ async def kyber_create_metering_event(body: UsageMeteringEvent, request: Request
 @kyber_revops_router.get("/invoice-previews")
 async def kyber_invoice_previews(request: Request):
     request.state.tenant.require_permission("admin")
-    items = await _invoice_previews.find_many(limit=10000)
+    items = await _invoice_previews.find_many(limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -481,7 +485,7 @@ async def kyber_update_invoice_preview(invoice_preview_id: str, body: dict, requ
 @kyber_revops_router.get("/value-created")
 async def kyber_value_created(request: Request):
     request.state.tenant.require_permission("admin")
-    items = await _value_events.find_many(limit=10000)
+    items = await _value_events.find_many(limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
@@ -490,7 +494,7 @@ async def kyber_revenue_leakage(request: Request, tenant_id: Optional[str] = Non
     request.state.tenant.require_permission("admin")
     if tenant_id and start and end:
         await _revenue_leakage_service.detect(tenant_id, start, end)
-    items = await _leakage_signals.find_many(filters={"tenant_id": tenant_id} if tenant_id else None, limit=10000)
+    items = await _leakage_signals.find_many(filters={"tenant_id": tenant_id} if tenant_id else None, limit=ALL_ROWS)
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 

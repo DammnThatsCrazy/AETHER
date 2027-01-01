@@ -21,6 +21,7 @@ from graph.interop.foundation import (
     utc_now_iso,
 )
 from graph.interop.lifecycle import LifecycleEngine
+from shared.common.all_rows import ALL_ROWS
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -195,7 +196,7 @@ class CorrelationEngine:
         from_block = int(observation.get("from_block", 0))
         emitted: list[dict] = []
         affected = 0
-        candidates = await self.messages.find_many({"tenant_id": tenant_id}, limit=10_000)
+        candidates = await self.messages.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
         for message in candidates:
             if message["status"] in TERMINAL_STATES:
                 continue

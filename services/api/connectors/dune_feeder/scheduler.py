@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 from connectors.dune_feeder.models import (
@@ -80,7 +81,7 @@ class ScheduledQueryStore:
 
     async def list_all(self, tenant_scope: Optional[str] = None) -> list[ScheduledQueryConfig]:
         filters = {"tenant_scope": tenant_scope} if tenant_scope is not None else None
-        rows = await self._repo.find_many(filters=filters)
+        rows = await self._repo.find_many(filters=filters, limit=ALL_ROWS)
         return [ScheduledQueryConfig(**r) for r in rows]
 
     async def get(self, schedule_id: str) -> Optional[ScheduledQueryConfig]:

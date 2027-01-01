@@ -893,7 +893,7 @@ async def execute_command(
     if approval is not None:
         from ..agent.gate import note_command
 
-        note_command(request, result["command"]["status"])
+        note_command(request, result["command"])
     _operator_id = getattr(authorized, "operator_id", "unknown")
     await enqueue_sync_change(
         scope_key=operator_scope(_operator_id),
@@ -940,10 +940,10 @@ async def verify_command(
         command_id, actor_id=getattr(authorized, "operator_id", "unknown")
     )
     action_id = result["command"]["metadata"].get("owner_approval")
-    if action_id and result["command"]["status"] == "verified":
+    if action_id:
         from ..agent.service import agent_service
 
-        await agent_service.confirm(action_id)
+        await agent_service.recheck(action_id, result["command"])
     _operator_id = getattr(authorized, "operator_id", "unknown")
     await enqueue_sync_change(
         scope_key=operator_scope(_operator_id),

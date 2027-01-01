@@ -168,3 +168,28 @@ def test_anomalies_and_trust_are_grouped_in_the_database(seeded):
 def test_field_names_are_validated():
     with pytest.raises(ValueError):
         agg._expr("status'; DROP TABLE x; --")  # noqa: SLF001
+
+
+@pytest.mark.parametrize("url", [None, pytest.param(PG_URL, marks=pytest.mark.skipif(not PG_URL, reason="needs Postgres"))])
+def test_sums_are_exact_per_currency_and_only_count_matching_rows(url):
+    async def run():
+        pool = await asyncpg.create_pool(url) if url else None
+        repo = _repo("sums", pool)
+        try:
+            await _bulk(repo, [
+                {"id": "a", "tenant_id": "t", "amount": "0.1", "currency": "USD", "billable": True},
+                {"id": "b", "tenant_id": "t", "amount": 0.2, "currency": "USD", "billable": True},
+                {"id": "c", "tenant_id": "t", "amount": 5, "currency": "EUR", "billable": False},
+                {"id": "d", "tenant_id": "t", "amount": "n/a", "currency": "GBP", "billable": True},
+                {"id": "e", "tenant_id": "t", "amount": 7, "billable": None},
+            ])
+            return (await agg.sum_by(repo, "amount", "currency"),
+                    await agg.sum_by(repo, "amount", "currency", where=("billable", "true")))
+        finally:
+            if pool:
+                await pool.execute(f"DROP TABLE IF EXISTS {repo.table_name}")
+                await pool.close()
+
+    everything, billable = asyncio.run(run())
+    assert {k: str(v) for k, v in everything.items()} == {"USD": "0.3", "EUR": "5", "": "7"}
+    assert {k: str(v) for k, v in billable.items()} == {"USD": "0.3"}

@@ -15,6 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.temporal.instant import coerce_utc_lenient
 from shared.logger.logger import get_logger, metrics
@@ -206,7 +207,7 @@ class PatternDiscoveryService:
             coverage["communications"] = {"store": "inline" if communications is not None else "skipped",
                                           "rows": len(comm_rows)}
 
-        prior = [r for r in await self.registry.scan(tenant_id, limit=2_000)
+        prior = [r for r in await self.registry.scan(tenant_id, limit=ALL_ROWS)
                  if r.get("status") not in (STATUS_DEPRECATED, "duplicate", "benign")]
         result = run_discovery(tenant_id, rows, baseline=baseline, feedback=feedback, edges=graph_edges,
                                kinds=kinds, run_id=run_id, extraction=extraction,
@@ -354,7 +355,7 @@ class PatternDiscoveryService:
         row = await self.registry.get(tenant_id, pid)
         if row is None:
             return None
-        others = await self.registry.scan(tenant_id, limit=2_000)
+        others = await self.registry.scan(tenant_id, limit=ALL_ROWS)
         row["similar_patterns"] = similar_patterns(row, others)
         row["members"] = [
             self._summary(o) for o in others if o.get("pattern_id") in set(row.get("member_pattern_ids") or [])
@@ -420,11 +421,11 @@ class PatternDiscoveryService:
             if lens in SEGMENT_LENSES:
                 return await self.registry.for_segment(tenant_id, lens_segment_key(lens, subject))
             if lens == "journey360":
-                return await self.registry.for_entity(tenant_id, f"user:{subject}", limit=500)
+                return await self.registry.for_entity(tenant_id, f"user:{subject}", limit=ALL_ROWS)
             raise LifecycleError(f"unknown lens {lens!r}")
         surface, _, entity_key = scope.partition(":")
         if surface in ("profile360", "agent360", "risk360") and ":" in entity_key:
-            return await self.registry.for_entity(tenant_id, entity_key, limit=500)
+            return await self.registry.for_entity(tenant_id, entity_key, limit=ALL_ROWS)
         raise LifecycleError("scope must be 'feed', '<surface>:<kind>:<id>' or 'lens:<lens>:<subject>'")
 
     async def whats_new(self, tenant_id: str, *, viewer_id: str, scope: str = "feed",
@@ -471,8 +472,8 @@ class PatternDiscoveryService:
                 out = lens_view(lens, subject, [])
                 out.update({"withheld": True, "reason_code": reason})
                 return out
-            rows = await self.registry.for_entity(tenant_id, key, limit=500)
-            rows += [r for r in await self.registry.for_entity(tenant_id, f"entity:{subject}", limit=500)
+            rows = await self.registry.for_entity(tenant_id, key, limit=ALL_ROWS)
+            rows += [r for r in await self.registry.for_entity(tenant_id, f"entity:{subject}", limit=ALL_ROWS)
                      if r["pattern_id"] not in {x["pattern_id"] for x in rows}]
         elif lens == "communication360" and subject.lower() == "all":
             rows = [r for r in await self.registry.scan(tenant_id)

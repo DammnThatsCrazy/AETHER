@@ -34,6 +34,7 @@ from fastapi import APIRouter, Depends, Request, Query
 from pydantic import BaseModel, Field
 
 from dependencies.providers import get_graph, get_producer
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     APIResponse,
     BadRequestError,
@@ -92,12 +93,12 @@ async def population_summary(request: Request):
     type_counts = {}
     for ptype in PopulationType:
         groups = await population_repo.query_populations(
-            tenant_id=tenant.tenant_id, population_type=ptype.value, limit=1000
+            tenant_id=tenant.tenant_id, population_type=ptype.value, limit=ALL_ROWS
         )
         type_counts[ptype.value] = len(groups)
 
     # Total groups
-    all_groups = await population_repo.query_populations(tenant_id=tenant.tenant_id, limit=1000)
+    all_groups = await population_repo.query_populations(tenant_id=tenant.tenant_id, limit=ALL_ROWS)
 
     # Total memberships (approximate from group member counts)
     total_members = sum(g.get("member_count", 0) for g in all_groups)
@@ -134,7 +135,7 @@ async def population_trends(request: Request):
     tenant = request.state.tenant
     tenant.require_permission("read")
 
-    all_groups = await population_repo.query_populations(tenant_id=tenant.tenant_id, limit=1000)
+    all_groups = await population_repo.query_populations(tenant_id=tenant.tenant_id, limit=ALL_ROWS)
 
     # Group by creation date (simplified — production would use time-series queries)
     by_date: dict[str, int] = {}
@@ -456,7 +457,7 @@ async def group_intelligence(population_id: str, request: Request):
 
     group = await _require_owned_group(population_id, request.state.tenant.tenant_id)
 
-    members = await membership_repo.get_members(population_id, limit=500)
+    members = await membership_repo.get_members(population_id, limit=ALL_ROWS)
 
     # Aggregate membership evidence
     basis_distribution: dict[str, int] = {}
@@ -497,8 +498,8 @@ async def compare_groups(
     pop_a = await _require_owned_group(group_a, tenant_id)
     pop_b = await _require_owned_group(group_b, tenant_id)
 
-    members_a = await membership_repo.get_members(group_a, limit=1000)
-    members_b = await membership_repo.get_members(group_b, limit=1000)
+    members_a = await membership_repo.get_members(group_a, limit=ALL_ROWS)
+    members_b = await membership_repo.get_members(group_b, limit=ALL_ROWS)
 
     ids_a = {m["entity_id"] for m in members_a}
     ids_b = {m["entity_id"] for m in members_b}

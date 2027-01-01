@@ -758,13 +758,9 @@ async def _has_explicit_deny(
         return False
     try:
         grants = await lookup(operator_id, environment=environment)
-    except TypeError:
-        try:
-            grants = await lookup(operator_id)
-        except Exception:  # pragma: no cover - provider shape mismatch
-            return False
-    except Exception:  # pragma: no cover - provider failure
-        return False
+    except Exception:
+        logger.warning("explicit-deny read failed; denying", exc_info=True)
+        return True  # An unread deny list may hold this capability.
     for grant in grants or ():
         if getattr(grant, "capability_id", None) != capability_id:
             continue

@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request, Query
 from pydantic import BaseModel, Field
 
 from governance.security.request_context import require_platform_operator
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -608,17 +609,17 @@ async def get_coverage_status(request: Request) -> dict:
     """Aggregated coverage status across all registries."""
     request.state.tenant.require_permission("read")
     chains = await chain_reg.for_tenant(request.state.tenant_id).list_active(1000)
-    protocols = await protocol_reg.for_tenant(request.state.tenant_id).find_many(limit=5000)
-    systems = await contract_system_reg.for_tenant(request.state.tenant_id).find_many(limit=5000)
-    instances = await contract_instance_reg.for_tenant(request.state.tenant_id).find_many(limit=10000)
-    tokens = await token_reg.for_tenant(request.state.tenant_id).find_many(limit=5000)
-    apps = await app_reg.for_tenant(request.state.tenant_id).find_many(limit=2000)
-    domains = await domain_reg.for_tenant(request.state.tenant_id).find_many(limit=5000)
-    gov_spaces = await governance_reg.for_tenant(request.state.tenant_id).find_many(limit=1000)
-    venues = await venue_reg.for_tenant(request.state.tenant_id).find_many(limit=500)
-    bridges = await bridge_reg.for_tenant(request.state.tenant_id).find_many(limit=500)
-    deployers = await deployer_reg.for_tenant(request.state.tenant_id).find_many(limit=2000)
-    migrations = await migration_reg.for_tenant(request.state.tenant_id).find_many(limit=1000)
+    protocols = await protocol_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    systems = await contract_system_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    instances = await contract_instance_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    tokens = await token_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    apps = await app_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    domains = await domain_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    gov_spaces = await governance_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    venues = await venue_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    bridges = await bridge_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    deployers = await deployer_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
+    migrations = await migration_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS)
 
     # Compute completeness distribution
     completeness_dist: dict[str, int] = {}
@@ -651,7 +652,7 @@ async def coverage_health(request: Request) -> dict:
     """Quick health check for the web3 coverage system."""
     request.state.tenant.require_permission("read")
     chain_count = len(await chain_reg.for_tenant(request.state.tenant_id).list_active(1000))
-    protocol_count = len(await protocol_reg.for_tenant(request.state.tenant_id).find_many(limit=5000))
+    protocol_count = len(await protocol_reg.for_tenant(request.state.tenant_id).find_many(limit=ALL_ROWS))
     return {
         "status": "healthy" if chain_count > 0 else "unseeded",
         "chains": chain_count,

@@ -32,6 +32,7 @@ from journeys.traffic.generated_registry import (
     LEGACY_PAID_CHANNEL_MAP,
     SOURCE_CLASS_DEFAULTS,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.traffic.source_classification_repair")
@@ -226,7 +227,7 @@ class SourceClassificationRepairService:
                             identity_id,
                             identity_type=identity_type,
                             attribution_eligible_only=True,
-                            limit=10000,
+                            limit=ALL_ROWS,
                         )
                         for conversion in conversions:
                             conversion_id = str(conversion.get("conversion_id"))

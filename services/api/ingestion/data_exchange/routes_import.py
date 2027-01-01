@@ -60,6 +60,7 @@ from ingestion.data_exchange.contracts import (
 from ingestion.data_exchange.authz import require_data_exchange
 from ingestion.data_exchange.identity_preview import IdentityPreviewBody
 from ingestion.data_exchange.storage import object_key_for
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import (
     BadRequestError,
     ConflictError,
@@ -136,7 +137,7 @@ async def _envelope_marker_rows(tenant_id: str) -> list[dict]:
     repo = await _artifact_repo()
     rows = await repo.list_for_tenant(
         tenant_id,
-        limit=10000,
+        limit=ALL_ROWS,
         direction="ingress",
         artifact_type="import_source",
     )

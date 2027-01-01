@@ -213,7 +213,7 @@ export type TemplateListResult = z.infer<typeof templateListSchema>;
 const graphPreviewSchema = z.object({
   vertices: z.array(z.unknown()),
   edges: z.array(z.unknown()),
-  counts: z.record(z.number()).nullish(),
+  counts: z.record(z.string(), z.number()).nullish(),
 }).passthrough();
 
 export type GraphPreviewResult = z.infer<typeof graphPreviewSchema>;
@@ -449,7 +449,7 @@ export const acceptResultSchema = z.object({
   template_id: z.string().nullish(),
   validation: validationResultSchema.partial().passthrough().nullish(),
   review_reasons: z.array(z.string()).nullish(),
-  job: z.record(z.unknown()).nullish(),
+  job: z.record(z.string(), z.unknown()).nullish(),
 }).passthrough();
 
 export type AcceptResult = z.infer<typeof acceptResultSchema>;

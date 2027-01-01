@@ -417,7 +417,8 @@ class VerificationEngine:
                 )
             except NotFoundError:
                 api_key = None
-            except Exception:  # noqa: BLE001 — treat any resolution failure as unconfigured
+            except Exception:  # noqa: BLE001 — the on-chain check below still decides
+                logger.warning("facilitator credential unreadable", exc_info=True)
                 api_key = None
             if not api_key:
                 logger.info(

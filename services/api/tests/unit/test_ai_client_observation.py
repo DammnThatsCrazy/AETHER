@@ -191,3 +191,16 @@ async def test_a_late_server_fact_links_exactly_once():
     (linked,) = await client_observations_for(tenant, [invocation])
     assert linked["server_fact_state"] == "matched"
     assert linked["evidence_grade"] == "declared"
+
+
+@pytest.mark.parametrize("when", ["yesterday", "2026-10-01T10:00:00", "2026-13-01T00:00:00Z"])
+def test_a_report_without_an_exact_time_is_refused(when):
+    from pydantic import ValidationError
+
+    from value.economic.ai_models import AIInvocationClientObserved
+
+    fields = {"schema_version": "ai.client.v1", "invocation_id": "i", "tenant_id": "t", "installation_id": "d",
+              "status": "succeeded"}
+    assert AIInvocationClientObserved(**fields, observed_at="2026-10-01T10:00:00.000Z")
+    with pytest.raises(ValidationError):
+        AIInvocationClientObserved(**fields, observed_at=when)

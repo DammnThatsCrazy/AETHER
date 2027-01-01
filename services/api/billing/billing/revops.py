@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from decimal import Decimal
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
@@ -11,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 
 ContractStatus = Literal['draft','active','pending_signature','expired','cancelled','renewal_pending']
@@ -195,6 +197,18 @@ class ValueCreatedEvent(BaseModel):
     occurred_at: str = Field(default_factory=now_iso)
 
 
+def _value_by_currency(values: list[dict]) -> dict[str, float]:
+    """Recorded value per currency; amounts in different currencies never add up."""
+    totals: dict[str, Decimal] = {}
+    for value in values:
+        if value.get('value_amount') is None:
+            continue
+        currency = str(value.get('currency') or 'unspecified')
+        currency = currency if currency == 'unspecified' else currency.upper()
+        totals[currency] = totals.get(currency, Decimal(0)) + Decimal(str(value['value_amount']))
+    return {currency: float(round(total, 2)) for currency, total in totals.items()}
+
+
 class RevenueLeakageSignal(BaseModel):
     signal_id: str = Field(default_factory=lambda: f"leak_{uuid.uuid4().hex}")
     tenant_id: str
@@ -215,7 +229,8 @@ class TenantContractProfileRepository(BaseRepository):
 
 class TenantEntitlementRepository(BaseRepository):
     def __init__(self) -> None: super().__init__('tenant_entitlements')
-    async def list_for_tenant(self, tenant_id: str, limit: int = 1000) -> list[dict]: return await self.find_many(filters={'tenant_id': tenant_id}, limit=limit)
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, limit: int = ALL_ROWS) -> list[dict]: return await self.find_many(filters={'tenant_id': tenant_id}, limit=limit)
 
 class UsageMeteringEventRepository(BaseRepository):
     def __init__(self) -> None: super().__init__('usage_metering_events')
@@ -333,7 +348,7 @@ class InvoicePreviewService:
             ent = ents.get(dim, {})
             line_items.append(InvoicePreviewLineItem(label=DIMENSION_LABELS.get(dim, dim.replace('_',' ').title()), dimension_key=dim, quantity=qty, included_quantity=ent.get('included_quantity'), overage_quantity=usage['overage_by_dimension'].get(dim, 0), unit_price_notes=ent.get('overage_unit_price_notes') or 'No exact price configured; review contract notes.', amount_notes='Pending pricing configuration / contract review.', source_event_ids=usage.get('source_event_ids_by_dimension', {}).get(dim, [])).model_dump())
         values, values_truncated = await self.values.list_for_tenant_period(tenant_id, start, end)
-        value_summary = {'event_count': len(values), 'population_truncated': values_truncated, 'known_value_total': round(sum(float(v.get('value_amount') or 0) for v in values), 2), 'currency': (contract or {}).get('currency', 'USD')}
+        value_summary = {'event_count': len(values), 'population_truncated': values_truncated, 'known_value_by_currency': _value_by_currency(values)}
         preview = InvoicePreview(tenant_id=tenant_id, contract_profile_id=(contract or {}).get('contract_profile_id'), billing_period_start=start, billing_period_end=end, line_items=line_items, subtotal_notes='Draft preview only; no external invoice or payment collection generated.', value_created_summary=value_summary).model_dump()
         return await self.previews.insert(preview['invoice_preview_id'], preview)
     async def update_status(self, invoice_preview_id: str, status: InvoiceStatus) -> dict:
@@ -381,9 +396,11 @@ class RevenueLeakageService:
             if dim in PREMIUM_DIMENSIONS:
                 await add('premium_module_unpriced' if dim != 'premium_connector_used' else 'connector_unpriced', f'{dim} usage occurred without an enabled entitlement.', {'usage': usage['usage_by_dimension'].get(dim)}, 'high', 'Review package support and add entitlement or block usage.')
         values, values_truncated = await self.values.list_for_tenant_period(tenant_id, start, end)
-        total_value = sum(float(v.get('value_amount') or 0) for v in values)
-        if total_value >= 10000 and contract.get('billing_model') != 'value_based':
-            await add('value_created_unmonetized', 'High value created under a non value-based contract.', {'known_value_total': total_value, 'event_count': len(values), 'population_truncated': values_truncated}, 'medium', 'Review value-based pricing or expansion packaging.')
+        by_currency = _value_by_currency(values)
+        # A value recorded without a currency is read in the contract's own.
+        contract_value = by_currency.get((contract.get('currency') or 'USD').upper(), 0) + by_currency.get('unspecified', 0)
+        if contract_value >= 10000 and contract.get('billing_model') != 'value_based':
+            await add('value_created_unmonetized', 'High value created under a non value-based contract.', {'known_value_by_currency': by_currency, 'event_count': len(values), 'population_truncated': values_truncated}, 'medium', 'Review value-based pricing or expansion packaging.')
         if usage['usage_by_dimension'].get('deployment_mode_active', 0) and contract.get('billing_model') not in {'enterprise_contract','hybrid'}:
             await add('deployment_underpriced', 'Regulated or isolated deployment mode is active without enterprise deployment terms.', {'activations': usage['usage_by_dimension'].get('deployment_mode_active')}, 'critical', 'Move tenant to enterprise deployment pricing review.')
         if usage['usage_by_dimension'].get('managed_workflow_triggered', 0) and not any('services' in str(e.get('feature_key','')) for e in evaluation['entitlements']):
@@ -400,7 +417,7 @@ class ExpansionBillingService:
         self.values = ValueCreatedEventRepository()
     async def opportunities(self, tenant_id: str | None = None, start: str | None = None, end: str | None = None) -> list[dict]:
         filters = {'tenant_id': tenant_id} if tenant_id else None
-        signals = await self.leakage.find_many(filters=filters, limit=1000)
+        signals = await self.leakage.find_many(filters=filters, limit=ALL_ROWS)
         opportunities = []
         for s in signals:
             if s.get('resolved_at'): continue

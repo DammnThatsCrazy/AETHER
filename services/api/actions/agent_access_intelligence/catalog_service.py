@@ -18,6 +18,7 @@ from collections import Counter
 from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import NotFoundError
 from shared.logger.logger import get_logger
 
@@ -379,7 +380,7 @@ class CapabilityCatalogService:
     async def catalog_overview(self, tenant_id: str) -> dict:
         capability_count = await self._catalog.count({"tenant_id": tenant_id})
         installation_count = await self._installations.count({"tenant_id": tenant_id})
-        caps = await self._catalog.list_for_tenant(tenant_id, limit=1000)
+        caps = await self._catalog.list_for_tenant(tenant_id, limit=ALL_ROWS)
         by_kind = Counter(c.get("capability_kind") for c in caps)
         by_provider = Counter(c.get("provider") for c in caps if c.get("provider"))
         return {
@@ -400,7 +401,7 @@ class CapabilityCatalogService:
     async def catalog_health(self) -> dict:
         total_capabilities = await self._catalog.count()
         total_installations = await self._installations.count()
-        caps = await self._catalog.list_all(limit=2000)
+        caps = await self._catalog.list_all(limit=ALL_ROWS)
         by_tenant = Counter(c.get("tenant_id") for c in caps)
         by_kind = Counter(c.get("capability_kind") for c in caps)
         return {

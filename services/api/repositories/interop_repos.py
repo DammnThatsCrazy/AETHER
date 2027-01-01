@@ -110,6 +110,7 @@ class InteropMessageEventRepo(TypedTableRepository):
 
 class InteropIntentRepo(TypedTableRepository):
     table_name = "interop_intents"
+    instant_columns = frozenset({"created_at_provider"})
     columns = (
         "tenant_id", "intent_id", "provider_id", "initiator_entity_ref",
         "initiator_address", "source_network_id", "destination_network_id",

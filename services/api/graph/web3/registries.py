@@ -15,6 +15,7 @@ import uuid
 from typing import Any, Optional
 
 from repositories.repos import TenantOwnedRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -46,7 +47,7 @@ class ChainRegistry(TenantOwnedRepository):
             return record
         # Namespaced network IDs (for example, sui:mainnet) can be aliases of
         # the canonical chain record used by protocol and asset registries.
-        records = await self.find_many(limit=1000)
+        records = await self.find_many(limit=ALL_ROWS)
         return next(
             (row for row in records if chain_id in (row.get("aliases") or [])),
             None,
@@ -90,12 +91,12 @@ class ProtocolRegistry(TenantOwnedRepository):
 
     async def list_by_chain(self, chain_id: str, limit: int = 200) -> list[dict]:
         # For protocols that list chain_id in their chains array
-        all_protocols = await self.find_many(limit=1000)
+        all_protocols = await self.find_many(limit=ALL_ROWS)
         return [p for p in all_protocols if chain_id in p.get("chains", [])][:limit]
 
     async def search(self, query: str, limit: int = 50) -> list[dict]:
         """Search protocols by name or alias."""
-        all_protocols = await self.find_many(limit=2000)
+        all_protocols = await self.find_many(limit=ALL_ROWS)
         q = query.lower()
         return [
             p for p in all_protocols
@@ -157,7 +158,8 @@ class ContractInstanceRegistry(TenantOwnedRepository):
     async def list_by_system(self, system_id: str, limit: int = 200) -> list[dict]:
         return await self.find_many(filters={"system_id": system_id}, limit=limit)
 
-    async def list_by_protocol(self, protocol_id: str, limit: int = 500) -> list[dict]:
+    @allows_all_rows
+    async def list_by_protocol(self, protocol_id: str, limit: int = ALL_ROWS) -> list[dict]:
         return await self.find_many(filters={"protocol_id": protocol_id}, limit=limit)
 
     async def list_unclassified(self, chain_id: str = "", limit: int = 200) -> list[dict]:
@@ -234,7 +236,7 @@ class AppRegistry(TenantOwnedRepository):
 
     async def get_by_domain(self, domain: str) -> Optional[dict]:
         """Find an app that claims this frontend domain."""
-        all_apps = await self.find_many(limit=2000)
+        all_apps = await self.find_many(limit=ALL_ROWS)
         domain_lower = domain.lower()
         for app in all_apps:
             if domain_lower in [d.lower() for d in app.get("frontend_domains", [])]:
@@ -242,7 +244,7 @@ class AppRegistry(TenantOwnedRepository):
         return None
 
     async def list_by_protocol(self, protocol_id: str, limit: int = 50) -> list[dict]:
-        all_apps = await self.find_many(limit=2000)
+        all_apps = await self.find_many(limit=ALL_ROWS)
         return [
             a for a in all_apps if protocol_id in a.get("protocols", [])
         ][:limit]
@@ -338,7 +340,7 @@ class BridgeRouteRegistry(TenantOwnedRepository):
 
     async def list_by_chain(self, chain_id: str, limit: int = 100) -> list[dict]:
         """Find routes that source or destination match chain_id."""
-        all_routes = await self.find_many(limit=1000)
+        all_routes = await self.find_many(limit=ALL_ROWS)
         return [
             r for r in all_routes
             if r.get("source_chain_id") == chain_id or r.get("destination_chain_id") == chain_id
@@ -366,7 +368,7 @@ class DeployerEntityRegistry(TenantOwnedRepository):
 
     async def get_by_address(self, address: str) -> Optional[dict]:
         """Find deployer entity that owns this address."""
-        all_entities = await self.find_many(limit=2000)
+        all_entities = await self.find_many(limit=ALL_ROWS)
         addr_lower = address.lower()
         for entity in all_entities:
             if addr_lower in [a.lower() for a in entity.get("addresses", [])]:

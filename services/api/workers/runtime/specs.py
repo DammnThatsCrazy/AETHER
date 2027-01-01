@@ -290,6 +290,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return build_journey_handoff_sweep_coro()
 
+    def _account_deletion() -> Coroutine[Any, Any, None]:
+        from tenancy.account_lifecycle.worker import run_account_deletion_loop
+
+        return run_account_deletion_loop()
+
     def _x402_recheck() -> Coroutine[Any, Any, None]:
         from value.x402.recheck import run_x402_recheck_loop
 
@@ -694,6 +699,12 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
         WorkerSpec(
             name="journey_handoff_sweep",
             factory=_journey_handoff_sweep,
+        ),
+        # Erases workspaces whose 30-day recovery window has ended. No flag: a
+        # customer's deletion must finish whatever else is switched off.
+        WorkerSpec(
+            name="account_deletion",
+            factory=_account_deletion,
         ),
         # Checks pending x402 payments again until the chain decides. Read-only
         # RPC calls with the tenant's own credential. Follows the capture route's flag.

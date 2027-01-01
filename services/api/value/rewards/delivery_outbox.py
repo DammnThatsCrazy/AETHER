@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 
 from repositories.repos import BaseRepository
 from value.rewards.rails import UNRESOLVED_DESTINATION, TenantWebhookAdapter
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger, metrics
 
@@ -124,7 +125,7 @@ class RewardDeliveryJobRepository(BaseRepository):
             return []
 
     async def status_counts(self, tenant_id: str) -> dict[str, int]:
-        jobs = await self.find_many(filters={"tenant_id": tenant_id}, limit=10000)
+        jobs = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         counts: dict[str, int] = {}
         for j in jobs:
             counts[j.get("state", "unknown")] = counts.get(j.get("state", "unknown"), 0) + 1
@@ -615,7 +616,7 @@ class RewardDeliveryOutbox:
 
     async def dead_letter_depth(self) -> int:
         """Cross-tenant count of dead-lettered jobs (DLQ sweeper metric)."""
-        rows = await self._jobs.find_many(filters={"state": "dead_letter"}, limit=10000)
+        rows = await self._jobs.find_many(filters={"state": "dead_letter"}, limit=ALL_ROWS)
         return len(rows)
 
     async def redeliver(self, job_id: str, tenant_id: str) -> dict:

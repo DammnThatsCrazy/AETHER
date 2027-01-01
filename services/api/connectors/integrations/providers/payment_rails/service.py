@@ -16,6 +16,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import ensure_aware_utc
 from typing import Any, Optional
 
@@ -398,14 +399,13 @@ class PaymentRailsService:
         """
         from connectors.integrations.providers.payment_rails.base import _is_local_env
 
-        try:
-            from connectors.providers.credentials.authority import credential_authority
+        from connectors.providers.credentials.authority import credential_authority
 
-            secrets = await credential_authority.get_verification_secrets(
-                tenant_id, provider, environment, "webhook_signing_secret"
-            )
-        except Exception:  # noqa: BLE001 — authority unavailable
-            secrets = []
+        # A failed read raises, so the provider retries. Calling it a bad
+        # signature would lose the event for good.
+        secrets = await credential_authority.get_verification_secrets(
+            tenant_id, provider, environment, "webhook_signing_secret"
+        )
         if secrets or not _is_local_env():
             return secrets
         # Local-development-only compatibility read against the legacy vault.
@@ -1041,7 +1041,7 @@ class PaymentRailsService:
         Bronze row), so repeated repair runs never double-emit. Returns per-run
         counts for observability.
         """
-        sessions = await self.repos.sessions.list_for_tenant(tenant_id)
+        sessions = await self.repos.sessions.list_for_tenant(tenant_id, limit=ALL_ROWS)
         scanned = repaired = reemitted = 0
         for record in sessions[:limit]:
             adapter = ADAPTERS.get(record.get("provider"))
@@ -1162,10 +1162,10 @@ class PaymentRailsService:
     async def health(self, tenant_id: str) -> list[PaymentRailHealth]:
         now = datetime.now(timezone.utc)
         cutoff = (now - timedelta(hours=24)).isoformat()
-        sessions = await self.repos.sessions.list_for_tenant(tenant_id)
+        sessions = await self.repos.sessions.list_for_tenant(tenant_id, limit=ALL_ROWS)
         events = await self.repos.events.list_for_tenant(tenant_id)
         reconciliations = await self.repos.reconciliation.list_for_tenant(tenant_id)
-        audits = await self.repos.audit.list_for_tenant(tenant_id, limit=1000)
+        audits = await self.repos.audit.list_for_tenant(tenant_id, limit=ALL_ROWS)
 
         results: list[PaymentRailHealth] = []
         for name, adapter in ADAPTERS.items():

@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.feeder.dune")
@@ -145,7 +146,7 @@ class PromotionService:
         Returns a summary: promoted_count, rejected_count, rejection_reasons.
         """
         bronze_rows = await bronze_repo.query_by_source_tag(
-            source_tag, tenant_id=tenant_id, limit=10000
+            source_tag, tenant_id=tenant_id, limit=ALL_ROWS
         )
         promoted = 0
         rejected = 0

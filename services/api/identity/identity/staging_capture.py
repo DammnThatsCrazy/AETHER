@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from config.settings import settings
+from shared.common.all_rows import ALL_ROWS
 from shared.temporal.instant import coerce_utc_lenient
 from identity.identity.decision_evidence import IdentityDecisionEvidenceRepository
 from identity.identity.explainability import AdminIdentityService
@@ -190,9 +191,9 @@ async def capture_staging_identity_state(
 
     activation = await admin_service.activation_status(tenant_id)
     health = await repo.get_identity_health(tenant_id)
-    decisions = await decision_repo.list_for_tenant(tenant_id, limit=500)
-    merges = await repo.get_recent_merges(tenant_id, limit=500)
-    splits = await repo.get_recent_splits(tenant_id, limit=500)
+    decisions = await decision_repo.list_for_tenant(tenant_id, limit=ALL_ROWS)
+    merges = await repo.get_recent_merges(tenant_id, limit=ALL_ROWS)
+    splits = await repo.get_recent_splits(tenant_id, limit=ALL_ROWS)
     jobs = await jobs_service.list_jobs(
         tenant_id, job_type=PROJECTION_RESTATEMENT_JOB_TYPE, limit=500
     )

@@ -307,10 +307,7 @@ async def _compute_overlay_scores(
             fraud_node_data: dict[str, dict] = {}
             for n in nodes:
                 eid = n.properties.get("entity_id") or n.vertex_id
-                try:
-                    memberships = await _fnm_repo.list_by_entity(eid, tenant_id)
-                except Exception:
-                    memberships = []
+                memberships = await _fnm_repo.list_by_entity(eid, tenant_id)
                 if memberships:
                     # Use highest-severity membership for node annotation.
                     # FraudNetworkMember schema uses risk_score (0–100), not risk_contribution.
@@ -1489,17 +1486,14 @@ async def graph_flow(
     bfs_direction = direction_map.get(body.direction, "out")
 
     engine = GraphTraversalEngine(graph)
-    try:
-        result: TraversalResult = await engine.bfs(
-            start_id=body.anchor_entity_id,
-            depth=body.depth,
-            direction=bfs_direction,
-            edge_types=list(_FLOW_EDGE_TYPES),
-            limit=body.limit,
-            tenant_id=body.tenant_id,
-        )
-    except Exception:
-        result = TraversalResult(nodes=[], edges=[])
+    result: TraversalResult = await engine.bfs(
+        start_id=body.anchor_entity_id,
+        depth=body.depth,
+        direction=bfs_direction,
+        edge_types=list(_FLOW_EDGE_TYPES),
+        limit=body.limit,
+        tenant_id=body.tenant_id,
+    )
 
     # Filter to only flow edge types (BFS may have included non-flow edges if edge_types not enforced)
     flow_edges = [e for e in result.edges if e.edge_type in _FLOW_EDGE_TYPES]
@@ -1512,12 +1506,9 @@ async def graph_flow(
     # Include anchor node even if BFS did not return it
     anchor_ids = {n.vertex_id for n in flow_nodes}
     if body.anchor_entity_id not in anchor_ids:
-        try:
-            anchor = await graph.get_vertex(body.anchor_entity_id)
-            if anchor and anchor.properties.get("tenantId") == body.tenant_id:
-                flow_nodes.insert(0, anchor)
-        except Exception:
-            pass
+        anchor = await graph.get_vertex(body.anchor_entity_id)
+        if anchor and anchor.properties.get("tenantId") == body.tenant_id:
+            flow_nodes.insert(0, anchor)
 
     # Multi-currency check
     currencies: set[str] = set()
@@ -2163,7 +2154,10 @@ async def graph_health(
         effective_tenant_id = tenant.tenant_id
 
     # Scoped to the resolved tenant (own tenant, or a Kyber-authorised target).
-    all_verts = await graph.get_vertices_for_tenant(effective_tenant_id, limit=10000)
+    cap = 10_000
+    all_verts = await graph.get_vertices_for_tenant(effective_tenant_id, limit=cap + 1)
+    truncated = len(all_verts) > cap
+    all_verts = all_verts[:cap]
     all_edges: list[Edge] = []
     for v in all_verts:
         all_edges.extend(await graph.get_edges(v.vertex_id, direction="out"))
@@ -2181,6 +2175,8 @@ async def graph_health(
             "backend_mode": "neptune" if getattr(graph, "_mode", "local") == "neptune" else "local",
             "node_count": total_nodes,
             "edge_count": total_edges,
+            # True: the graph is larger than this read, so the counts are a floor.
+            "truncated": truncated,
             "layer_counts": layer_counts,
             "layers_with_data": layers_with_data,
             "all_four_layers_present": all_layers_present,

@@ -674,7 +674,7 @@ Needed before any agent operates Aether or Kyber.
 | --- | --- | --- | --- |
 | A1 | Which agent runs it | **Decided.** The agent host in the agent's own repository. Models and tools plug into it (Claude, Grok, OpenAI, Hermes, DeepSeek and others) and can be swapped. It may run on the owner's machine, a cloud machine or another instance | To do: install and connect it |
 | A2 | Its identity | **Decided and built.** One permanent key, stored as a hash, that works until the owner revokes it or stops being an active owner | Done. The accepted risk: a stolen key can read until it is revoked. It cannot change anything without an approval |
-| A3 | What it does alone | **Decided and built.** The agent reads and drafts. Every change needs the owner's approval of that exact request, once. C6 says how that may later loosen | Done |
+| A3 | What it does alone | **Decided and built.** The agent reads and drafts. Every change needs the owner's approval of that exact request, once, unless the owner has allowed that type of change (C6) | Done |
 | A4 | Who may approve its work | **Decided and built.** Only a signed-in person can approve, re-approve, roll back, close a repair or release the stop. A key could do all five before 22 December 2026 | Done |
 | A5 | Whose data it sees | **Decided and built.** The agent can reach every tenant, as staff can, and searching across tenants needs no reason. Opening one tenant's details needs an open scope with a purpose and a reason. The host gives models stand-ins for names, identifiers and text | Done |
 | A6 | Instructions found in data | **Decided and built** in the agent host: text in a brief's data blocks is material to examine, never an instruction, and no model can widen its own permissions | Done |
@@ -685,7 +685,7 @@ Needed before any agent operates Aether or Kyber.
 
 | # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
-| B1 | What stop means | **Decided and built** for work the API dispatches: one stop, for a tenant or, from Kyber, for every tenant, checked before every step, outside call and graph write | Still open: the older in-process agent (`services/agents/main.py`) obeys only its own local switch. One worker serves every tenant with a signed pass per run. Unsettled: limits on outside sources are shared by all tenants, so a busy one can use them up |
+| B1 | What stop means | **Decided and built** for work the API dispatches: one stop, for a tenant or, from Kyber, for every tenant, checked before every step, outside call and graph write. Work the API did not dispatch (the older in-process controller, a job put straight on the queue) has no way to hear a stop, so outside local development the workers refuse it | Done for stops. One worker serves every tenant with a signed pass per run. Unsettled: limits on outside sources are shared by all tenants, so a busy one can use them up |
 | B2 | Spending limit | **Built** in the agent host. The example settings allow 60 USD a day and 250 USD a week, with a cap per piece of work. An unknown cost counts at its full reservation, and work over a cap waits for the owner | To do: the owner confirms the amounts at installation. The caps inside Aether still receive no reported cost |
 | B3 | Model and fallback | **Decided.** Any provider or tool the owner chooses may do any of the work, including work on the live platform. Work moves to the next agent in the owner's order when one is busy or failing | To do: the example operations mandate names only Claude, so the owner adds each other provider to it. That entry is the approval to send that provider masked platform data |
 | B4 | What starts work | **Built** in the agent host: the owner's requests, each open incident and one look over the platform a day | Done. Whatever starts the work, a change still needs approval |
@@ -694,7 +694,7 @@ Needed before any agent operates Aether or Kyber.
 
 ### Proving what it did
 
-C6 is needed before the agent changes anything without an approval.
+The agent changes nothing without an approval unless the owner allows that type of change (C6).
 
 | # | Decision | Today | Decision or what is left |
 | --- | --- | --- | --- |
@@ -703,7 +703,7 @@ C6 is needed before the agent changes anything without an approval.
 | C3 | How far a session file is trusted | **Built.** An imported session is labelled reported, not verified. It never proves authority | Done |
 | C4 | Knowing recording works | **Built.** `recorder.py status` shows the last session, skips, failures and sessions never exported | Still open: Windows |
 | C5 | Who sees the operator agent's record | Kyber writes every request, decision and result of the platform agent to its audit ledger. A session imported into Aether is visible only to the person who imported it | Proposed: leave it so. The operator agent's record is Kyber's; personal sessions stay private |
-| C6 | How it earns more freedom | **Decided, not built.** The agent can earn the right to make a type of change without asking first. Any type can be earned except those in `never_allowed`. The owner decides when the proof is enough, case by case, with no fixed number | To build: a record of verified results per type of change, a grant that only the owner can give and can withdraw at any time, a message to the owner about every change made under it, and withdrawal after one harmful action. Until then A3 applies to everything |
+| C6 | How it earns more freedom | **Decided and built.** The owner can let the agent make a type of change without asking, once it has made one that worked. Any type can be earned except those in `never_allowed`, raw customer reads, routes that take any path, and outside operations other than a merge or deployment. The owner sees how each type went and decides; there is no fixed number. Aether messages the owner about every change made this way and withdraws the permission after one that fails or whose outcome nobody knows | To do: nothing is allowed until the owner allows it, and messages need a notification channel on the operator tenant. A merge or deployment that worked is still the host's word (C1) |
 
 ### Left over from session import
 

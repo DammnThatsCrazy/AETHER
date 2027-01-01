@@ -28,6 +28,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Query
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, NotFoundError, utc_now
 from shared.cache.cache import CacheClient
 from shared.graph.graph import GraphClient
@@ -65,7 +66,7 @@ async def expectation_summary(request: Request):
     signals_for = signal_repo.for_tenant(tenant.tenant_id)
     type_counts = {}
     for st in SignalType:
-        signals = await signals_for.get_signals_by_type(st.value, limit=1000)
+        signals = await signals_for.get_signals_by_type(st.value, limit=ALL_ROWS)
         type_counts[st.value] = len(signals)
 
     total = sum(type_counts.values())
@@ -122,10 +123,10 @@ async def source_silence_view(request: Request):
     tenant.require_permission("read")
 
     signals_for = signal_repo.for_tenant(tenant.tenant_id)
-    silence = await signals_for.get_signals_by_type(SignalType.SOURCE_SILENCE.value, limit=500)
+    silence = await signals_for.get_signals_by_type(SignalType.SOURCE_SILENCE.value, limit=ALL_ROWS)
     real_absence = []
     for st in [SignalType.MISSING_EXPECTED_ACTION.value, SignalType.MISSING_EXPECTED_EDGE.value]:
-        real_absence.extend(await signals_for.get_signals_by_type(st, limit=500))
+        real_absence.extend(await signals_for.get_signals_by_type(st, limit=ALL_ROWS))
 
     return APIResponse(data={
         "source_silence_count": len(silence),

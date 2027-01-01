@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
+from shared.common.common import BadRequestError
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from shared.freshness.source_watermarks import advances_watermark
@@ -40,8 +42,12 @@ def _encode_cursor(occurred_at: str, key: str) -> str:
 
 
 def _decode_cursor(cursor: str) -> tuple[str, str]:
-    raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-    occurred_at, _, key = raw.partition("|")
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        occurred_at, _, key = raw.partition("|")
+        datetime.fromisoformat(occurred_at)
+    except ValueError as exc:
+        raise BadRequestError("the page cursor cannot be read") from exc
     return occurred_at, key
 
 
@@ -1305,12 +1311,13 @@ class CommunicationSuppressionRepository:
             )
         return [dict(r) for r in records]
 
+    @allows_all_rows
     async def list_active_for_tenant(
         self,
         tenant_id: str,
         *,
         provider: Optional[str] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict[str, Any]]:
         """All active suppressions for a tenant (read API + reconciliation)."""
         pool = await self._pool()

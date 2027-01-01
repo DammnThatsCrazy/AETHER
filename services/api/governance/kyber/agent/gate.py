@@ -7,7 +7,8 @@ tenant API-key gate cannot:
   the credential on Kyber routes and, for the owner, on the platform's admin
   routes, where a change needs a fresh sign-in.
 * The platform agent has one permanent key. It may read. Any request that could
-  change something must match an action the owner approved, exactly, once.
+  change something must match an action approved exactly, once: by the owner, or
+  under the owner's standing permission for that type of change.
 
 There is no list of "dangerous" routes to keep up to date: every method that is
 not a read is refused unless it is one of the few in :data:`PREPARING_ROUTES`,
@@ -229,11 +230,12 @@ async def begin(request: Any) -> None:
         caller.approval = await agent_service.start(caller.approval)
 
 
-def note_command(request: Any, command_status: str) -> None:
+def note_command(request: Any, command: dict[str, Any]) -> None:
     """Remember where a command ended: a 200 only says it was dispatched."""
     caller = getattr(request.state, "kyber_agent", None)
     if isinstance(caller, AgentCaller):
-        caller.command_status = command_status
+        caller.command_status = command["status"]
+        caller.failed_checks = command["metadata"].get("failed_checks") or []
 
 
 async def finish(request: Any, status_code: Optional[int]) -> None:
@@ -251,7 +253,7 @@ async def finish(request: Any, status_code: Optional[int]) -> None:
         status = {"verified": "succeeded", "failed": "failed"}.get(caller.command_status, "unverified")
     outcome: dict[str, Any] = {"http_status": status_code}
     if caller.command_status is not None:
-        outcome["command_status"] = caller.command_status
+        outcome |= {"command_status": caller.command_status, "failed_checks": caller.failed_checks}
     try:
         caller.approval = await agent_service.finish(caller.approval, status, outcome)
     except Exception as exc:  # the response must still reach the caller
@@ -283,6 +285,9 @@ async def describe_request(app: Any, method: str, path: str, tenant_id: Optional
         # Nobody has classified this route, so it counts as high impact.
         action_class = ACTION_CLASS_HIGH_IMPACT
     evidence: dict[str, Any] = {"route": f"{method} {route}"}
+    # Raw customer data is asked for every time, and so is a route that takes any
+    # path: one yes to it would cover changes the owner never saw.
+    change_type = None if is_safe_method(method) or ":path}" in route else f"{method} {route}"
     if route == "/v1/kyber/ops/commands/{command_id}/execute":
         from ..ops.commands import command_service
 
@@ -291,8 +296,9 @@ async def describe_request(app: Any, method: str, path: str, tenant_id: Optional
             raise BadRequestError("Name the tenant this command is for")
         action_class = command.action_class
         evidence["command"] = command_evidence(command)
+        change_type = f"command {command.command_type}"
     # The only read that needs an approval at all is raw customer data.
-    return {"evidence": evidence, "action_class": action_class,
+    return {"evidence": evidence, "action_class": action_class, "change_type": change_type,
             "needs_confirmation": is_safe_method(method) or action_class >= ACTION_CLASS_HIGH_IMPACT}
 
 

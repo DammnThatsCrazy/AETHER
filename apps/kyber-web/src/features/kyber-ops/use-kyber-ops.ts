@@ -60,7 +60,7 @@ const buildQS = (params: Record<string, string | number | undefined>): string =>
  */
 const count = z.number().nullable();
 
-const jsonRecord = z.record(z.unknown());
+const jsonRecord = z.record(z.string(), z.unknown());
 
 // ── Exceptions ───────────────────────────────────────────────────────────────
 
@@ -82,8 +82,8 @@ export type PriorityTerm = z.infer<typeof priorityTermSchema>;
  */
 const priorityInputsSchema = z
   .object({
-    terms: z.record(priorityTermSchema).nullish(),
-    weights: z.record(z.number()).nullish(),
+    terms: z.record(z.string(), priorityTermSchema).nullish(),
+    weights: z.record(z.string(), z.number()).nullish(),
     raw_subtotal: z.number().nullish(),
     max_raw_score: z.number().nullish(),
     confidence: z.number().nullish(),
@@ -132,9 +132,9 @@ export type OperationalException = z.infer<typeof exceptionSchema>;
 const exceptionQueueSchema = z
   .object({
     order: z.array(z.string()),
-    buckets: z.record(z.array(exceptionSchema)),
+    buckets: z.record(z.string(), z.array(exceptionSchema)),
     items: z.array(exceptionSchema),
-    counts: z.record(count),
+    counts: z.record(z.string(), count),
     total: count,
     status_filter: z.string().nullish(),
     generated_at: z.string().nullish(),

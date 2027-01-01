@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from repositories.repos import BaseRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 from shared.agent_communication.contracts import (
     CONTRACT_VERSION,
     REVIEW_VERDICTS,
@@ -86,6 +87,7 @@ class AgentCommunicationObservationRepository(BaseRepository):
         row = await self.find_by_id(self.row_id(tenant_id, observation_id))
         return row if row and row.get("tenant_id") == tenant_id else None
 
+    @allows_all_rows
     async def list_for_tenant(self, tenant_id: str, *, filters: Optional[dict[str, Any]] = None,
                               limit: int = 100, offset: int = 0,
                               since: Optional[str] = None, sort_order: str = "desc") -> list[dict[str, Any]]:
@@ -200,11 +202,12 @@ class AgentCommunicationInterpretationRepository(BaseRepository):
         return saved
 
     async def for_observation(self, tenant_id: str, observation_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
-        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=2_000)
+        rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
         return [r for r in rows if r.get("tenant_id") == tenant_id
                 and observation_id in (r.get("lineage_refs") or r.get("evidence_refs") or [])][:limit]
 
-    async def list_for_tenant(self, tenant_id: str, *, limit: int = 2_000) -> list[dict[str, Any]]:
+    @allows_all_rows
+    async def list_for_tenant(self, tenant_id: str, *, limit: int = ALL_ROWS) -> list[dict[str, Any]]:
         rows = await self.find_many(filters={"tenant_id": tenant_id}, limit=limit)
         return [r for r in rows if r.get("tenant_id") == tenant_id]
 

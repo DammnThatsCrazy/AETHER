@@ -15,6 +15,7 @@ from value.stablecoin.foundation import make_event, utc_now_iso
 from value.stablecoin.models import StablecoinAssetCanonical, StablecoinDeployment
 from value.x402.usdc_chains import BY_CHAIN
 from value.x402.verification import _ASSET_CONTRACT, _ASSET_DECIMALS, _CHAIN_TO_NETWORK
+from shared.common.all_rows import ALL_ROWS
 
 # Registry events are platform-scope: the sentinel tenant for global rows.
 _PLATFORM_TENANT = "platform"
@@ -112,7 +113,7 @@ class StablecoinRegistry:
         """Resolve a deployment by chain + contract. EVM addresses compare
         case-insensitively (checksummed vs lowercase forms are one identity);
         Solana mints are case-sensitive base58."""
-        rows = await self.deployments.find_many({"chain_id": chain_id}, limit=500)
+        rows = await self.deployments.find_many({"chain_id": chain_id}, limit=ALL_ROWS)
         needle = contract_or_mint.lower() if contract_or_mint.startswith("0x") else contract_or_mint
         for row in rows:
             candidate = row.get("contract_or_mint") or ""

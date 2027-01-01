@@ -26,32 +26,37 @@ if TYPE_CHECKING:
 logger = get_logger("aether.cis.health_engine")
 
 
+_PARTS = ("structural_integrity", "semantic_stability", "retrieval_integrity",
+          "provenance_quality", "contamination_risk", "temporal_volatility")
+
+
 @dataclass
 class GraphHealthIndex:
     tenant_id: str
-    composite_score: float          # 0–100
-    structural_integrity: float     # 0–1
-    semantic_stability: float       # 0–1 (higher = more stable)
-    retrieval_integrity: float      # 0–1
-    provenance_quality: float       # 0–1
-    contamination_risk: float       # 0–1 (higher = more risk)
-    temporal_volatility: float      # 0–1 (higher = more volatile)
+    # None anywhere below means not measured: no data, or the read failed.
+    composite_score: Optional[float]      # 0–100, over the measured parts
+    structural_integrity: Optional[float]  # 0–1
+    semantic_stability: Optional[float]    # 0–1 (higher = more stable)
+    retrieval_integrity: Optional[float]   # 0–1
+    provenance_quality: Optional[float]    # 0–1
+    contamination_risk: Optional[float]    # 0–1 (higher = more risk)
+    temporal_volatility: Optional[float]   # 0–1 (higher = more volatile)
     computed_at: str = ""
 
     def __post_init__(self) -> None:
         if not self.computed_at:
             self.computed_at = datetime.now(timezone.utc).isoformat()
 
+    @property
+    def unmeasured(self) -> list[str]:
+        return [name for name in _PARTS if getattr(self, name) is None]
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "tenant_id": self.tenant_id,
-            "composite_score": round(self.composite_score, 2),
-            "structural_integrity": round(self.structural_integrity, 4),
-            "semantic_stability": round(self.semantic_stability, 4),
-            "retrieval_integrity": round(self.retrieval_integrity, 4),
-            "provenance_quality": round(self.provenance_quality, 4),
-            "contamination_risk": round(self.contamination_risk, 4),
-            "temporal_volatility": round(self.temporal_volatility, 4),
+            "composite_score": self.composite_score,
+            **{name: None if (value := getattr(self, name)) is None else round(value, 4) for name in _PARTS},
+            "unmeasured": self.unmeasured,
             "computed_at": self.computed_at,
         }
 
@@ -93,22 +98,30 @@ class GraphHealthEngine:
 
     def _compute_composite(
         self,
-        structural: float,
-        semantic_stability: float,
-        retrieval: float,
-        provenance: float,
-        contamination: float,
-        volatility: float,
-    ) -> float:
-        w = self._weights
-        raw = (
-            w["structural"]    * structural +
-            w["semantic"]      * semantic_stability +
-            w["retrieval"]     * retrieval +
-            w["provenance"]    * provenance +
-            w["contamination"] * (1.0 - contamination) +
-            w["volatility"]    * (1.0 - volatility)
-        )
+        structural: Optional[float],
+        semantic_stability: Optional[float],
+        retrieval: Optional[float],
+        provenance: Optional[float],
+        contamination: Optional[float],
+        volatility: Optional[float],
+    ) -> Optional[float]:
+        """Weighted score over the measured parts; ``None`` when nothing was measured."""
+        parts = {
+            "structural": structural,
+            "semantic": semantic_stability,
+            "retrieval": retrieval,
+            "provenance": provenance,
+            "contamination": None if contamination is None else 1.0 - contamination,
+            "volatility": None if volatility is None else 1.0 - volatility,
+        }
+        measured = {name: value for name, value in parts.items() if value is not None}
+        weight = sum(self._weights[name] for name in measured)
+        if weight <= 0:
+            return None
+        raw = sum(self._weights[name] * value for name, value in measured.items())
+        # All six measured keeps the configured weights exactly as they are.
+        if len(measured) < len(parts):
+            raw = raw / weight * sum(self._weights.values())
         return round(min(100.0, max(0.0, raw * 100.0)), 2)
 
     async def compute(self, tenant_id: str) -> GraphHealthIndex:
@@ -135,6 +148,11 @@ class GraphHealthEngine:
             temporal_volatility=volatility,
         )
 
+        # The stored columns cannot say "not measured", so an incomplete score is
+        # shown but never kept as history.
+        if index.unmeasured:
+            return index
+
         # Write to ClickHouse
         row = {
             "event_id": str(uuid.uuid4()),
@@ -155,7 +173,7 @@ class GraphHealthEngine:
         await self._update_governance_state(index)
         return index
 
-    async def _structural_integrity(self, tenant_id: str) -> float:
+    async def _structural_integrity(self, tenant_id: str) -> Optional[float]:
         try:
             rows = await self._ch.query(
                 """
@@ -170,10 +188,10 @@ class GraphHealthEngine:
             if rows and rows[0].get("total", 0) > 0:
                 return 1.0 - rows[0]["quar"] / rows[0]["total"]
         except Exception:
-            pass
-        return 1.0
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
-    async def _semantic_stability(self, tenant_id: str) -> float:
+    async def _semantic_stability(self, tenant_id: str) -> Optional[float]:
         try:
             rows = await self._ch.query(
                 """
@@ -187,10 +205,10 @@ class GraphHealthEngine:
             if rows and rows[0].get("avg_drift") is not None:
                 return max(0.0, 1.0 - float(rows[0]["avg_drift"]))
         except Exception:
-            pass
-        return 1.0
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
-    async def _retrieval_integrity(self, tenant_id: str) -> float:
+    async def _retrieval_integrity(self, tenant_id: str) -> Optional[float]:
         try:
             rows = await self._ch.query(
                 """
@@ -204,10 +222,10 @@ class GraphHealthEngine:
             if rows and rows[0].get("avg_grounded") is not None:
                 return float(rows[0]["avg_grounded"])
         except Exception:
-            pass
-        return 1.0
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
-    async def _provenance_quality(self, tenant_id: str) -> float:
+    async def _provenance_quality(self, tenant_id: str) -> Optional[float]:
         try:
             from repositories.repos import get_pool
             pool = await get_pool()
@@ -225,10 +243,10 @@ class GraphHealthEngine:
                 if row and row["total"] > 0:
                     return row["with_lineage"] / row["total"]
         except Exception:
-            pass
-        return 0.5
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
-    async def _contamination_risk(self, tenant_id: str) -> float:
+    async def _contamination_risk(self, tenant_id: str) -> Optional[float]:
         try:
             rows = await self._ch.query(
                 """
@@ -242,10 +260,10 @@ class GraphHealthEngine:
             if rows and rows[0].get("max_contam") is not None:
                 return float(rows[0]["max_contam"])
         except Exception:
-            pass
-        return 0.0
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
-    async def _temporal_volatility(self, tenant_id: str) -> float:
+    async def _temporal_volatility(self, tenant_id: str) -> Optional[float]:
         try:
             rows = await self._ch.query(
                 """
@@ -266,8 +284,8 @@ class GraphHealthEngine:
                     volatility = min(1.0, week / max(1, baseline) - 1.0) if week > baseline else 0.0
                     return max(0.0, volatility)
         except Exception:
-            pass
-        return 0.0
+            logger.warning("CIS health input unreadable", exc_info=True)
+        return None
 
     async def _update_governance_state(self, index: GraphHealthIndex) -> None:
         try:
@@ -297,7 +315,7 @@ class GraphHealthEngine:
                 index.provenance_quality,
             )
         except Exception as e:
-            logger.debug(f"Governance state update skipped: {e}")
+            logger.warning(f"Governance state update failed: {e}")
 
 
 class GlobalHealthAggregator:
@@ -307,15 +325,12 @@ class GlobalHealthAggregator:
         self._ch = ch_client
 
     async def get_distribution(self) -> list[dict[str, Any]]:
-        try:
-            from repositories.repos import get_pool
-            pool = await get_pool()
-            if pool:
-                rows = await pool.fetch(
-                    "SELECT tenant_id, health_score, drift_score, contamination_index, "
-                    "last_computed_at FROM cis_tenant_governance_state ORDER BY health_score ASC"
-                )
-                return [dict(r) for r in rows]
-        except Exception as e:
-            logger.debug(f"GlobalHealthAggregator failed: {e}")
-        return []
+        from repositories.repos import get_pool
+        pool = await get_pool()
+        if pool is None:
+            return []
+        rows = await pool.fetch(
+            "SELECT tenant_id, health_score, drift_score, contamination_index, "
+            "last_computed_at FROM cis_tenant_governance_state ORDER BY health_score ASC"
+        )
+        return [dict(r) for r in rows]

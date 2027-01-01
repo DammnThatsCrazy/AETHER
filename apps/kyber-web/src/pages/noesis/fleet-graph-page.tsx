@@ -66,22 +66,22 @@ function TenantEnvelopeRow({
           <div className="w-20 text-center">
             <div className="text-[10px] text-text-muted">Graph nodes</div>
             <div className={cn('font-bold', envelope.graph.has_data ? 'text-text-primary' : 'text-text-muted')}>
-              {formatCount(envelope.graph.node_count, timeCtx)}
+              {formatCount(envelope.graph.node_count, timeCtx)}{envelope.graph.node_count_truncated ? '+' : ''}
             </div>
           </div>
           <div className="w-20 text-center">
             <div className="text-[10px] text-text-muted">Edge sample</div>
-            <div className="text-text-primary font-bold">{formatCount(envelope.graph.edge_count_sample, timeCtx)}</div>
+            <div className="text-text-primary font-bold">{envelope.graph.edge_count_sample === null ? '—' : formatCount(envelope.graph.edge_count_sample, timeCtx)}</div>
           </div>
           <div className="w-20 text-center">
             <div className="text-[10px] text-text-muted">Fraud nets</div>
-            <div className={cn('font-bold', envelope.fraud.fraud_network_count > 0 ? 'text-danger' : 'text-text-muted')}>
-              {envelope.fraud.fraud_network_count}
+            <div className={cn('font-bold', (envelope.fraud.fraud_network_count ?? 0) > 0 ? 'text-danger' : 'text-text-muted')}>
+              {envelope.fraud.fraud_network_count ?? '—'}
             </div>
           </div>
           <div className="w-20 text-center">
             <div className="text-[10px] text-text-muted">SDK health</div>
-            <div className={cn('font-bold', (envelope.sdk.health_score ?? 0) < 0.5 ? 'text-danger' : 'text-success')}>
+            <div className={cn('font-bold', envelope.sdk.health_score === null ? 'text-text-muted' : envelope.sdk.health_score < 0.5 ? 'text-danger' : 'text-success')}>
               {envelope.sdk.health_score != null ? envelope.sdk.health_score.toFixed(2) : '—'}
             </div>
           </div>

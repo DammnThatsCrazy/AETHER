@@ -331,9 +331,9 @@ async def test_an_action_ends_as_its_command_did(world: World, monkeypatch: pyte
     monkeypatch.setattr(service.agent_service, "finish", finish)
     caller = gate.AgentCaller(key=None, session=None, approval=SimpleNamespace(status="running", action_id="kaa_x"))
     request = SimpleNamespace(state=SimpleNamespace(kyber_agent=caller))
-    gate.note_command(request, command)
+    gate.note_command(request, {"status": command, "metadata": {"failed_checks": ["x"]}})
     await gate.finish(request, 200)
-    assert seen == [(recorded, {"http_status": 200, "command_status": command})]
+    assert seen == [(recorded, {"http_status": 200, "command_status": command, "failed_checks": ["x"]})]
 
 
 @pytest.mark.asyncio
@@ -447,3 +447,192 @@ async def test_the_owner_runs_tenants_from_the_console(world: World):
     await step_up_service.revoke_for_session(world.sessions["owner"].session_id)
     stale = await world.call("owner", "POST", "/v1/admin/tenants", json=new)
     assert stale.status_code == 403 and "step-up" in stale.text
+
+
+# ── Standing permissions ────────────────────────────────────────────────────
+
+NEW_TENANT = "POST /v1/admin/tenants"
+
+
+async def _make(world: World, name: str, *, decide: bool = True) -> tuple[dict, httpx.Response]:
+    """Ask to create a customer, have the owner approve it if they must, and send it."""
+    body = {"name": name, "contact_email": "ops@acme.test"}
+    asked = (await world.ask("POST", "/v1/admin/tenants", body=body)).json()["data"]
+    if decide:
+        assert (await world.decide(asked)).status_code == 200
+    return asked, await world.call("agent", "POST", "/v1/admin/tenants", json=body,
+                                   headers={"X-Kyber-Approval": asked["action_id"]})
+
+
+async def _permit(world: World, change_type: str = NEW_TENANT, who: str = "owner") -> httpx.Response:
+    return await world.call(who, "POST", "/v1/kyber/agent/permissions",
+                            json={"key_id": world.key_id, "change_type": change_type})
+
+
+async def _status(world: World, action: dict) -> dict:
+    return (await world.call("owner", "GET", f"/v1/kyber/agent/actions/{action['action_id']}")).json()["data"]
+
+
+@pytest.fixture
+def told(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """What Aether messages the owner, whatever the agent says."""
+    from actions.agent import ops_alerts
+
+    sent: list[tuple[str, str]] = []
+
+    async def record_alert(tenant_id, severity, kind, message, dedupe_key, request_id=""):
+        sent.append((severity, message))
+        return {}
+
+    monkeypatch.setattr(ops_alerts, "record_alert", record_alert)
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_a_type_of_change_is_earned_then_made_without_asking_and_the_owner_is_told(world: World, told):
+    assert (await _permit(world)).status_code == 400, "nothing has been done well yet"
+    await _make(world, "First")
+    record = (await world.call("owner", "GET", "/v1/kyber/agent/record")).json()["data"]
+    assert record["types"][0] | {"last_at": None} == {
+        "key_id": world.key_id, "change_type": NEW_TENANT, "counts": {"succeeded": 1}, "last_at": None,
+        "confirmed_by": "aether_reply", "grant": None}
+    given = await _permit(world)
+    assert given.status_code == 200, given.text
+    assert told == []
+
+    asked, ran = await _make(world, "Second", decide=False)
+    assert asked["status"] == "approved" and ran.status_code < 300, ran.text
+    after = await _status(world, asked)
+    assert after["status"] == "succeeded" and after["grant_id"] == given.json()["data"]["grant_id"]
+    assert [level for level, _ in told] == ["P3"] and NEW_TENANT in told[0][1]
+    # Nothing else is loosened: another type still waits, and one approval is still one use.
+    other = (await world.ask("DELETE", "/v1/admin/tenants/x")).json()["data"]
+    assert other["status"] == "pending"
+    again = await world.call("agent", "POST", "/v1/admin/tenants", json={"name": "Second"},
+                             headers={"X-Kyber-Approval": asked["action_id"]})
+    assert again.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_gives_or_withdraws_and_giving_needs_a_fresh_sign_in(world: World):
+    from governance.kyber.sessions.step_up import step_up_service
+
+    await _make(world, "First")
+    for who in ("agent", "observer"):
+        assert (await _permit(world, who=who)).status_code == 403
+        assert (await world.call(who, "GET", "/v1/kyber/agent/record")).status_code == 403
+    assert (await world.ask("POST", "/v1/kyber/agent/permissions", body={})).status_code == 403
+    await step_up_service.revoke_for_session(world.sessions["owner"].session_id)
+    assert (await _permit(world)).status_code == 403
+    await world.step_up("owner")
+    grant = (await _permit(world)).json()["data"]
+    assert (await _permit(world)).json()["data"]["grant_id"] == grant["grant_id"]
+    await step_up_service.revoke_for_session(world.sessions["owner"].session_id)
+    path = f"/v1/kyber/agent/permissions/{grant['grant_id']}/withdraw"
+    for who in ("agent", "observer"):
+        assert (await world.call(who, "POST", path)).status_code == 403
+    assert (await world.call("owner", "POST", path)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_withdrawing_stops_a_change_already_approved_under_it(world: World):
+    await _make(world, "First")
+    grant = (await _permit(world)).json()["data"]
+    body = {"name": "Late", "contact_email": "ops@acme.test"}
+    asked = (await world.ask("POST", "/v1/admin/tenants", body=body)).json()["data"]
+    assert asked["status"] == "approved"
+    await world.call("owner", "POST", f"/v1/kyber/agent/permissions/{grant['grant_id']}/withdraw")
+    use = {"X-Kyber-Approval": asked["action_id"]}
+    assert (await world.call("agent", "POST", "/v1/admin/tenants", json=body, headers=use)).status_code == 403
+    waiting = await _status(world, asked)
+    assert (waiting["status"], waiting["decided_by"], waiting["grant_id"]) == ("pending", None, None)
+    assert (await world.decide(asked)).status_code == 200
+    assert (await world.call("agent", "POST", "/v1/admin/tenants", json=body, headers=use)).status_code < 300
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended, outcome, later", [
+    ("failed", {}, None), ("unknown", {}, None),
+    ("unverified", {"failed_checks": ["job_not_failed"]}, None),
+    ("unverified", {}, {"status": "executed_unverified", "metadata": {"failed_checks": ["job_not_failed"]}}),
+])
+async def test_one_bad_result_withdraws_the_permission_and_tells_the_owner(world: World, told, ended, outcome, later):
+    from governance.kyber.agent.service import agent_service
+
+    await _make(world, "First")
+    await _permit(world)
+    asked = (await world.ask("POST", "/v1/admin/tenants", body={"name": "Bad"})).json()["data"]
+    action = await agent_service.start(await agent_service.get(asked["action_id"]))
+    await agent_service.finish(action, ended, outcome)
+    for _ in range(2 if later else 0):
+        await agent_service.recheck(action.action_id, later)
+    assert [level for level, _ in told] == ["P3", "P1"] and "went wrong" in told[1][1]
+    record = (await world.call("owner", "GET", "/v1/kyber/agent/record")).json()["data"]["types"][0]
+    assert record["grant"] is None and record["counts"] == {"succeeded": 1, ended: 1}
+    assert (await world.ask("POST", "/v1/admin/tenants", body={"name": "Next"})).json()["data"]["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_a_permission_rests_while_a_result_is_unconfirmed(world: World):
+    from datetime import datetime, timedelta, timezone
+
+    from governance.kyber.agent.service import agent_service
+
+    async def next_status(name: str) -> str:
+        return (await world.ask("POST", "/v1/admin/tenants", body={"name": name})).json()["data"]["status"]
+
+    await _make(world, "First")
+    await _permit(world)
+    asked = (await world.ask("POST", "/v1/admin/tenants", body={"name": "Slow"})).json()["data"]
+    action = await agent_service.start(await agent_service.get(asked["action_id"]))
+    assert await next_status("while it runs") == "approved"
+    row = await agent_service._actions.find_by_id(action.action_id)
+    long_ago = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    await agent_service._actions.update(action.action_id, {**row, "started_at": long_ago})
+    assert await next_status("never heard back") == "pending"
+    await agent_service.finish(action, "unverified", {})
+    assert await next_status("unconfirmed") == "pending"
+    await agent_service.recheck(action.action_id, {"status": "verified", "metadata": {}})
+    assert await next_status("confirmed") == "approved"
+
+
+@pytest.mark.asyncio
+async def test_a_permission_ends_with_the_owner_who_gave_it(world: World, monkeypatch: pytest.MonkeyPatch):
+    from governance.kyber.agent.service import agent_service
+
+    await _make(world, "First")
+    grant = (await _permit(world)).json()["data"]
+    row = await agent_service._grants.find_by_id(grant["grant_id"])
+    await agent_service._grants.update(grant["grant_id"], {**row, "granted_by": "op_who_left"})
+    assert (await world.ask("POST", "/v1/admin/tenants", body={"name": "x"})).json()["data"]["status"] == "pending"
+
+
+def test_a_permission_for_an_outside_change_names_everything_that_sets_its_reach():
+    from governance.kyber.agent.service import external_change_type as kind
+
+    def merge(number: int, base: str) -> str | None:
+        return kind("github.merge", f"o/r#{number}", {"sha": "a" * 40, "base": base, "method": "squash"})
+
+    def deploy(ref: str, **inputs: str) -> str | None:
+        return kind("github.deploy", f"o/r:deploy.yml@{ref}", {"sha": "a", "inputs": inputs})
+
+    assert merge(1, "development") == merge(2, "development") == "github.merge o/r into development"
+    assert merge(1, "main") != merge(1, "development")
+    assert deploy("development", environment="staging", source_run_id="1") == \
+        deploy("development", environment="staging", source_run_id="2")
+    assert len({deploy("development", environment="staging"), deploy("development", environment="production"),
+                deploy("main", environment="staging"), deploy("development", environment="staging", force="true")}) == 4
+    assert kind("github.merge", "o/r#1", {}) is None and kind("shell.run", "host", {"cmd": "x"}) is None
+
+
+@pytest.mark.asyncio
+async def test_raw_customer_reads_and_catch_all_routes_can_never_be_granted(world: World):
+    from governance.kyber.agent.gate import describe_request
+
+    @world.app.post("/v1/kyber/anything/{path:path}")
+    async def anything(path: str) -> dict:
+        return {}
+
+    for method, path in (("GET", "/v1/admin/tenants"), ("POST", "/v1/kyber/anything/a/b")):
+        described = await describe_request(world.app, method, path, None)
+        assert described["change_type"] is None, described

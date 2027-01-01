@@ -19,6 +19,7 @@ Every outside call a worker makes goes through this module (:class:`Client`,
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 import urllib.parse
 from collections.abc import Callable, Iterator
@@ -60,10 +61,24 @@ def stop_check(reason_to_stop: Callable[[], str | None]) -> Iterator[None]:
         _stop_check.reset(token)
 
 
+def unsupervised_reason() -> str | None:
+    """Why work that no stop can reach may not run here, or None if it may.
+
+    A step the API dispatches runs inside :func:`stop_check`. Anything else (a job
+    put on the queue directly, a controller run in-process) would only obey a
+    switch inside its own process, so it runs in local development only.
+    """
+    if _stop_check.get() is not None or os.getenv("AETHER_ENV", "local").lower() == "local":
+        return None
+    return "not dispatched by the API, so a stop could not reach this work"
+
+
 def check_stop() -> None:
     """Raise :class:`StepStopped` if the running step must halt."""
     check = _stop_check.get()
     if check is None:
+        if reason := unsupervised_reason():
+            raise StepStopped(reason)
         return
     try:
         reason = check()

@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Query, Request
 
 from dependencies.providers import get_cache, get_graph, get_producer
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, ForbiddenError
 from shared.logger.logger import get_logger
 
@@ -355,7 +356,7 @@ async def admin_quality_report(
     repo = SuggestionRepository()
     all_rows = await repo.find_many(
         filters={"tenant_id": effective_tenant},
-        limit=1000,
+        limit=ALL_ROWS,
     )
     high_confidence = [r for r in all_rows if (r.get("confidence_score") or 0) >= 0.8]
     return APIResponse(data={

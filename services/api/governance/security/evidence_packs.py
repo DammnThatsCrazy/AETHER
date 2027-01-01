@@ -13,6 +13,7 @@ from collections import Counter
 from datetime import timedelta
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.logger.logger import get_logger
 
@@ -119,8 +120,8 @@ class EvidencePackService:
 
         # Audit-event summary (counts by event_type).
         events = (
-            await self._audit_repo.list_for_tenant(tenant_id, limit=5000)
-            if tenant_id else await self._audit_repo.list_all(limit=5000)
+            await self._audit_repo.list_for_tenant(tenant_id, limit=ALL_ROWS)
+            if tenant_id else await self._audit_repo.list_all(limit=ALL_ROWS)
         )
         body["audit_event_summary"] = dict(Counter(e.get("event_type", "?") for e in events))
         body["audit_events_total"] = len(events)
@@ -136,7 +137,7 @@ class EvidencePackService:
             body["chain_verification"] = await audit_ledger.verify_chain(tenant_id)
         elif pack_type == "ai_recommendation_governance":
             body["relevant_policies"] = ["recommendation.persist", "decision.approve", "action.dispatch", "action.elevated_dispatch"]
-            body["recent_policy_decisions"] = len(await policy_engine.list_decisions(tenant_id, limit=500))
+            body["recent_policy_decisions"] = len(await policy_engine.list_decisions(tenant_id, limit=ALL_ROWS))
         elif pack_type == "integration_security":
             body["relevant_policies"] = ["webhook.dispatch_safety", "integration.configure"]
         elif pack_type == "operator_access":

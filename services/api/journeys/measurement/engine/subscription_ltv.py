@@ -29,6 +29,7 @@ from journeys.measurement.repositories.conversion_repo import (
     ConversionRepository,
     normalized_money,
 )
+from journeys.measurement.row_values import to_decimal
 
 logger = logging.getLogger("aether.measurement.subscription_ltv")
 
@@ -110,9 +111,9 @@ class SubscriptionLTVService:
                 continue
 
             ct = conv.get("conversion_type", "")
-            gross += _to_decimal(conv.get("gross_value")) or Decimal("0")
-            net += _to_decimal(conv.get("net_value")) or Decimal("0")
-            refunds += _to_decimal(conv.get("refund_value")) or Decimal("0")
+            gross += to_decimal(conv.get("gross_value")) or Decimal("0")
+            net += to_decimal(conv.get("net_value")) or Decimal("0")
+            refunds += to_decimal(conv.get("refund_value")) or Decimal("0")
             currency = conv.get("currency", currency)
 
             oc = conv.get("occurred_at", "")
@@ -219,7 +220,7 @@ class SubscriptionLTVService:
         total_weight = Decimal("0")
 
         for src_credit in acq_credits:
-            weight = _to_decimal(src_credit.get("credit_weight")) or Decimal("0")
+            weight = to_decimal(src_credit.get("credit_weight")) or Decimal("0")
             total_weight += weight
             credit_rows.append({
                 "credit_id": str(uuid4()),
@@ -327,7 +328,7 @@ class SubscriptionLTVService:
             if not sub_id:
                 continue
             ltv_data = await self.compute_ltv(tenant_id, sub_id)
-            ltv = _to_decimal(ltv_data.get("total_net_value")) or Decimal("0")
+            ltv = to_decimal(ltv_data.get("total_net_value")) or Decimal("0")
             ltv_values.append(ltv)
             renewal_counts.append(ltv_data.get("renewal_count", 0))
             total_revenue += ltv
@@ -432,15 +433,6 @@ class SubscriptionLTVService:
             run_id, renewal.get("conversion_id"), reason,
         )
         return completed or run
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
 
 
 def _normalized_renewal_revenue(renewal: dict[str, Any]) -> Optional[Decimal]:

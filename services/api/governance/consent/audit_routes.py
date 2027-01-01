@@ -36,6 +36,7 @@ from governance.security.export_governance import audit_export_governance
 # Capability-family metering seam (§7): durable meter + evidence for
 # reconciliation at the audit-exports family choke point.
 from billing.metering_evidence.families import meter_family_usage  # noqa: E402
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
@@ -84,12 +85,12 @@ async def _read_extraction_runs(tenant_id: str) -> list[dict]:
 
 async def _read_consent_records(tenant_id: str) -> list[dict]:
     """Consent records, excluding DSRs (which are co-located in the same table)."""
-    records = await _consent_repo.find_many(filters={"tenant_id": tenant_id}, limit=10_000)
+    records = await _consent_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     return [r for r in records if not _looks_like_dsr(r)]
 
 
 async def _read_consent_dsr(tenant_id: str) -> list[dict]:
-    records = await _consent_repo.find_many(filters={"tenant_id": tenant_id}, limit=10_000)
+    records = await _consent_repo.find_many(filters={"tenant_id": tenant_id}, limit=ALL_ROWS)
     return [r for r in records if _looks_like_dsr(r)]
 
 

@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from config.settings import WorkerType
 from guardrails.guardrails import Guardrails
 from models.core import AgentTask, AuditRecord, TaskResult
+from workers import outbound
 
 logger = logging.getLogger("aether.worker")
 
@@ -39,7 +40,7 @@ class BaseWorker(ABC):
     def run(self, task: AgentTask) -> TaskResult:
         """
         Full lifecycle:
-          1. Pre-checks  (kill switch, rate limit, cost budget)
+          1. Pre-checks  (a stop can reach it, kill switch, rate limit, cost budget)
           2. Execute      (worker-specific logic)
           3. PII scan     (flag any PII before graph insertion)
           4. Post-checks  (confidence gating)
@@ -47,6 +48,8 @@ class BaseWorker(ABC):
         """
         # 1 — Pre-execution guardrails
         try:
+            if reason := outbound.unsupervised_reason():
+                raise RuntimeError(reason)
             self.guardrails.pre_execute_checks(task, source=self.data_source)
         except RuntimeError as e:
             logger.error(f"Pre-check failed for task {task.task_id}: {e}")

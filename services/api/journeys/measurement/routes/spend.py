@@ -17,6 +17,7 @@ from journeys.measurement.repositories.spend_coverage_repo import (
     parse_bound,
 )
 from journeys.measurement.repositories.spend_repo import SpendRepository
+from journeys.measurement.row_values import next_page_cursor, parse_ts, query_ts
 
 logger = get_logger("aether.measurement.routes.spend")
 router = APIRouter(prefix="/v1/spend", tags=["Spend"])
@@ -90,8 +91,8 @@ async def list_spend(
     cursor: Optional[str] = Query(None),
 ):
     tenant = _require_tenant(request)
-    start_dt = _parse_ts(period_start) if period_start else None
-    end_dt = _parse_ts(period_end) if period_end else None
+    start_dt = query_ts("period_start", period_start)
+    end_dt = query_ts("period_end", period_end)
 
     rows = await _spend_repo.list_by_tenant(
         tenant.tenant_id,
@@ -101,7 +102,7 @@ async def list_spend(
         limit=limit,
         cursor=cursor,
     )
-    next_cursor = rows[-1].get("period_start") if len(rows) == limit else None
+    next_cursor = next_page_cursor(rows, limit, "period_start", "spend_record_id")
     return {
         "data": rows,
         "pagination": {
@@ -129,8 +130,8 @@ async def import_spend(request: Request, body: SpendImportRequest):
 
     for rec in body.records:
         try:
-            ps = _parse_ts(rec.period_start)
-            pe = _parse_ts(rec.period_end)
+            ps = parse_ts(rec.period_start)
+            pe = parse_ts(rec.period_end)
             if ps is None or pe is None:
                 errors.append(f"Invalid period for source_record_id={rec.source_record_id}")
                 continue
@@ -221,8 +222,8 @@ async def spend_reconciliation(
     period_end: str = Query(...),
 ):
     tenant = _require_tenant(request)
-    start_dt = _parse_ts(period_start)
-    end_dt = _parse_ts(period_end)
+    start_dt = query_ts("period_start", period_start)
+    end_dt = query_ts("period_end", period_end)
     if start_dt is None or end_dt is None:
         raise BadRequestError("Invalid period_start or period_end")
 
@@ -230,10 +231,3 @@ async def spend_reconciliation(
         tenant.tenant_id, campaign_id, start_dt, end_dt,
     )
     return APIResponse(data=report).to_dict()
-
-
-def _parse_ts(value: str) -> Optional[datetime]:
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return None

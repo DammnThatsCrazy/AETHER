@@ -54,6 +54,7 @@ from repositories.repos import (
     IdentityRepository,
     TransferRepository,
 )
+from shared.common.all_rows import ALL_ROWS
 from shared.cache.cache import CacheClient
 from shared.common.common import APIResponse, BadRequestError, ConflictError, NotFoundError
 from shared.graph.graph import GraphClient
@@ -1747,12 +1748,8 @@ async def get_profile_consent(
     """Consent state, activation eligibility, allowed/restricted use cases, DSR state."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    try:
-        from repositories.repos import ConsentRepository
-        repo = ConsentRepository()
-        record = await repo.get_consent(tenant.tenant_id, user_id)
-    except Exception:
-        record = None
+    from repositories.repos import ConsentRepository
+    record = await ConsentRepository().get_consent(tenant.tenant_id, user_id)
     if record is None or record.get("tenant_id") != tenant.tenant_id:
         return APIResponse(data={
             "entity_id": user_id,
@@ -1783,12 +1780,8 @@ async def get_activation_eligibility(
     """Whether this entity may be activated for targeting, observation, or is blocked."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    try:
-        from repositories.repos import ConsentRepository
-        repo = ConsentRepository()
-        record = await repo.get_consent(tenant.tenant_id, user_id)
-    except Exception:
-        record = None
+    from repositories.repos import ConsentRepository
+    record = await ConsentRepository().get_consent(tenant.tenant_id, user_id)
     if record is None or record.get("tenant_id") != tenant.tenant_id:
         return APIResponse(data={
             "entity_id": user_id,
@@ -1999,29 +1992,26 @@ async def get_agent_executions(
     # case for free: whenever concatenation across >1 agent_ids exceeds
     # `limit`, the post-slice length below is exactly `limit`, which is
     # precisely the condition the heuristic treats as "truncated".
-    try:
-        from repositories.repos import AgentConfigRepository, AgentExecutionRepository
-        config_repo = AgentConfigRepository()
-        configs = await config_repo.find_many(
-            {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=200
-        )
-        agent_ids = list({
-            *(c.get("agent_id") or c.get("id")
-              for c in configs
-              if c.get("tenant_id") == tenant.tenant_id and (c.get("agent_id") or c.get("id"))),
-            user_id,  # include the profiled entity itself in case it is an agent
-        })
-        exec_repo = AgentExecutionRepository()
-        items = []
-        for agent_id in agent_ids:
-            filters: dict = {"tenant_id": tenant.tenant_id, "agent_id": agent_id}
-            if status:
-                filters["status"] = status
-            rows = await exec_repo.find_many(filters, limit=limit)
-            items.extend(r for r in rows if r.get("tenant_id") == tenant.tenant_id)
-        items = items[:limit]
-    except Exception:
-        items = []
+    from repositories.repos import AgentConfigRepository, AgentExecutionRepository
+    config_repo = AgentConfigRepository()
+    configs = await config_repo.find_many(
+        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS
+    )
+    agent_ids = list({
+        *(c.get("agent_id") or c.get("id")
+          for c in configs
+          if c.get("tenant_id") == tenant.tenant_id and (c.get("agent_id") or c.get("id"))),
+        user_id,  # include the profiled entity itself in case it is an agent
+    })
+    exec_repo = AgentExecutionRepository()
+    items = []
+    for agent_id in agent_ids:
+        filters: dict = {"tenant_id": tenant.tenant_id, "agent_id": agent_id}
+        if status:
+            filters["status"] = status
+        rows = await exec_repo.find_many(filters, limit=limit)
+        items.extend(r for r in rows if r.get("tenant_id") == tenant.tenant_id)
+    items = items[:limit]
     return APIResponse(
         data={
             "entity_id": user_id,
@@ -2485,7 +2475,7 @@ async def get_entity_stablecoin_activity(
     from repositories.stablecoin_repos import StablecoinObservationRepo
 
     rows = await StablecoinObservationRepo().find_many(
-        {"tenant_id": tenant.tenant_id}, limit=2000,
+        {"tenant_id": tenant.tenant_id}, limit=ALL_ROWS,
     )
     matched = []
     for row in rows:
@@ -2541,7 +2531,7 @@ async def get_entity_derivatives_trading(
     from repositories.derivatives_repos import FillRepo, PositionRepo, TradingAccountRepo
 
     accounts = await TradingAccountRepo().find_many(
-        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=200,
+        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS,
     )
     account_ids = {a["trading_account_id"] for a in accounts}
     items: list[dict] = []
@@ -2549,7 +2539,7 @@ async def get_entity_derivatives_trading(
     for repo in (PositionRepo(), FillRepo()):
         if len(items) > limit:
             break
-        rows = await repo.find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+        rows = await repo.find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
         for row in rows:
             if row.get("trading_account_id") not in account_ids:
                 continue
@@ -2602,7 +2592,7 @@ async def get_entity_interop_activity(
     providers: set[str] = set()
     paths: set[str] = set()
 
-    intents = await InteropIntentRepo().find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+    intents = await InteropIntentRepo().find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
     for intent in intents:
         initiator = intent.get("initiator_entity_ref") or {}
         if initiator.get("id") != user_id and intent.get("initiator_address") != user_id:
@@ -2613,7 +2603,7 @@ async def get_entity_interop_activity(
             for key, value in intent.items()
         })
 
-    legs = await InteropAssetLegRepo().find_many({"tenant_id": tenant.tenant_id}, limit=2000)
+    legs = await InteropAssetLegRepo().find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
     for leg in legs:
         if user_id not in (leg.get("from_address"), leg.get("to_address")):
             continue

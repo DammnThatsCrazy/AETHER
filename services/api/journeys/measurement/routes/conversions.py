@@ -15,6 +15,7 @@ from journeys.measurement.repositories.adjustment_repo import AdjustmentReposito
 from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
 from journeys.measurement.engine.attribution_engine import AttributionEngine
 from journeys.measurement.engine.subscription_ltv import SubscriptionLTVService
+from journeys.measurement.row_values import next_page_cursor, query_ts
 
 logger = get_logger("aether.measurement.routes.conversions")
 router = APIRouter(prefix="/v1/conversions", tags=["Conversions"])
@@ -62,8 +63,8 @@ async def list_conversions(
     cursor: Optional[str] = Query(None),
 ):
     tenant = _require_tenant(request)
-    after_dt = _parse_ts(after) if after else None
-    before_dt = _parse_ts(before) if before else None
+    after_dt = query_ts("after", after)
+    before_dt = query_ts("before", before)
 
     if campaign_id:
         rows = await _conversion_repo.list_by_campaign(
@@ -101,7 +102,7 @@ async def list_conversions(
             cursor=cursor,
         )
 
-    next_cursor = rows[-1].get("occurred_at") if len(rows) == limit else None
+    next_cursor = next_page_cursor(rows, limit, "occurred_at", "conversion_id")
     return {
         "data": rows,
         "pagination": {
@@ -252,10 +253,3 @@ async def get_cohort_ltv(
     except ValueError as exc:
         raise BadRequestError(str(exc))
     return APIResponse(data=cohort).to_dict()
-
-
-def _parse_ts(value: str) -> Optional[datetime]:
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return None

@@ -209,14 +209,13 @@ is 1 to 200 and defaults to 25.
 ### Administrative tenant cleanup
 
 `DELETE /v1/admin/tenants/{tenant_id}` is a fail-closed destructive operation.
-It revokes durable API keys before deleting rows, verifies auth-cache eviction,
-revokes contained public-ingest identifiers, and removes tenant-scoped
-rehearsal data from consent/DSR, ingestion, analytics, profile, and graph
-projection stores before removing the tenant row. A successful response
-includes a `cleanup_complete` receipt; a partial cleanup raises an error so the
-caller can retry without mistaking an orphaned credential or projection for a
-completed deletion. Billing and immutable security-audit evidence are retained
-under policy. The deactivation endpoint uses the same credential invalidation
+It revokes the tenant's API keys and verifies they left the auth cache, then
+runs the same erasure as a customer's own deletion, without the 30-day window
+(`docs/reference/source-of-truth/ACCOUNT_LIFECYCLE.md`). A `200` carries
+`cleanup_complete: true`, each store's result, and `kept`: every table whose rows
+a retention rule keeps, with the count and the reason. If any store fails, the
+response is an error; repeat the call to resume. The Stripe subscription is
+cancelled first. The deactivation endpoint uses the same credential invalidation
 order but retains data for recovery.
 
 ### Response Headers
@@ -342,7 +341,7 @@ permission gate beyond authentication.
 | `/v1/me/api-keys` | POST | Create a new API key (self-service). Body: `name`; optional `permissions` + `platform`; and `key_class` (`secret`, the default, or `publishable`) with `site_ids` required when the class is publishable |
 | `/v1/me/api-keys/{key_id}` | PATCH | Rename an existing API key |
 | `/v1/me/api-keys/{key_id}` | DELETE | Revoke an API key |
-| `/v1/me/account` | DELETE | Self-service account deletion (GDPR Article 17). It also erases the workspace's sealed case files, their releases and saved what-ifs |
+| `/v1/me/account` | DELETE | Self-service account deletion (GDPR Article 17). Needs a sign-in from the last 15 minutes; an API key is refused. Access ends at once and everything is erased after 30 days |
 | `/v1/me/mfa` | GET | Two-step verification status for the signed-in user: `enabled`, `method` (`totp`), `enrolled_at`, `recovery_codes_remaining`. Requires a signed-in user session; API keys get `403` |
 | `/v1/me/mfa/enroll` | POST | Start authenticator enrolment: returns `secret` and an `otpauth_uri` for a QR code. Nothing changes until it is confirmed (15 minutes). This and the other three `/v1/me/mfa` POSTs change only the caller's own record, so from a signed-in user session they need `read`, not `write`: a view-only member can turn two-step on and off and replace recovery codes. Other credentials still need `write` |
 | `/v1/me/mfa/enroll/confirm` | POST | Body `code` from the authenticator. Turns two-step on and returns 10 recovery codes once; the secret is stored encrypted (`BYOK_ENCRYPTION_KEY`) and only hashes of the recovery codes are kept |
@@ -483,6 +482,7 @@ operators can verify cleanup.
 |---|---|---|
 | `/v1/admin/tenants/{tenant_id}/deactivate` | POST | Soft-deactivate tenant (suspends new requests; preserves data) |
 | `/v1/admin/tenants/{tenant_id}` | DELETE | Hard-delete tenant (GDPR; cascading) |
+| `/v1/admin/tenants/{tenant_id}/deletion/cancel` | POST | Restore a workspace within 30 days of its own deletion request. Body: `{ "reason": "..." }`. Platform operator only |
 | `/v1/admin/api-keys/{key_id}` | DELETE | Revoke one tenant API key (platform operator). The cached key is dropped with the row, so it stops working at once; an unknown key is a 404 |
 
 ### SDK utilities (`/sdk/*`, API key required)

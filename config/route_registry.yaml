@@ -1338,6 +1338,18 @@ kyber_routes:
     capability: kyber.agent.approve
     disclosure: D1
     action_class: 3
+  - route: "GET /v1/kyber/agent/record"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 0
+  - route: "POST /v1/kyber/agent/permissions"
+    capability: kyber.agent.manage
+    disclosure: D1
+    action_class: 4
+  - route: "POST /v1/kyber/agent/permissions/{grant_id}/withdraw"
+    capability: kyber.agent.approve
+    disclosure: D1
+    action_class: 3
   - route: "POST /v1/kyber/agent/actions"
     capability: kyber.workforce.self.read
     disclosure: D0

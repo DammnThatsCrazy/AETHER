@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.pnl.calculator")
@@ -252,7 +253,7 @@ class PNLCalculator:
         events table is keyed by wallet address, not by tenant.
         """
         wallet_rows = await self.wallets.find_many(
-            filters={"owner_entity_id": entity_id, "tenant_id": tenant_id}, limit=1000,
+            filters={"owner_entity_id": entity_id, "tenant_id": tenant_id}, limit=ALL_ROWS,
         )
         addresses = tuple(sorted({r["address"] for r in wallet_rows if r.get("address")}))
         if not addresses:

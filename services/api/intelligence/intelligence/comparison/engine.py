@@ -21,6 +21,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import BadRequestError, NotFoundError, utc_now
 from shared.logger.logger import get_logger, metrics
 from shared.temporal import ensure_aware_utc
@@ -367,7 +368,7 @@ class ComparisonEngine:
 
         # scoring — materiality + findings (through watchlist noise controls).
         run = await self._transition(tenant_id, run, "scoring")
-        watchlists = await self._watchlists.list_for_tenant(tenant_id)
+        watchlists = await self._watchlists.list_for_tenant(tenant_id, limit=ALL_ROWS)
         evidence_basis, causal_claim = BASELINE_EVIDENCE[definition.baseline.baseline_type]
         finding_count = 0
         for delta in deltas:

@@ -126,6 +126,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
+from shared.common.common import NotFoundError
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 from shared.privacy.named_people import event_names_sql, named_in_properties, named_people, properties_name_sql
 
@@ -955,7 +957,7 @@ async def erase_export_plane(subject: ErasureSubject) -> dict[str, Receipt]:
     parquet) and purged when any value EQUALS a subject identifier (exact
     match — never a substring, so a short id cannot match another subject's
     value). An artifact that cannot be decoded is purged conservatively (it is
-    a regenerable, 7-day derived copy). Purge = ``soft_delete`` (content NULLed,
+    a regenerable, 7-day derived copy), and so is an expired one. Purge = ``soft_delete`` (content NULLed,
     checksummed tombstone kept); a Data Exchange egress mirror of a purged
     artifact has its object deleted and its envelope row tombstoned.
     ``audit_log`` artifacts are receipted under ``audit_exports``; the audit
@@ -981,9 +983,10 @@ async def erase_export_plane(subject: ErasureSubject) -> dict[str, Receipt]:
             continue
         try:
             meta, content = await repo.get_content(tenant, meta["id"])
-        except Exception:  # noqa: BLE001 — expired/absent content holds no data
-            continue
-        values = _artifact_values(content, meta.get("content_type", ""))
+            values = _artifact_values(content, meta.get("content_type", ""))
+        except NotFoundError:
+            # Expired: no longer readable, but its bytes stay until the sweep.
+            values = None
         if values is not None and not (values & refs):
             continue
         await repo.soft_delete(tenant, meta["id"])
@@ -1768,7 +1771,7 @@ async def _erase_fanout_signals(tenant_id: str, refs: Iterable[str]) -> int:
     store = RiskSignalRepository()
     deleted = 0
     for ref in sorted(refs):
-        for row in await store.list_by_subject(tenant_id, "entity", ref, limit=500):
+        for row in await store.list_by_subject(tenant_id, "entity", ref, limit=ALL_ROWS):
             if str(row.get("source") or "").startswith(f"{SOURCE}.") and await store.delete_scoped(
                 tenant_id, row["signal_id"],
             ):

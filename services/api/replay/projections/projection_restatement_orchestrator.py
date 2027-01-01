@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 from identity.identity.models import (
@@ -110,7 +111,7 @@ async def _recompute_campaign_360(
     campaigns: set[str] = set()
     for entity_id in entity_ids:
         profile_touchpoints = await touchpoints.list_by_profile(
-            tenant_id, entity_id, identity_type="profile", limit=10000
+            tenant_id, entity_id, identity_type="profile", limit=ALL_ROWS
         )
         campaigns.update(
             str(row["campaign_id"])
@@ -119,7 +120,7 @@ async def _recompute_campaign_360(
         )
         profile_conversions = await conversions.list_by_profile(
             tenant_id, entity_id, identity_type="profile",
-            attribution_eligible_only=True, limit=10000,
+            attribution_eligible_only=True, limit=ALL_ROWS,
         )
         for row in profile_conversions:
             campaign_id = row.get("campaign_id")

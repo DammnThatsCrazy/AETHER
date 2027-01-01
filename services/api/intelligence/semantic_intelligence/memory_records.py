@@ -21,6 +21,7 @@ from governance.policy.repositories import ConsentPolicyDecisionRepository
 
 from .models import SubjectType
 from .repositories.base_fact_repo import SemanticFactRepository
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 _MEMORY_TABLE = "semantic_memory_records"
 _OBSERVATION_TABLE = "silver_semantic_observations"
@@ -116,12 +117,13 @@ class MemoryObservationRepository(Protocol):
 class MemoryFactRepository(Protocol):
     async def upsert(self, fact: dict[str, Any]) -> dict[str, Any]: ...
 
+    @allows_all_rows
     async def list_by_tenant(
         self,
         tenant_id: str,
         subject: Optional[str] = None,
         *,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
         offset: int = 0,
     ) -> list[dict[str, Any]]: ...
 

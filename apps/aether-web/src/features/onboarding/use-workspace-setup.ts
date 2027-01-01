@@ -49,7 +49,7 @@ export function useUpdateOrganizationProfile() {
 // Behind the temporal_integrity feature flag server-side: a 404 means the
 // feature is off for this deployment and the timezone is simply not stored.
 
-const temporalEnvelope = z.object({ data: z.record(z.unknown()) }).passthrough();
+const temporalEnvelope = z.object({ data: z.record(z.string(), z.unknown()) }).passthrough();
 
 export interface TenantTemporalDefaults {
   readonly business_time_zone?: string | null;

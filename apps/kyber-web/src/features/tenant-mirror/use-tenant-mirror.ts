@@ -141,8 +141,8 @@ const tenantVisibleSchema = z
     aether_route: z.string().nullish(),
     tenant_id: z.string().nullish(),
     vertex_types: z.array(z.string()).nullish(),
-    entities: z.record(z.array(z.unknown()).nullable()).nullish(),
-    entity_counts: z.record(z.number().nullable()).nullish(),
+    entities: z.record(z.string(), z.array(z.unknown()).nullable()).nullish(),
+    entity_counts: z.record(z.string(), z.number().nullable()).nullish(),
     entity_count: z.number().nullable().nullish(),
     truncated: z.boolean().nullish(),
   })
@@ -158,11 +158,11 @@ export type TenantVisible = z.infer<typeof tenantVisibleSchema>;
  */
 const operatorDiagnosticsSchema = z
   .object({
-    quality: z.record(z.unknown()).nullish(),
-    lineage: z.record(z.unknown()).nullish(),
-    policy: z.record(z.unknown()).nullish(),
-    health: z.record(z.unknown()).nullish(),
-    recomputeOptions: z.array(z.record(z.unknown())).nullish(),
+    quality: z.record(z.string(), z.unknown()).nullish(),
+    lineage: z.record(z.string(), z.unknown()).nullish(),
+    policy: z.record(z.string(), z.unknown()).nullish(),
+    health: z.record(z.string(), z.unknown()).nullish(),
+    recomputeOptions: z.array(z.record(z.string(), z.unknown())).nullish(),
   })
   .passthrough();
 

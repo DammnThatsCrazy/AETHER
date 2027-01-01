@@ -48,6 +48,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional, Protocol
 
 # Lightweight plane imports — always importable.
+from shared.common.all_rows import ALL_ROWS
 from shared.intelligence_projections.contracts import (
     ClaimEnvelope,
     ProjectionContext,
@@ -274,7 +275,7 @@ class PopulationRepositoryReader:
             # (belt-and-braces fail-closed tenant scoping over the write-path
             # invariant that membership rows carry the population's tenant).
             rows = await membership_repo.find_many(
-                filters={"population_id": subject_id}, limit=10000
+                filters={"population_id": subject_id}, limit=ALL_ROWS
             )
             owned = [m for m in rows if m.get("tenant_id") == tenant_id]
             active_rows = [m for m in owned if _row_active(m)]
@@ -284,7 +285,7 @@ class PopulationRepositoryReader:
             )
 
             snapshots = await snapshot_repo.find_many(
-                filters={"population_id": subject_id}, limit=10000
+                filters={"population_id": subject_id}, limit=ALL_ROWS
             )
             snapshots = sorted(
                 (s for s in snapshots if s.get("tenant_id") == tenant_id),
@@ -344,7 +345,7 @@ class PopulationRepositoryReader:
             from identity.population.registry import membership_repo, population_repo
 
             rows = await membership_repo.find_many(
-                filters={"entity_id": subject_id}, limit=10000
+                filters={"entity_id": subject_id}, limit=ALL_ROWS
             )
             owned = [m for m in rows if m.get("tenant_id") == tenant_id]
             if not owned:

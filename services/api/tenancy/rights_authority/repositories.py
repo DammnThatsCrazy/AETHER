@@ -21,6 +21,7 @@ from tenancy.rights_authority.contracts import (
     RightsImpact,
     RightsLineage,
 )
+from shared.common.all_rows import ALL_ROWS, allows_all_rows
 
 __all__ = [
     "RightsDecisionRepository",
@@ -109,11 +110,12 @@ class RightsDecisionRepository(_ScopedRepo):
     ) -> list[dict]:
         return await super().list_for_tenant(tenant_id, limit=limit, offset=offset)
 
+    @allows_all_rows
     async def list_known_as_of(
         self,
         as_of: str,
         tenant_id: Optional[str] = None,
-        limit: int = 500,
+        limit: int = ALL_ROWS,
     ) -> list[dict]:
         """Return decisions whose effective time is at or before ``as_of``.
 

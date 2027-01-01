@@ -59,6 +59,7 @@ from intelligence.fraud_networks.models import (
 from intelligence.fraud_networks.roles import assign_roles_to_members
 from intelligence.fraud_networks.scoring import score_cluster_risk, score_confidence
 from graph.operational_intelligence.models import EntityRef, EvidenceRef, InvestigationCase
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, ForbiddenError, NotFoundError
 from shared.events.events import Event, EventProducer, Topic
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex, VertexType
@@ -255,7 +256,7 @@ async def _run_detection_pipeline(
             })
 
     # ── Sessions (for shared-device and shared-IP detectors) ─────────────────
-    sessions = await session_repo.list_for_entities(entity_list, tenant_id, limit=500)
+    sessions = await session_repo.list_for_entities(entity_list, tenant_id, limit=ALL_ROWS)
 
     # ── Delegations (for agentic-delegation-abuse detector) ──────────────────
     delegations: list[dict] = []
@@ -270,11 +271,11 @@ async def _run_detection_pipeline(
         delegations.extend(rows2)
 
     # ── Reward events (for reward-farming detector) ───────────────────────────
-    reward_events = await reward_repo.list_for_entities(entity_list, tenant_id, limit=500)
+    reward_events = await reward_repo.list_for_entities(entity_list, tenant_id, limit=ALL_ROWS)
 
     # ── Orders and refunds (for commerce-abuse detector) ────────────────────
-    orders = await order_repo.list_for_entities(entity_list, tenant_id, limit=500)
-    refunds = await refund_repo.list_for_entities(entity_list, tenant_id, limit=500)
+    orders = await order_repo.list_for_entities(entity_list, tenant_id, limit=ALL_ROWS)
+    refunds = await refund_repo.list_for_entities(entity_list, tenant_id, limit=ALL_ROWS)
 
     # ── Build member stubs ───────────────────────────────────────────────────
     member_dicts = [

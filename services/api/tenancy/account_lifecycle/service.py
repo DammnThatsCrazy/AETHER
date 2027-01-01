@@ -12,6 +12,7 @@ from repositories.account_deletion import (
     DetachedRetentionStubRepository,
 )
 from repositories.repos import APIKeyRepository, AdminRepository, UserRepository
+from tenancy.account_lifecycle import tenant_rows
 from tenancy.account_lifecycle.models import (
     DeletionStatus,
     RECOVERY_WINDOW_DAYS,
@@ -19,6 +20,7 @@ from tenancy.account_lifecycle.models import (
     validate_step_up_evidence,
 )
 from tenancy.account_lifecycle.storage_registry import (
+    REGISTRY_VERSION,
     STORAGE_DOMAIN_REGISTRY,
     manifest_template,
     storage_domains_by_name,
@@ -30,6 +32,11 @@ from shared.logger.logger import get_logger
 from shared.temporal import SYSTEM_CLOCK, ensure_aware_utc, parse_instant_strict, to_iso_utc
 
 logger = get_logger("aether.account_lifecycle")
+
+# A run records each finished domain, so one silent for this long has died.
+STALLED_AFTER = timedelta(hours=2)
+# Stripe subscriptions that can no longer renew.
+_ENDED = {"canceled", "incomplete_expired"}
 
 
 def _now() -> datetime:
@@ -109,12 +116,19 @@ class AccountLifecycleService:
         tenant = await AdminRepository().find_by_id(tenant_id)
         if not tenant:
             raise NotFoundError("tenant")
-        prior_status = str(tenant.get("status", "active"))
-        if prior_status != "active":
+        if str(tenant.get("status", "active")) not in {"active", "active_limited"}:
             raise ConflictError("tenant is not active and cannot open account recovery")
 
+        return await self._open(
+            tenant_id, actor_id=actor_id, actor_type=actor_type, evidence=safe_evidence,
+            idempotency_key=idempotency_key, recovery_until=now + timedelta(days=RECOVERY_WINDOW_DAYS), now=now,
+        )
+
+    async def _open(
+        self, tenant_id: str, *, actor_id: str, actor_type: str, evidence: dict[str, Any],
+        idempotency_key: str, recovery_until: datetime, now: datetime,
+    ) -> dict:
         request_id = f"adl_{uuid.uuid4().hex[:20]}"
-        recovery_until = now + timedelta(days=RECOVERY_WINDOW_DAYS)
         domains = manifest_template()
         workflow = {
             "id": request_id,
@@ -124,9 +138,9 @@ class AccountLifecycleService:
             "status": DeletionStatus.RECOVERY.value,
             "actor_id": actor_id,
             "actor_type": actor_type,
-            "reauth_evidence": safe_evidence,
+            "reauth_evidence": evidence,
             "idempotency_key": idempotency_key,
-            "storage_results": {"domains": domains, "registry_version": 1},
+            "storage_results": {"domains": domains, "registry_version": REGISTRY_VERSION},
             "retry_count": 0,
             "completed_at": None,
             "failed_at": None,
@@ -138,6 +152,9 @@ class AccountLifecycleService:
                 "domains": domains,
             },
         }
+        # Nobody is charged for a workspace they asked to delete. If Stripe does
+        # not take the change, the request fails here with nothing else changed.
+        await self._set_renewal(tenant_id, renew=False)
         inserted = await self._workflow_repo.insert(workflow)
         if not inserted:
             replay = await self._workflow_repo.find_by_idempotency(tenant_id, idempotency_key)
@@ -146,27 +163,7 @@ class AccountLifecycleService:
             raise ConflictError("account-deletion idempotency conflict")
 
         try:
-            await AdminRepository().update(
-                tenant_id,
-                {
-                    "status": "suspended",
-                    "suspension_reason": "account_deletion_recovery_window",
-                    "account_deletion_id": request_id,
-                    "suspended_at": _iso(now),
-                    "prior_status": prior_status,
-                },
-            )
-            await self._revoke_credentials(tenant_id, domains)
-            await self._workflow_repo.update_request(
-                request_id,
-                {
-                    "storage_results": {"domains": domains, "registry_version": 1},
-                    "erasure_manifest": {
-                        **workflow["erasure_manifest"],
-                        "domains": domains,
-                    },
-                },
-            )
+            await self._suspend(workflow)
         except Exception as exc:
             logger.exception("account deletion suspension failed: %s", exc)
             await self._workflow_repo.update_request(
@@ -176,6 +173,31 @@ class AccountLifecycleService:
             raise
 
         return await self._get_required(request_id, tenant_id=tenant_id)
+
+    async def _suspend(self, workflow: dict) -> None:
+        """Close the workspace and end its access. Repeat to finish one that stopped part-way."""
+        tenant_id, domains = workflow["tenant_id"], workflow["storage_results"]["domains"]
+        tenant = await AdminRepository().find_by_id(tenant_id)
+        if tenant and tenant.get("account_deletion_id") != workflow["id"]:
+            await AdminRepository().update(
+                tenant_id,
+                {
+                    "status": "suspended",
+                    "suspension_reason": "account_deletion_recovery_window",
+                    "account_deletion_id": workflow["id"],
+                    "suspended_at": _iso(self._now()),
+                    "prior_status": str(tenant.get("status") or "active"),
+                },
+            )
+        await self._revoke_credentials(tenant_id, domains)
+        await self._workflow_repo.update_request(
+            workflow["id"],
+            {
+                "status": DeletionStatus.RECOVERY.value,
+                "storage_results": {"domains": domains, "registry_version": REGISTRY_VERSION},
+                "erasure_manifest": {**workflow["erasure_manifest"], "domains": domains},
+            },
+        )
 
     async def get_status(self, workflow_id: str, *, tenant_id: str) -> dict:
         return self._public_workflow(await self._get_required(workflow_id, tenant_id=tenant_id))
@@ -223,15 +245,34 @@ class AccountLifecycleService:
         now = self._now()
         safe_evidence = validate_step_up_evidence(reauth_evidence, now=now)
         workflow = await self._get_required(workflow_id, tenant_id=tenant_id)
-        if workflow.get("status") != DeletionStatus.RECOVERY.value:
+        return await self._reactivate(workflow, now=now, cancelled_by=actor_id, evidence=safe_evidence)
+
+    async def cancel_for_tenant(self, tenant_id: str, *, actor_id: str, reason: str) -> dict:
+        """Cancel a deletion for a customer who is locked out of the suspended workspace."""
+        open_workflows = [
+            w for w in await self._workflow_repo.find_by_tenant(tenant_id)
+            if w.get("status") in {DeletionStatus.RECOVERY.value, DeletionStatus.FAILED.value}
+        ]
+        if not open_workflows:
+            raise NotFoundError("open account-deletion workflow")
+        return await self._reactivate(
+            open_workflows[0], now=self._now(), cancelled_by=actor_id, evidence={"operator_reason": reason},
+        )
+
+    async def _reactivate(self, workflow: dict, *, now: datetime, cancelled_by: str, evidence: dict) -> dict:
+        workflow_id, tenant_id = workflow["id"], workflow["tenant_id"]
+        # Nothing is erased before the window ends, so a request that failed
+        # part-way can be cancelled like any other.
+        if workflow.get("status") not in {DeletionStatus.RECOVERY.value, DeletionStatus.FAILED.value}:
             raise ConflictError("account deletion is no longer in the recovery window")
         if now >= _parse_time(workflow["recovery_until"]):
             raise ConflictError("the account-deletion recovery window has expired")
 
+        await self._set_renewal(tenant_id, renew=True)
         await AdminRepository().update(
             tenant_id,
             {
-                "status": "active",
+                "status": (await AdminRepository().find_by_id(tenant_id) or {}).get("prior_status") or "active",
                 "suspension_reason": None,
                 "account_deletion_id": None,
                 "reactivated_at": _iso(now),
@@ -242,8 +283,10 @@ class AccountLifecycleService:
             {
                 "status": DeletionStatus.CANCELLED.value,
                 "cancelled_at": _iso(now),
-                "cancelled_by": actor_id,
-                "cancel_reauth_evidence": safe_evidence,
+                "erasure_manifest": {
+                    **(workflow.get("erasure_manifest") or {}),
+                    "cancellation": {"by": cancelled_by, "evidence": evidence},
+                },
             },
         )
         if not updated:
@@ -268,16 +311,12 @@ class AccountLifecycleService:
             raise ConflictError("cancelled account deletion cannot be processed")
         if current < _parse_time(workflow["recovery_until"]):
             raise ConflictError("account deletion is still within its recovery window")
-        if status == DeletionStatus.PROCESSING.value:
-            return workflow
-
-        await self._workflow_repo.update_request(
-            workflow_id,
-            {
-                "status": DeletionStatus.PROCESSING.value,
-                "retry_count": int(workflow.get("retry_count", 0)) + 1,
-            },
-        )
+        tenant = await AdminRepository().find_by_id(tenant_id)
+        if tenant and tenant.get("account_deletion_id") != workflow_id:
+            raise ConflictError("the workspace is active again, so this deletion no longer applies")
+        await tenant_rows.refuse_if_wholly_held(tenant_id)
+        if not await self._workflow_repo.claim(workflow_id, stalled_before=current - STALLED_AFTER):
+            return await self._get_required(workflow_id, tenant_id=tenant_id)
         workflow = await self._get_required(workflow_id, tenant_id=tenant_id)
         domains = (workflow.get("storage_results") or {}).get("domains", {})
         for name, result in manifest_template().items():
@@ -296,6 +335,9 @@ class AccountLifecycleService:
                 await self._process_domain(domain.name, workflow, result)
                 result["completed_at"] = _iso(current)
                 result["error"] = None
+                await self._workflow_repo.update_request(
+                    workflow_id, {"storage_results": {"domains": domains, "registry_version": REGISTRY_VERSION}},
+                )
         except Exception as exc:
             logger.exception("account deletion domain failed: %s", exc)
             for item in domains.values():
@@ -328,7 +370,7 @@ class AccountLifecycleService:
         )
         changes = {
             "status": next_status,
-            "storage_results": {"domains": domains, "registry_version": 1},
+            "storage_results": {"domains": domains, "registry_version": REGISTRY_VERSION},
             "erasure_manifest": manifest,
         }
         if next_status == DeletionStatus.COMPLETED.value:
@@ -407,25 +449,28 @@ class AccountLifecycleService:
         result.update({"status": status, "action": action, "records_affected": count})
 
     async def _revoke_api_keys(self, tenant_id: str) -> int:
+        """Revoke every key and drop it from the cache, or raise.
+
+        A cached key is accepted for up to a day without reading its row, so an
+        already revoked key is dropped again: an earlier attempt may have stopped
+        between the two steps.
+        """
+        from dependencies.providers import get_registry
+
         repository = APIKeyRepository()
-        keys = await repository.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        cache = get_registry().cache
+        keys: list[dict] = []
+        while page := await repository.find_many(filters={"tenant_id": tenant_id}, limit=500, offset=len(keys)):
+            keys += page
         revoked = 0
         for record in keys:
-            key_id = record.get("id")
-            if not key_id or record.get("status") == "revoked":
-                continue
-            await repository.update(
-                key_id,
-                {"status": "revoked", "revoked_at": _iso(self._now())},
-            )
-            key_hash = record.get("key_hash")
-            if key_hash:
-                try:
-                    from dependencies.providers import get_registry
-                    await get_registry().cache.delete(CacheKey.api_key(key_hash))
-                except Exception:
-                    pass
-            revoked += 1
+            if record.get("id") and record.get("status") != "revoked":
+                await repository.update(
+                    record["id"], {"status": "revoked", "revoked_at": _iso(self._now())},
+                )
+                revoked += 1
+            if record.get("key_hash"):
+                await cache.delete(CacheKey.api_key(record["key_hash"]))
         return revoked
 
     async def _process_domain(self, name: str, workflow: dict, result: dict) -> None:
@@ -434,6 +479,13 @@ class AccountLifecycleService:
             users = await UserRepository().delete_by_entity("tenant_id", tenant_id)
             tenant_deleted = 1 if await AdminRepository().delete(tenant_id) else 0
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", users + tenant_deleted)
+            return
+        if name == "subscription":
+            from shared.billing import stripe_client, stripe_repository
+            account = await stripe_repository.get_billing_account(tenant_id) or {}
+            subscription_id = account.get("stripe_subscription_id")
+            ended = bool(subscription_id) and await stripe_client.cancel_subscription(subscription_id)
+            self._mark_result(result, StorageResultStatus.REVOKED.value, "revoke", int(ended))
             return
         if name == "api_keys":
             deleted = await APIKeyRepository().delete_by_entity("tenant_id", tenant_id)
@@ -477,7 +529,9 @@ class AccountLifecycleService:
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
         if name == "provider_credentials":
+            from connectors.provider_runtime.tenant_offboarding import close_tenant_sources
             from repositories.repos import ProvidersRepository
+            await close_tenant_sources(tenant_id, actor="tenant_deletion")
             count = await ProvidersRepository().delete_by_entity("tenant_id", tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
@@ -533,10 +587,110 @@ class AccountLifecycleService:
             })
             self._mark_result(result, StorageResultStatus.RETAINED.value, "retain_detached_stub", 1)
             return
+        if name == "graph":
+            from dependencies.providers import get_registry
+            count = await get_registry().graph.delete_tenant_data(tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
+        if name == "object_store":
+            count = await tenant_rows.erase_tenant_objects(tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
+        if name == "caches":
+            count = await tenant_rows.erase_tenant_caches(tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
+        if name == "telemetry_warehouse":
+            from dependencies.providers import get_registry
+            if get_registry().clickhouse.mode == "clickhouse":
+                result.update({
+                    "status": StorageResultStatus.DEFERRED.value, "action": "not_attempted",
+                    "reason": "ClickHouse rows are partitioned by tenant; an operator drops those partitions",
+                })
+                return
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", 0)
+            return
+        if name == "workspace_records":
+            report = await tenant_rows.erase_tenant_rows(
+                tenant_id, handled=frozenset({"tenants", "users"}),
+            )
+            result["kept"] = report["kept"]
+            tenant_rows.raise_if_held(report)
+            left = tenant_rows.undecided(report)
+            self._mark_result(
+                result, StorageResultStatus.DEFERRED.value if left else StorageResultStatus.COMPLETED.value,
+                "erase", sum(report["erased"].values()),
+            )
+            if left:
+                result["reason"] = f"rows left in {', '.join(left)}: no rule says whether to erase them"
+                logger.error("tenant deletion left rows: tenant=%s tables=%s", tenant_id, left)
+            return
         # Registry entries with no provider are initialized explicitly as
         # unavailable/deferred and are not dispatched here.
         descriptor = storage_domains_by_name()[name]
         result.update({"status": descriptor.mode, "action": "not_attempted", "reason": descriptor.reason})
+
+    @staticmethod
+    async def _set_renewal(tenant_id: str, *, renew: bool) -> None:
+        """Stop or resume the paid subscription's renewal. Raises if Stripe does not confirm."""
+        from shared.billing import stripe_client, stripe_repository
+
+        account = await stripe_repository.get_billing_account(tenant_id) or {}
+        if account.get("stripe_subscription_id") and account.get("subscription_status") not in _ENDED:
+            await stripe_client.set_cancel_at_period_end(account["stripe_subscription_id"], not renew)
+
+    async def delete_now(self, tenant_id: str, *, actor_id: str) -> dict:
+        """Erase a tenant without the recovery window, for a platform operator.
+
+        Same suspension, same domains, same receipt as a customer's own request;
+        repeat the call to resume one that stopped part-way.
+        """
+        open_workflows = [
+            w for w in await self._workflow_repo.find_by_tenant(tenant_id)
+            if w.get("status") not in {DeletionStatus.COMPLETED.value, DeletionStatus.CANCELLED.value}
+        ]
+        now = self._now()
+        if open_workflows:
+            workflow = open_workflows[0]
+            if workflow["status"] != DeletionStatus.PROCESSING.value and await AdminRepository().find_by_id(tenant_id):
+                await self._suspend(workflow)
+            await self._workflow_repo.update_request(workflow["id"], {"recovery_until": _iso(now)})
+        else:
+            workflow = await self._open(tenant_id, actor_id=actor_id, actor_type="platform_operator",
+                                        evidence={"verified": True, "method": "platform_operator"},
+                                        idempotency_key=f"operator:{uuid.uuid4().hex}", recovery_until=now, now=now)
+        return await self.process_retry(workflow["id"], tenant_id=tenant_id, now=now)
+
+    async def run_due(self, now: datetime | None = None) -> dict[str, int]:
+        """Carry every open deletion forward: erase those whose window has ended.
+
+        The workspace's own access ended with the request, so nobody else can.
+        """
+        current = now or self._now()
+        counts = {"completed": 0, "failed": 0, "withdrawn": 0, "suspended": 0}
+        for workflow in await self._workflow_repo.find_open():
+            workflow_id, tenant_id = workflow["id"], workflow["tenant_id"]
+            try:
+                tenant = await AdminRepository().find_by_id(tenant_id)
+                if tenant and tenant.get("account_deletion_id") != workflow_id:
+                    if current - _parse_time(workflow["requested_at"]) < STALLED_AFTER:
+                        continue  # the request may still be running
+                    # It never suspended this workspace, or the workspace was reopened.
+                    await self._workflow_repo.update_request(
+                        workflow_id, {"status": DeletionStatus.CANCELLED.value, "cancelled_at": _iso(current)},
+                    )
+                    counts["withdrawn"] += 1
+                elif current >= _parse_time(workflow["recovery_until"]):
+                    done = await self.process_retry(workflow_id, tenant_id=tenant_id, now=current)
+                    if done["status"] in counts:
+                        counts[done["status"]] += 1
+                elif workflow["status"] == DeletionStatus.FAILED.value:
+                    await self._suspend(workflow)
+                    counts["suspended"] += 1
+            except Exception as exc:  # noqa: BLE001 - one tenant's failure never stops the rest
+                counts["failed"] += 1
+                logger.error("account deletion not advanced: workflow=%s error=%s", workflow_id, type(exc).__name__)
+        return counts
 
     async def _get_required(self, workflow_id: str, *, tenant_id: str) -> dict:
         workflow = await self._workflow_repo.find_by_request_id(workflow_id)
@@ -547,10 +701,12 @@ class AccountLifecycleService:
     @staticmethod
     def _public_workflow(workflow: dict) -> dict:
         result = dict(workflow)
+        manifest = dict(result.get("erasure_manifest") or {})
+        manifest.pop("cancellation", None)
+        result["erasure_manifest"] = manifest
         evidence = dict(result.get("reauth_evidence") or {})
         evidence.pop("evidence_id", None)
         result["reauth_evidence"] = evidence
-        result.pop("cancel_reauth_evidence", None)
         return result
 
 

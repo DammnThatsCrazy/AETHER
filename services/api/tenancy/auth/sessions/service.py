@@ -26,6 +26,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.sessions")
 
 
 # ── Credential classes ──────────────────────────────────────────────────────
@@ -249,6 +252,7 @@ class SessionService:
             )
             return True
         except Exception:
+            logger.warning("session revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_principal(self, tenant_id: str, principal_id: str) -> int:
@@ -264,27 +268,34 @@ class SessionService:
         Reads only active sessions, so revoked history never fills the page and
         hides an active one. A revoked row leaves the result set; a row that is
         kept or fails to revoke stays, so the offset advances past just those.
+        A session that could not be revoked is an error: the caller is told it is
+        still active, never that everything is signed out.
         """
-        revoked = skipped = 0
+        revoked = skipped = failed = 0
         filters = {**scope, "status": "active"}
         while True:
             page = await self._repo.find_many(
                 filters=filters, limit=_REVOKE_PAGE_SIZE, offset=skipped,
             )
             if not page:
-                return revoked
+                break
             for record in page:
                 session_id = record.get("id")
                 if (
-                    session_id
-                    and session_id != keep
-                    and record.get("status") == "active"
-                    and all(record.get(key) == value for key, value in scope.items())
-                    and await self.revoke_session(session_id)
+                    not session_id
+                    or session_id == keep
+                    or record.get("status") != "active"
+                    or any(record.get(key) != value for key, value in scope.items())
                 ):
+                    skipped += 1
+                elif await self.revoke_session(session_id):
                     revoked += 1
                 else:
+                    failed += 1
                     skipped += 1
+        if failed:
+            raise RuntimeError(f"{failed} sessions could not be revoked and are still active")
+        return revoked
 
     async def _mark_expired(self, session_id: Optional[str]) -> None:
         if not session_id:
@@ -412,12 +423,6 @@ class ServiceCredentialService:
             raise SessionValidationError("service account tenant mismatch")
         return rec
 
-    async def rotate_credential(self, credential_id: str) -> None:
-        try:
-            await self._creds.update(credential_id, {"status": "rotating"})
-        except Exception:
-            pass
-
     async def revoke_credential(self, credential_id: str) -> bool:
         try:
             await self._creds.update(
@@ -425,29 +430,32 @@ class ServiceCredentialService:
             )
             return True
         except Exception:
+            logger.warning("service credential revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:
-        """Revoke every service credential and account owned by a tenant."""
-        revoked = 0
-        credentials = await self._creds.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
-        )
-        for record in credentials:
-            credential_id = record.get("id")
-            if credential_id and record.get("status") == "active":
-                if await self.revoke_credential(credential_id):
-                    revoked += 1
-        accounts = await self._accounts.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
-        )
-        for account in accounts:
-            account_id = account.get("id")
-            if account_id and account.get("status") == "active":
-                try:
-                    await self._accounts.update(account_id, {"status": "suspended"})
-                except Exception:
-                    pass
+        """Revoke every service credential and account owned by a tenant, or raise."""
+        scope = {"tenant_id": tenant_id, "status": "active"}
+
+        async def suspend(account_id: str) -> bool:
+            try:
+                await self._accounts.update(account_id, {"status": "suspended"})
+                return True
+            except Exception:
+                return False
+
+        revoked = failed = 0
+        for repo, stop, counted in ((self._creds, self.revoke_credential, 1), (self._accounts, suspend, 0)):
+            kept = 0  # still active after its turn, so the next page starts past it
+            while page := await repo.find_many(filters=scope, limit=_REVOKE_PAGE_SIZE, offset=kept):
+                for record in page:
+                    if await stop(str(record.get("id"))):
+                        revoked += counted
+                    else:
+                        kept += 1
+                        failed += 1
+        if failed:
+            raise RuntimeError(f"{failed} service credentials or accounts could not be revoked")
         return revoked
 
 
@@ -500,15 +508,18 @@ class PublicIngestService:
             )
             return True
         except Exception:
+            logger.warning("ingest identifier revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:
         """Revoke every public ingest identifier owned by a tenant."""
         revoked = 0
         failures: list[str] = []
-        identifiers = await self._repo.find_many(
-            filters={"tenant_id": tenant_id}, limit=1000
-        )
+        identifiers: list[dict] = []
+        while page := await self._repo.find_many(
+            filters={"tenant_id": tenant_id, "status": "active"}, limit=_REVOKE_PAGE_SIZE, offset=len(identifiers),
+        ):
+            identifiers += page
         for record in identifiers:
             identifier_id = record.get("id")
             if not identifier_id:

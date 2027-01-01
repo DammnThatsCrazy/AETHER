@@ -302,7 +302,9 @@ jobs:
         run: python -m ruff check .
 
       - name: Run core tests (security + integration)
-        run: python -m pytest tests/ -n auto --tb=short
+        # One process per file, as config/test_suites.yaml declares and `ci` runs
+        # them: many tests here share in-memory stores and fail in one session.
+        run: python scripts/run_pytest_files.py tests
 
       - name: Verify Python syntax (all modules)
         run: |
@@ -486,7 +488,9 @@ jobs:
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    # Playwright cannot install chromium on Ubuntu 26.04, which `ubuntu-latest` is
+    # now; see the same pin in ci.yml.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

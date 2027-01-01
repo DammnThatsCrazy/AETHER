@@ -30,6 +30,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import utc_now
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger
@@ -1799,18 +1800,6 @@ class IdentityResolutionService:
             )
             return None, None
 
-    async def _current_resolution_revision(
-        self, tenant_id: str, canonical_entity_id: str
-    ) -> int:
-        """Read the current resolution revision for a canonical entity (0 default)."""
-        try:
-            row = await self._repo.get_subject_by_canonical_entity_id(
-                tenant_id, canonical_entity_id
-            )
-            return int((row or {}).get("resolution_revision") or 0)
-        except Exception:  # noqa: BLE001
-            return 0
-
     async def _queue_resolver_restatement(
         self,
         *,
@@ -2785,11 +2774,11 @@ class IdentityResolutionService:
         """
         if entity_id:
             observations = await self._repo.get_observations_for_entity(
-                tenant_id, entity_id, limit=500
+                tenant_id, entity_id, limit=ALL_ROWS
             )
         elif event_ids:
             observations = await self._repo.get_observations_for_events(
-                tenant_id, event_ids, limit=500
+                tenant_id, event_ids, limit=ALL_ROWS
             )
         else:
             return {

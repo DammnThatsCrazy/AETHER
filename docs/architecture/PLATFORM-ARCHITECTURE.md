@@ -85,7 +85,7 @@ reviewed_source_commits:
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
   "packages/shared/": "sha256:0865f040d27e03c598b58e0e40c4b3e0ace96dd36defe1aec6bc7493e687cd1f"
-  "scripts/generate_feature_surface_manifest.py": "sha256:baca9bd5637a23a07455ff7a6a75555a90b25eb3dfee6717e5d3261623c7e674"
+  "scripts/generate_feature_surface_manifest.py": "sha256:3b4d3843c68853aa72e837854680f64cbc72c6696c1b6551912e1e6775b222e3"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
   "services/api/actions/agent/execution360_provider.py": "sha256:ac6af9d91522336db9fadad137e31d862896c7e045eca6f958dea6e342551d33"
@@ -526,7 +526,7 @@ replacement compatibility path is implemented and proves tenant scope.
 | `/v1/relationships/{a}/{b}/record` | GET | Relationship Record for a directed pair: graph, grants both ways, lineage attribution, basis. Both Records are listed in `GET /v1/experience360/catalog` (`records`) and are named Access Kit reads (CLI, MCP, Node) |
 | `/v1/governed-reads/*` | GET | Governed reads (WO-09): source health, connection detail, coverage gaps, lineage traversal and graph changes, each rights-gated with its own state and limitations, and named Access Kit reads |
 | `/v1/kyber/graph-history[/*]` | GET/POST | Kyber Graph History (operator): per-tenant parity status, gateway effective mode, promotion, checkpoints and readiness; POST queues a `graph.history_parity` run |
-| `/v1/kyber/agent/*` | GET/POST | Platform agent: its key (founder only) and the changes it asks the owner to approve |
+| `/v1/kyber/agent/*` | GET/POST | Platform agent: its key (founder only), the changes it asks the owner to approve, and the types of change the owner lets it make without asking |
 | `/v1/kyber/missions[/*]` | GET/POST | Kyber Mission aggregate + monitoring read plane (operator; flag-gated `KYBER_MISSIONS_ENABLED`, default OFF) |
 | `/v1/command-center` | GET | Read-only tenant Command Center aggregate — composes nine tenant-safe reads in-process (flag-gated `AETHER_COMMAND_CENTER_ENABLED`, default OFF) |
 | `/v1/ml/predict` | POST | ML inference (single; 9 models: intent, bot, session, identity, journey, churn, LTV, anomaly, attribution) |

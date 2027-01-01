@@ -30,6 +30,7 @@ from governance.data_quality.repositories import IntelligenceQualityRepository
 from governance.kyber.ops.repository import ExceptionRepository, IncidentRepository
 from billing.metering_evidence.service import MeteringEvidenceRepository
 from journeys.notification_intelligence.inbox import NotificationInboxRepository
+from shared.common.all_rows import allows_all_rows
 from shared.common.common import utc_now
 from shared.store import DurableStore, InMemoryStore, get_store
 
@@ -129,6 +130,7 @@ class DurableStoreSeedRepository:
     async def find_by_id(self, record_id: str) -> Optional[dict]:
         return await self._store.get(record_id)
 
+    @allows_all_rows
     async def find_many(
         self,
         filters: Optional[dict[str, Any]] = None,

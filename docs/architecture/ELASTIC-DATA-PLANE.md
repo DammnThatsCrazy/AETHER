@@ -200,10 +200,10 @@ externalized resource spans — row store, object store, and descriptor index.
   entirely by the subject is deleted outright. Re-pack deliberately
   overrides the master externalization flag — erasure is a compliance
   operation that must work even when the write path is off (the per-type
-  policy is still enforced). DSAR cascades reach this path through the
-  `object_store:bronze_sdk_events` step in
-  `shared/privacy/retention.py::DeletionPlan.build_standard_plan`, executed
-  by `ExternalizedBronzeDSRAdapter`.
+  policy is still enforced). A data subject request reaches this path through
+  `governance/consent/erasure_planes.py::erase_bronze_plane`. Deleting a whole
+  workspace removes every object under its prefixes instead
+  (`tenancy/account_lifecycle/tenant_rows.py::erase_tenant_objects`).
 - **Legal holds** — `storage_legal_holds`
   (`StorageLegalHoldRepository`, migration `20260727_object_backed_bronze`)
   scope to a tenant, optionally one resource type and/or one subject.
@@ -248,5 +248,5 @@ flag-off no-op, age thresholds, historical routing round trips with
 checksum-mismatch rejection, reconciler cleanliness after compaction,
 hard_delete vs tombstone retention across stores, legal-class immunity, DSR
 re-pack-without-subject propagation (row + object + descriptor), legal-hold
-block/release, the DeletionPlan adapter path, and the worker/role/flag
+block/release, the data-subject erasure path, and the worker/role/flag
 wiring. No S3, zstd, or database is required.

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
+from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.service.commerce.analytics")
@@ -71,7 +72,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id, "provider": service_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         settled = [
             r for r in rows
@@ -104,7 +105,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         matching = [
             r for r in rows
@@ -135,19 +136,20 @@ class CommerceEconomicAnalytics:
     async def treasury_balance(self, tenant_id: str) -> dict:
         """
         Return treasury balance and compute 30-day spend runway.
-        Balance is read from the CommerceStore treasury; runway is derived
+        Balance is read from the CommerceStore treasury and is None when the
+        tenant has none or it cannot be read; runway is derived
         from the last 30 days of settled spend rate.
         """
         try:
             from value.x402.commerce_store import get_commerce_store
             store = get_commerce_store()
             treasury = await store.get_treasury(tenant_id)
-            balance_usd = float(treasury.balance_usd) if treasury else 0.0
+            balance_usd = float(treasury.balance_usd) if treasury else None
             preferred_chains = treasury.preferred_chains if treasury else []
             preferred_assets = treasury.preferred_assets if treasury else []
         except Exception as e:
             logger.warning(f"treasury read failed for {tenant_id}: {e}")
-            balance_usd = 0.0
+            balance_usd = None
             preferred_chains = []
             preferred_assets = []
 
@@ -155,7 +157,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window("30d")
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         settled_30d = [
             r for r in rows
@@ -168,7 +170,7 @@ class CommerceEconomicAnalytics:
             if r.get("currency") in ("USDC", "USD")
         )
         daily_rate = spend_30d_usd / 30.0 if spend_30d_usd else 0.0
-        runway_days = int(balance_usd / daily_rate) if daily_rate > 0 else None
+        runway_days = int(balance_usd / daily_rate) if daily_rate > 0 and balance_usd is not None else None
 
         return {
             "tenant_id": tenant_id,
@@ -193,7 +195,7 @@ class CommerceEconomicAnalytics:
         cutoff = _parse_window(period)
         rows = await self._settlements.find_many(
             filters={"tenant_id": tenant_id},
-            limit=10000,
+            limit=ALL_ROWS,
         )
         if cutoff:
             rows = [r for r in rows if r.get("occurred_at", "") >= cutoff.isoformat()]

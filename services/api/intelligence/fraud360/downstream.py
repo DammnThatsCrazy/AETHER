@@ -39,6 +39,7 @@ from intelligence.fraud360.contracts import (
 )
 from intelligence.intelligence.comparison.findings import FindingRecord
 from intelligence.intelligence.comparison.watchlists import WatchlistDefinition
+from shared.common.all_rows import ALL_ROWS
 
 #: hypothesis states treated as material for the downstream handoff (mirrors the
 #: provider's ``_MATERIAL_HYPOTHESIS_STATES`` — a ``candidate`` suspicion is not
@@ -259,7 +260,7 @@ async def material_hypotheses_to_findings(
     hypothesis_repo = hypothesis_repo or FraudHypothesisRepository()
     findings_service = findings_service or FindingsService()
 
-    rows = await hypothesis_repo.list(tenant_id, limit=500)
+    rows = await hypothesis_repo.list(tenant_id, limit=ALL_ROWS)
     material = [
         h
         for h in rows

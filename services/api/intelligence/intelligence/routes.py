@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from actions.agent.action_associations import JourneyActionReference, RiskActionReference, validate_action_association
 from repositories.lake import gold_identity, gold_market
+from shared.common.all_rows import ALL_ROWS
 from shared.common.common import APIResponse, BadRequestError, utc_now
 from shared.events import Event, Topic
 from shared.graph.graph import tenant_of
@@ -886,12 +887,12 @@ async def get_recommendation_investigation(recommendation_id: str, request: Requ
     if rec.get("tenant_id") != tenant.tenant_id:
         from shared.common.common import NotFoundError
         raise NotFoundError("recommendation")
-    decisions = await _decisions.find_many({"tenant_id": tenant.tenant_id, "recommendation_id": recommendation_id}, limit=100)
+    decisions = await _decisions.find_many({"tenant_id": tenant.tenant_id, "recommendation_id": recommendation_id}, limit=ALL_ROWS)
     actions = []
     for decision in decisions:
-        actions.extend(await _actions.find_many({"tenant_id": tenant.tenant_id, "decision_id": decision.get("decision_id")}, limit=100))
-    outcomes = await _outcomes.find_many({"tenant_id": tenant.tenant_id, "recommendation_id": recommendation_id}, limit=100)
-    prior_outcomes = await _outcomes.find_many({"tenant_id": tenant.tenant_id}, limit=100)
+        actions.extend(await _actions.find_many({"tenant_id": tenant.tenant_id, "decision_id": decision.get("decision_id")}, limit=ALL_ROWS))
+    outcomes = await _outcomes.find_many({"tenant_id": tenant.tenant_id, "recommendation_id": recommendation_id}, limit=ALL_ROWS)
+    prior_outcomes = await _outcomes.find_many({"tenant_id": tenant.tenant_id}, limit=ALL_ROWS)
     prior_similar = [o for o in prior_outcomes if o.get("recommendation_id") != recommendation_id][:20]
     graph_edges = []
     try:
@@ -2104,7 +2105,7 @@ def _tenant_package_fit_from_metrics(tenant_id: str, metrics_data: dict[str, Any
 
 
 async def _all_tenant_fits() -> list[dict[str, Any]]:
-    recs = await _recommendations.find_many({}, limit=2000)
+    recs = await _recommendations.find_many({}, limit=ALL_ROWS)
     tenants = sorted({r.get("tenant_id") for r in recs if r.get("tenant_id")})
     fits = []
     for tenant_id in tenants:
@@ -2123,14 +2124,14 @@ def _export_matches(item: dict[str, Any], body: AuditExportRequest) -> bool:
 
 
 async def _build_audit_payload(tenant_id: str, body: AuditExportRequest) -> Any:
-    recs = [r for r in await _recommendations.find_many({"tenant_id": tenant_id}, limit=1000) if _export_matches(r, body)]
-    decisions = [d for d in await _decisions.find_many({"tenant_id": tenant_id}, limit=1000) if _export_matches(d, body) or not body.recommendation_id]
-    actions = await _actions.find_many({"tenant_id": tenant_id}, limit=1000)
-    dispatches = await _dispatches.find_many({"tenant_id": tenant_id}, limit=1000)
-    receipts = await _delivery_receipts.find_many({}, limit=1000)
-    outcomes = [o for o in await _outcomes.find_many({"tenant_id": tenant_id}, limit=1000) if _export_matches(o, body)]
-    playbooks = [p for p in await _playbooks.find_many({"tenant_id": tenant_id}, limit=1000) if not body.playbook_id or p.get("playbook_id") == body.playbook_id]
-    runs = [r for r in await _playbook_runs.find_many({"tenant_id": tenant_id}, limit=1000) if not body.playbook_id or r.get("playbook_id") == body.playbook_id]
+    recs = [r for r in await _recommendations.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS) if _export_matches(r, body)]
+    decisions = [d for d in await _decisions.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS) if _export_matches(d, body) or not body.recommendation_id]
+    actions = await _actions.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
+    dispatches = await _dispatches.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS)
+    receipts = await _delivery_receipts.find_many({}, limit=ALL_ROWS)
+    outcomes = [o for o in await _outcomes.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS) if _export_matches(o, body)]
+    playbooks = [p for p in await _playbooks.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS) if not body.playbook_id or p.get("playbook_id") == body.playbook_id]
+    runs = [r for r in await _playbook_runs.find_many({"tenant_id": tenant_id}, limit=ALL_ROWS) if not body.playbook_id or r.get("playbook_id") == body.playbook_id]
     if not body.include_evidence:
         recs = [{k: v for k, v in r.items() if k != "evidence"} for r in recs]
     if not body.include_confidence_deltas:
@@ -2290,7 +2291,7 @@ async def kyber_deployment_readiness(request: Request):
 @kyber_admin_router.get("/audit-export-health")
 async def kyber_audit_export_health(request: Request):
     request.state.tenant.require_permission("admin")
-    exports = await _audit_exports.find_many({}, limit=1000)
+    exports = await _audit_exports.find_many({}, limit=ALL_ROWS)
     return APIResponse(data={"export_volume": len(exports), "export_success": sum(1 for e in exports if e.get("status") == "generated"), "export_failure": sum(1 for e in exports if e.get("status") == "failed"), "stale_or_expired_exports": sum(1 for e in exports if e.get("status") == "expired"), "export_types_used": dict(Counter(e.get("export_type") for e in exports)), "tenants_requesting_exports": sorted({e.get("tenant_id") for e in exports if e.get("tenant_id")})}).to_dict()
 
 
