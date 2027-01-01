@@ -180,6 +180,21 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
     return report, row["received_at"]
 
 
+async def corrected_reports(tenant_id: str, report: MCPFeedObservation, event_id: str) -> set[str]:
+    """Receipts about the same record that its connector later replaced, this one included if it was."""
+    from actions.agentic_observability.financial_analytics import superseded
+    from repositories.lake import BronzeRepository
+
+    records = [item for item in (report.record_id, report.supersedes_record_id) if item]
+    rows = await BronzeRepository("sdk_events").find_feed_page(tenant_id, corrects=records, limit=100)
+    known = [(row["event_id"], MCPFeedObservation.model_validate(row["payload"]["properties"]["mcpFeed"]),
+              row["received_at"]) for row in rows if payload_intact(row)]
+    if event_id not in {item[0] for item in known}:
+        # It corrects nothing, so every correction of it came later.
+        known.append((event_id, report, datetime.min.replace(tzinfo=timezone.utc).isoformat()))
+    return superseded(known)
+
+
 def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:
     """Only expose the mapped attributes of this one source report."""
     return {

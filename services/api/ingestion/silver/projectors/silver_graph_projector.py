@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from actions.agentic_observability.financial_graph import financial_mutations
-from actions.agentic_observability.mcp_feed import MCPFeedObservation
+from actions.agentic_observability.mcp_feed import MCPFeedObservation, corrected_reports
 from ingestion.silver.projectors.base import ProjectionResult
 from shared.graph.edge_properties import (
     build_edge_properties,
@@ -93,7 +93,8 @@ async def _emit(edge: Edge, *, subject_id: str = "") -> None:
     )
 
 
-async def _emit_vertex(vertex: Vertex, *, tenant_id: str, versioned: bool = False) -> None:
+async def _emit_vertex(vertex: Vertex, *, tenant_id: str, versioned: bool = False,
+                       source_event_id: str | None = None) -> None:
     """Route a Silver-sourced vertex through the canonical mutation gateway."""
     await get_mutation_gateway().apply(
         vertex_intent(
@@ -101,6 +102,7 @@ async def _emit_vertex(vertex: Vertex, *, tenant_id: str, versioned: bool = Fals
             operation="node_versioned" if versioned else "node_created",
             tenant_id=tenant_id,
             actor_id="silver_projector",
+            source_event_id=source_event_id,
         )
     )
 
@@ -516,6 +518,8 @@ class SilverGraphProjector:
             "metric_names": ", ".join(sorted(feed.metrics)), "channel": feed.channel,
             "basis": feed.basis, "public_sample": feed.public_sample,
             "report_id": source_id, "observed_at": feed.observed_at.isoformat(),
+            "record_id": feed.record_id,
+            "corrects_record_id": feed.supersedes_record_id or "",
         }
         if feed.public_sample:
             props["reported_sample"] = json.dumps({
@@ -526,11 +530,22 @@ class SilverGraphProjector:
         existing = await get_graph_client().get_vertex_for_tenant(tenant_id, series_id)
         stored = existing.properties.get("observed_at") if existing else None
         now = datetime.now(timezone.utc)
-        if not stored or (datetime.fromisoformat(stored) - now).total_seconds() > 60 or (
+        newer = not stored or (datetime.fromisoformat(stored) - now).total_seconds() > 60 or (
             feed.freshness(now) != "future" and feed.observed_at >= datetime.fromisoformat(stored)
-        ):
+        )
+        shown = existing.properties if existing else {}
+        # Stays on the series, so only a series that was ever corrected needs the lookup below.
+        props["has_corrections"] = bool(feed.supersedes_record_id or shown.get("has_corrections"))
+        if props["has_corrections"] and shown and shown.get("report_id") != source_id:
+            # A correction may carry an earlier time than the report it replaces, and a replay may
+            # bring the replaced report back. What the connector said last about the record decides.
+            corrects_shown = bool(feed.supersedes_record_id) and feed.supersedes_record_id in (
+                shown.get("record_id"), shown.get("corrects_record_id"))
+            newer = (newer or corrects_shown) and source_id not in await corrected_reports(tenant_id, feed, source_id)
+        if newer:
             await _emit_vertex(
                 Vertex(VertexType.RESOURCE_PROVIDER_OBSERVED, series_id, props), tenant_id=tenant_id, versioned=True,
+                source_event_id=source_id,
             )
         is_mcp = feed.channel == "mcp"
         server_id = _tenant_scoped_graph_id(
