@@ -812,48 +812,72 @@ async def _pg_commit(
                 outbox_rows.append(_outbox_row(ob, now))
 
             if outbox_rows:
-                # Hash-chain only genuinely-new outbox rows (LEDGER M4), scoped by
-                # the unique (tenant_id, event_id, topic) key, anchored to each
-                # tenant's current outbox tail — inside this same txn so the tail we
-                # read is consistent with the rows we're about to append. Every row
-                # here already corresponds to a newly-inserted Bronze event, but the
-                # existing-keys probe is kept (mirroring the Bronze path) so an
-                # outbox row that somehow already exists is never re-chained.
-                outbox_keys_json = json.dumps(
-                    [
-                        {
-                            "tenant_id": r["tenant_id"],
-                            "event_id": r["event_id"],
-                            "topic": r["topic"],
-                        }
-                        for r in outbox_rows
-                    ],
-                    default=str,
-                )
-                existing_outbox = {
-                    (r["tenant_id"], r["event_id"], r["topic"])
-                    for r in await conn.fetch(_OUTBOX_EXISTING_KEYS_SQL, outbox_keys_json)
-                }
-                new_outbox_rows = [
-                    r
-                    for r in outbox_rows
-                    if (r["tenant_id"], r["event_id"], r["topic"]) not in existing_outbox
-                ]
-                outbox_tenants = sorted({r["tenant_id"] for r in outbox_rows})
-                outbox_prior_tail = {
-                    r["tenant_id"]: r["integrity_hash"]
-                    for r in await conn.fetch(_OUTBOX_CHAIN_TAIL_SQL, outbox_tenants)
-                }
-                _chain_outbox_rows(new_outbox_rows, outbox_prior_tail)
-
-                await conn.execute(
-                    _OUTBOX_INSERT_SQL,
-                    json.dumps(
-                        [_as_outbox_record_param(r) for r in outbox_rows], default=str
-                    ),
-                )
+                await _pg_insert_outbox(conn, outbox_rows)
 
     return persisted
+
+
+async def _pg_insert_outbox(conn: Any, outbox_rows: list[dict]) -> int:
+    """Chain and insert outbox rows on the caller's transaction; returns how many were new.
+
+    Only genuinely new rows join the hash chain (LEDGER M4), scoped by the
+    unique (tenant_id, event_id, topic) key and anchored to each tenant's current
+    outbox tail, inside the same transaction so the tail read is consistent with
+    the rows appended. A row that already exists is never re-chained.
+    """
+    keys_json = json.dumps(
+        [
+            {"tenant_id": r["tenant_id"], "event_id": r["event_id"], "topic": r["topic"]}
+            for r in outbox_rows
+        ],
+        default=str,
+    )
+    existing = {
+        (r["tenant_id"], r["event_id"], r["topic"])
+        for r in await conn.fetch(_OUTBOX_EXISTING_KEYS_SQL, keys_json)
+    }
+    new_rows = [
+        r for r in outbox_rows if (r["tenant_id"], r["event_id"], r["topic"]) not in existing
+    ]
+    if not new_rows:
+        return 0
+    tenants = sorted({r["tenant_id"] for r in new_rows})
+    prior_tail = {
+        r["tenant_id"]: r["integrity_hash"]
+        for r in await conn.fetch(_OUTBOX_CHAIN_TAIL_SQL, tenants)
+    }
+    _chain_outbox_rows(new_rows, prior_tail)
+    await conn.execute(
+        _OUTBOX_INSERT_SQL,
+        json.dumps([_as_outbox_record_param(r) for r in new_rows], default=str),
+    )
+    return len(new_rows)
+
+
+async def enqueue_outbox(outbox_events: Sequence[OutboxEvent]) -> int:
+    """Queue rows for the relay without a Bronze write; returns how many were new.
+
+    For deliveries whose Bronze row already exists (a replay). Idempotent on
+    ``(tenant_id, event_id, topic)``: queueing the same delivery again adds nothing.
+    """
+    if not outbox_events:
+        return 0
+    from repositories.repos import get_pool
+
+    now = utc_now().isoformat()
+    rows = list({ob.key: _outbox_row(ob, now) for ob in outbox_events}.values())
+    pool = await get_pool()
+    if pool is not None:
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                return await _pg_insert_outbox(conn, rows)
+    _bronze, store = _memory_stores()
+    fresh = [row for row in rows if row["id"] not in store]
+    _chain_outbox_rows(
+        fresh, _memory_outbox_prior_tail(store, {_outbox_chain_partition(row) for row in fresh})
+    )
+    store.update({row["id"]: row for row in fresh})
+    return len(fresh)
 
 
 def _as_bronze_record_param(row: dict) -> dict:

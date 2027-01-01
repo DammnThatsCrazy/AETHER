@@ -1,12 +1,10 @@
-"""Local ingestion replay of Bronze SDK evidence with original-time preservation.
+"""Ingestion replay of Bronze evidence with original-time preservation.
 
-The operator route defaults to a publish-free preview. A live run is restricted
-to an explicitly local, in-memory backend. ``replay_run_id`` suppresses a
-repeated local run only while this process lives; it is not a durable delivery
-key, checkpoint, or guarantee about downstream side effects. JobsRepository
-offers tenant-scoped jobs and leases, but its checkpoint cannot be committed
-atomically with EventProducer.publish. Hosted live replay must stay closed until
-a durable replay delivery/outbox identity and consumer idempotency boundary exist.
+This module decides what happens to one row (:func:`prepare_replay`) and runs a
+replay that publishes directly, which is restricted to an explicitly local,
+in-memory backend. Its ``replay_run_id`` journal lives only as long as the
+process. A hosted run is a durable job that queues deliveries in the event
+outbox instead: see ``ingestion.ingestion.replay_jobs``.
 
 Bronze remains the replay source. The replay adapter keeps the original
 ``event_id`` and occurrence time, adds a fresh delivery time, and marks
@@ -279,6 +277,77 @@ async def iter_bronze_observations(
     return projected
 
 
+# ── One row ──────────────────────────────────────────────────────────────────
+
+REPLAYED, REJECTED, SKIPPED = "replayed", "rejected", "skipped"
+ERASED_ROW, REFUSED = "erased", "refused"
+
+
+def replay_delivery_id(run_id: str, event_id: str) -> str:
+    """The outbox key of one replayed event: the same run never queues it twice."""
+    return f"replay:{run_id}:{event_id}"
+
+
+async def prepare_replay(
+    tenant_id: str,
+    proj: dict[str, Any],
+    *,
+    run_id: str,
+    run_stamp: str,
+    adapter: ReplayIngressAdapter,
+) -> tuple[str, Optional[dict[str, Any]]]:
+    """What happens to one Bronze row in a replay, and the payload to deliver if any.
+
+    The local and the hosted runner share this, so they cannot disagree on which
+    rows may be replayed or on what a replayed event looks like. Raises
+    :class:`ReadmissionUnavailable` or a store error when the decision could not
+    be made.
+    """
+    from ingestion.ingestion.readmission import ERASED, replay_refusal
+
+    flat = dict(proj["flat"])
+    flat.pop(REPLAY_CONTEXT_KEY, None)  # never trust a stored context
+    # Judged by the ORIGINAL receipt time, before the replay restamps it.
+    original_received_at = (
+        flat.get("received_at") or flat.get("observed_at") or flat.get("timestamp")
+    )
+    refusal = await replay_refusal(tenant_id, flat, path="ingestion_replay")
+    if refusal is not None:
+        outcome = ERASED_ROW if refusal == ERASED else REFUSED
+        metrics.increment("ingestion_replay_skipped_total", labels={"tenant_id": tenant_id})
+        return outcome, None
+    flat[REPLAY_CONTEXT_KEY] = {
+        "original_event_id": proj["event_id"],
+        "replay_received_at": run_stamp,
+        "replay_ingested_at": run_stamp,
+        "bronze_ref": proj["bronze_ref"],
+        "replay_run_id": run_id,
+    }
+    envelope = adapter.build_observation_envelope(flat)
+    if envelope is None:
+        metrics.increment("ingestion_replay_skipped_total", labels={"tenant_id": tenant_id})
+        return SKIPPED, None
+    result = validate_and_stamp(
+        envelope.to_bronze_additive(), adapter=adapter, tenant_id=tenant_id
+    )
+    if not result.accepted:
+        metrics.increment("ingestion_replay_rejected_total", labels={"tenant_id": tenant_id})
+        return REJECTED, None
+    metrics.increment("ingestion_replay_replayed_total", labels={"tenant_id": tenant_id})
+    out_payload = dict(flat)
+    out_payload.pop(REPLAY_CONTEXT_KEY, None)
+    # Replay receipt stamps on the flat surface; timestamp stays ORIGINAL.
+    out_payload["received_at"] = run_stamp
+    out_payload["ingested_at"] = run_stamp
+    # Kept so a downstream erasure check judges the row by when it first
+    # arrived, not by when it was replayed.
+    out_payload["original_received_at"] = original_received_at
+    out_payload["observation_envelope"] = result.envelope or {}
+    out_payload["replayed_from_event_id"] = proj["event_id"]
+    out_payload["replay_run_id"] = run_id
+    return REPLAYED, out_payload
+
+
 # ── Replay run ───────────────────────────────────────────────────────────────
 
 async def replay_events(
@@ -418,70 +487,18 @@ async def _run_replay(
     for proj in rows:
         event_id = proj["event_id"]
         try:
-            flat = dict(proj["flat"])
-            flat.pop(REPLAY_CONTEXT_KEY, None)  # never trust a stored context
-            # Non-resurrection (PC-06): Bronze still holds rows of a subject
-            # whose erasure was requested after they arrived. Judge them by
-            # their ORIGINAL receipt time, before the replay restamps it; a
-            # lookup failure raises and the row is reported as an error.
-            original_received_at = flat.get("received_at") or flat.get("timestamp")
-            from ingestion.ingestion.readmission import ERASED, replay_refusal
-
-            refusal = await replay_refusal(tenant_id, flat, path="ingestion_replay")
-            if refusal is not None:
-                summary["erased" if refusal == ERASED else "refused"] += 1
-                metrics.increment(
-                    "ingestion_replay_skipped_total", labels={"tenant_id": tenant_id}
-                )
-                continue
-            flat[REPLAY_CONTEXT_KEY] = {
-                "original_event_id": event_id,
-                "replay_received_at": run_stamp,
-                "replay_ingested_at": run_stamp,
-                "bronze_ref": proj["bronze_ref"],
-                "replay_run_id": run_id,
-            }
-
-            envelope = adapter.build_observation_envelope(flat)
-            if envelope is None:
-                summary["skipped"] += 1
-                metrics.increment(
-                    "ingestion_replay_skipped_total", labels={"tenant_id": tenant_id}
-                )
-                continue
-
-            result = validate_and_stamp(
-                envelope.to_bronze_additive(),
-                adapter=adapter,
-                tenant_id=tenant_id,
+            outcome, out_payload = await prepare_replay(
+                tenant_id, proj, run_id=run_id, run_stamp=run_stamp, adapter=adapter
             )
-            if not result.accepted:
-                summary["rejected"] += 1
-                summary["rejected_event_ids"].append(event_id)
-                metrics.increment(
-                    "ingestion_replay_rejected_total", labels={"tenant_id": tenant_id}
-                )
+            if outcome != REPLAYED:
+                summary[outcome] += 1
+                if outcome == REJECTED:
+                    summary["rejected_event_ids"].append(event_id)
                 continue
-
             summary["replayed"] += 1
             summary["replayed_event_ids"].append(event_id)
-            metrics.increment(
-                "ingestion_replay_replayed_total", labels={"tenant_id": tenant_id}
-            )
             if dry_run:
                 continue
-
-            stamped = result.envelope or {}
-            out_payload = dict(flat)
-            out_payload.pop(REPLAY_CONTEXT_KEY, None)
-            # Replay receipt stamps on the flat surface; timestamp stays ORIGINAL.
-            out_payload["received_at"] = run_stamp
-            out_payload["ingested_at"] = run_stamp
-            # Kept so a downstream erasure check judges the row by when it first
-            # arrived, not by when it was replayed.
-            out_payload["original_received_at"] = original_received_at
-            out_payload["observation_envelope"] = stamped
-            out_payload["replayed_from_event_id"] = event_id
 
             await producer.publish(
                 Event(
