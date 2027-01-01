@@ -245,4 +245,6 @@ async def test_an_invalid_rule_is_a_bad_request_and_audited():
             "no_such_category", routes.ViewerRuleBody(full_permission="x:read", others_see="none"),
             _request(role=Role.ADMIN))
     events = await audit_mod.audit_ledger._repo.list_for_tenant("t1", limit=50)
-    assert [e["outcome"] for e in events] == ["blocked"]
+    # Only this call's events: other tests in a parallel worker share the ledger.
+    mine = [e for e in events if e.get("resource_id") == "no_such_category"]
+    assert [(e["event_type"], e["outcome"]) for e in mine] == [("data_boundary.viewer_rule_set", "blocked")]
