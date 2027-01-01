@@ -49,6 +49,11 @@ from typing import Any, Iterable, NamedTuple
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.lib.forked import forked_map  # noqa: E402
+
 BACKEND = "services/api"
 SETTINGS = f"{BACKEND}/config/settings.py"
 ALLOWLIST = ROOT / "config/unread_settings_flags.yaml"
@@ -532,6 +537,11 @@ class _Scan:
         return credited
 
 
+# What a module names: its imports, its module-level string collections, and the owners
+# it reads through ``getattr(<owner>, <variable>)``.
+_Names = tuple[dict[str, tuple[str, str]], dict[str, set[str]], set[str]]
+
+
 def unread_flags(root: Path = ROOT) -> list[Flag]:
     """Fields no production code reads (see the module docstring for the rules)."""
     flags = settings_flags(root)
@@ -546,16 +556,14 @@ def unread_flags(root: Path = ROOT) -> list[Flag]:
     env_keys: set[str] = set()
     credited: dict[str, set[str]] = {}
 
-    def absorb(scan: _Scan, skip: frozenset[int], scoped: bool) -> None:
-        env_keys.update(scan.env_keys)
-        if scoped:
-            for key, owners in scan.credits(owner_names, classes, fields, skip).items():
-                credited.setdefault(key, set()).update(owners)
-
-    absorb(_Scan(settings_text, defined), defined, True)
+    own = _Scan(settings_text, defined)
+    env_keys.update(own.env_keys)
+    for key, owners in own.credits(owner_names, classes, fields, defined).items():
+        credited.setdefault(key, set()).update(owners)
     # Most files name neither an environment variable nor a section, so need no parse.
     env_names = {f.env for f in flags}
-    scans: dict[str, _Scan] = {}
+    scans: dict[str, _Names] = {}
+    candidates: list[tuple[str, str, bool]] = []
     for rel, text in _production_python(root):
         if rel == SETTINGS:
             continue
@@ -565,18 +573,28 @@ def unread_flags(root: Path = ROOT) -> list[Flag]:
         # imported tuple names no field itself, but it does name the section).
         if not tokens & env_names and not tokens & owner_names:
             continue
-        scan = _Scan(text)
-        scans[rel] = scan
         # A credit needs the file to name a section or class.
-        absorb(scan, frozenset(), bool(tokens & owner_names))
-        scan.tree, scan.nodes = None, []  # only what the module names is read again
+        candidates.append((rel, text, bool(tokens & owner_names)))
+
+    def read(candidate: tuple[str, str, bool]) -> tuple[_Names, set[str], dict[str, set[str]]]:
+        _, text, scoped = candidate
+        scan = _Scan(text)
+        found = scan.credits(owner_names, classes, fields, frozenset()) if scoped else {}
+        # Plain data, not the scan: it crosses a process boundary, and only this is read again.
+        return (scan.imports, scan.collections, scan.dynamic_owners), scan.env_keys, found
+
+    for (rel, _, _), (names, keys, found) in zip(candidates, forked_map(read, candidates)):
+        scans[rel] = names
+        env_keys.update(keys)
+        for key, owners in found.items():
+            credited.setdefault(key, set()).update(owners)
     # A module that reads ``getattr(<owner>, name)`` for a tuple of names it imports
     # (``for name in REQUIRED_FLAGS``) reads every field that tuple lists.
-    for scan in scans.values():
-        for module, original in scan.imports.values():
+    for imports, _, dynamic_owners in scans.values():
+        for module, original in imports.values():
             home = scans.get(f"{BACKEND}/{module.replace('.', '/')}.py")
-            for name in (home.collections.get(original, set()) if home else set()) & fields:
-                credited.setdefault(name, set()).update(scan.dynamic_owners)
+            for name in (home[1].get(original, set()) if home else set()) & fields:
+                credited.setdefault(name, set()).update(dynamic_owners)
 
     unread: list[Flag] = []
     for flag in flags:
