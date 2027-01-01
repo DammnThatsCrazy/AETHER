@@ -275,10 +275,13 @@ describe('Aether Value page', () => {
     await waitFor(() => expect(m.valueCreated).toHaveBeenCalled());
     const first = m.valueCreated.mock.calls[0]![0] as { start: string; end: string };
     expect(Math.round((Date.parse(first.end) - Date.parse(first.start)) / 86_400_000)).toBe(30);
-    const opts = { month: 'short', day: 'numeric' } as const;
+    const last = new Date(Date.parse(first.end) - 1);
+    // A window that crosses New Year names its years.
+    const crosses = new Date(first.start).getFullYear() !== last.getFullYear();
+    const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', ...(crosses && { year: 'numeric' }) };
     expect(screen.getByTestId('value-range')).toHaveTextContent(
       // The range names the last calendar day in the window (end is exclusive local midnight).
-      `${new Date(first.start).toLocaleDateString('en-US', opts)} – ${new Date(Date.parse(first.end) - 1).toLocaleDateString('en-US', opts)}`,
+      `${new Date(first.start).toLocaleDateString('en-US', opts)} – ${last.toLocaleDateString('en-US', opts)}`,
     );
     expect(screen.getByTestId('value-window-30')).toHaveAttribute('aria-selected', 'true');
 
