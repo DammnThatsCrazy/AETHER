@@ -2259,6 +2259,14 @@ class MeasurementAttributionConfig:
 
 
 @dataclass(frozen=True)
+class CampaignSourceSyncConfig:
+    # Supervised loop that pulls spend from connected ad accounts on a schedule
+    # and runs requested syncs (journeys.measurement.source_sync). Off by
+    # default: it calls the ad platforms with tenants' stored credentials.
+    enabled: bool = _env_bool("AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED", False)
+
+
+@dataclass(frozen=True)
 class IdentityContinuityConfig:
     resolution_enabled: bool = _env_bool("IDENTITY_RESOLUTION_ENABLED", False)
     auto_merge_enabled: bool = _env_bool("IDENTITY_AUTO_MERGE_ENABLED", False)
@@ -2494,6 +2502,7 @@ class Settings:
 
     # Identity Continuity runtime (blueprint §15)
     identity_continuity: IdentityContinuityConfig = field(default_factory=IdentityContinuityConfig)
+    campaign_source_sync: CampaignSourceSyncConfig = field(default_factory=CampaignSourceSyncConfig)
     measurement_attribution: MeasurementAttributionConfig = field(default_factory=MeasurementAttributionConfig)
 
     # Social360 + Relationship Fidelity product-surface rollout flags

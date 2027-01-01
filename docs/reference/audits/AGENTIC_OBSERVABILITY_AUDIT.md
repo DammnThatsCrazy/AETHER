@@ -68,7 +68,7 @@ source_hashes:
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:dfbddb49f02147e1b3a7da0a4a5199fa3e0ef1f32099bbbf2fc1c992aef3af1e"
-  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
+  "services/api/workers/runtime/specs.py": "sha256:cbf24f1b82d409ecba601c640f8e6de5ccc901231fde2f232de047273e3eef49"
 ---
 
 # Agentic Observability Audit

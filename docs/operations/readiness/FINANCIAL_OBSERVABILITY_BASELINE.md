@@ -39,11 +39,11 @@ source_hashes:
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
   "config/storage_policies.yaml": "sha256:26aaf15e679b2298817cea5d13b6668c2befef8b7f6797ab3dc1dda93447c204"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
-  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
+  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
+  "services/api/workers/runtime/specs.py": "sha256:cbf24f1b82d409ecba601c640f8e6de5ccc901231fde2f232de047273e3eef49"
 ---
 
 # Financial Observability Baseline Manifest

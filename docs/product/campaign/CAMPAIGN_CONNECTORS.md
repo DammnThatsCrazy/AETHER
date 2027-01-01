@@ -8,7 +8,7 @@ status: experimental
 since_version: 0.1.0
 source_files: [services/api/journeys/measurement/connectors/google_ads.py, services/api/journeys/measurement/connectors/meta_ads.py, services/api/journeys/measurement/connectors/tiktok_ads.py, services/api/journeys/measurement/connectors/linkedin_ads.py, services/api/journeys/measurement/connectors/x_ads.py, services/api/journeys/measurement/connectors/reddit_ads.py, services/api/journeys/measurement/connectors/microsoft_ads.py]
 source_hashes:
-  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:85a0b7247221b2797025e34ebad66a93ac872392d9e72dd70082f4c1c8460f35"
+  "services/api/journeys/measurement/connectors/google_ads.py": "sha256:a1654059da309ff5ff21d3dc850fe60116f7da9aa2de8f8cd0e52fe234516e2b"
   "services/api/journeys/measurement/connectors/linkedin_ads.py": "sha256:7f7944e5eba8286cbbf0b02ff2a36fcab168c5db598d11f27cde63d8ac673086"
   "services/api/journeys/measurement/connectors/meta_ads.py": "sha256:a0d1a668ae6460edae12323e4895d0fd2a1997a566caedcb259dfe9acfb5c949"
   "services/api/journeys/measurement/connectors/microsoft_ads.py": "sha256:523810792edba79d02e096421ba9135e706a48eca01cbfd275902a53a8b23b34"
@@ -110,8 +110,10 @@ For UTM-based resolution of SDK touchpoints, apply the following tracking templa
 
 - Every provider requires its real credential and account configuration before
   synchronization or credential health can succeed.
-- Google Ads additionally requires the provider SDK; if it is absent, the
-  connector reports the dependency as unavailable.
-- Connector credentials must be re-authorized when platform tokens expire. Nothing runs scheduled or queued syncs yet. No alert covers a stale source; check `last_sync_at` on its health endpoint.
-- Provider APIs impose rate limits; connectors use exponential backoff and respect `Retry-After` headers.
+- Google Ads additionally requires the provider SDK (the `ads` extra, which the
+  backend image installs); if it is absent, the connector reports the
+  dependency as unavailable.
+- Connector credentials must be re-authorized when platform tokens expire. No alert covers a stale source; check `last_sync_at` on its health endpoint.
+- Syncs run in the `campaign_source_sync` worker, off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true`: every 6 hours for Google, Meta and TikTok, every 12 for the others, and on request.
+- Provider APIs impose rate limits. A sync that fails for any reason is tried again after one hour, from the same starting date.
 - Historical data import is bounded by each platform's retention window (typically 36 months).

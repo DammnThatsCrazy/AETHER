@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
+  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:49f1703a7aed75b2e3d4baa35c258c30937707666b2b109af110f465effd380e"
+  "services/api/workers/runtime/roles.py": "sha256:68998599ba1dfc64da5b8c3e42c032b22477e497e86b60f426d165464086f2f8"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:e91b7f77196a1d41b682b0afdba3afdbcec1b158d3c724a5b8e331be394e42e4"
+  "services/api/workers/runtime/specs.py": "sha256:cbf24f1b82d409ecba601c640f8e6de5ccc901231fde2f232de047273e3eef49"
 ---
 
 # Backend Execution Model
@@ -49,7 +49,7 @@ API process no longer starts every worker, consumer, and cron in-request.
 | `stream-worker` | Stream loops plus Bronze/Silver projection, the analytics event-store projection (`analytics_event_recorder` → the `events`/`sessions` tables the analytics API reads), notification consumers, safe SDK x402 request/intent observations, and the default-off public agent marketplace catalog observer. |
 | `identity-worker` | Source-identity registration and canonical resolution for validated SDK observations; emits `IDENTITY_RESOLVED` only after a real decision. |
 | `graph-writer` | Profile/graph projection and delegation mutation consumers, including retryable card-linked and external-agent graph projection outboxes. |
-| `measurement-worker` | Identity merge/split journey rebuild and attribution restatement consumers. |
+| `measurement-worker` | Identity merge/split journey rebuild and attribution restatement consumers; the connected ad account sync (`campaign_source_sync`). |
 | `semantic-worker` | Semantic classification + identity-restatement consumers plus the `semantic_reconciler` (Gold recompute sweep, gated by `settings.semantic.reconciler_enabled`), `semantic_retention` (Silver tombstone / Gold delete sweep, gated by `settings.semantic.retention_enabled`), and `semantic_graph_projector` (per-tenant Gold relationship-state projection into the intelligence graph via the canonical mutation gateway, gated by `settings.semantic.graph_projector_enabled`) loop workers. |
 | `materializer` | Artifact materialization sweeps (export expiry, payment-rail sync, object-backed Bronze compaction + scheduled storage reconciler — FT-8, gated by the `settings.storage_plane` flags — and the flag-gated pattern discovery sweep). |
 | `maintenance` | Cross-cutting crons/sweepers (retention — including the flag-gated FT-8 storage-lifecycle retention pass, the 90-day deletion of imported agent sessions, the deletion of agent economics records past the retention a tenant set, the daily intake of new agent economics sources for tenants that started it and the notifications about new agent economics signals, billing overage, the daily Access Kit audit-versus-usage reconciliation (`access_reconciliation`, read-only, logs gaps), SLA, jobs — plus the reward-plane/credential sweeps: stale reward-budget reservation release, reward DLQ depth gauge, expired credential rotation-overlap tombstoning, and the opt-in ledger chain verifier). Also the Reconciled Control Plane continuous-reconcile scheduler (`reconciled_control_scheduler` — one periodic §32/§35 reconcile→plan→execute loop that rides `maintenance` rather than justifying a runtime role of its own; gated on the plane master switch AND its scheduler kill-switch, both default OFF, so it stays idle until flipped). Also the Rights Authority retention deletion executor (`rights_deletion_executor` — one periodic sweep that executes the pending `delete_at_expiry` impact rows the retention seam only schedules; default OFF). |
@@ -326,6 +326,12 @@ depending on an operator manually draining a queue:
   and makes no model selectable. A model that cannot be read keeps its last
   good record. It also reads the named vendors' own model lists; a whole list
   closes the names it leaves out. A workspace's private list is never sent anywhere.
+- **`campaign_source_sync`** (`measurement-worker`,
+  `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED`, default off) — every minute, syncs the
+  connected ad accounts that are due or were asked to sync, four at a time. Google,
+  Meta and TikTok are due every 6 hours, the others every 12, a failed one after
+  an hour. A claim is a 15-minute lease on the source's row, so several workers
+  can run it and a stopped one loses nothing.
 - **`attribution_run_repair`** (`maintenance`,
   `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, default on) — every hour, finds
   conversions of the last seven days that still have no attribution run after 30
