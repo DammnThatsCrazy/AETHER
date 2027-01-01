@@ -41,3 +41,9 @@ def test_a_missing_folder_fails_instead_of_passing(tree, capsys):
     (tree / check.FRONTEND_ROOTS[0]).rmdir()
     assert check.main() == 1
     assert check.FRONTEND_ROOTS[0] in capsys.readouterr().err
+
+
+def test_the_repository_itself_is_clean(monkeypatch, capsys):
+    """Every pull request runs this suite, so a new offender fails there and not in a later full check."""
+    monkeypatch.setattr(sys, "argv", ["validate_temporal_integrity.py"])
+    assert check.main() == 0, capsys.readouterr().err
