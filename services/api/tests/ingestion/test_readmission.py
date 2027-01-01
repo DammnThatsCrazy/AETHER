@@ -252,3 +252,29 @@ def test_two_replay_deliveries_never_share_an_outbox_key():
 
     assert replay_delivery_id("nightly:2027-01-01", "e1") != replay_delivery_id("nightly", "2027-01-01:e1")
     assert replay_delivery_id("nightly", "e1") == replay_delivery_id("nightly", "e1")
+
+
+async def test_a_stored_message_is_asked_what_its_live_intake_asks(monkeypatch):
+    """The connector toggle decides for both, and only the server's marker brings an event under it."""
+    from config.settings import settings
+    from journeys.comms.ingest import ingest_normalized_events
+
+    def toggle(on: bool) -> None:
+        monkeypatch.setattr(settings, "ingress_consent", replace(
+            settings.ingress_consent, connector_comms_consent_enforcement_enabled=on))
+
+    message = {"event_type": "email_delivered", "external_id": "m-1", "occurred_at": RECEIVED.isoformat(),
+               "properties": {"provider": "sendgrid", "channel": "email", "message_id": "m-1"}}
+    monkeypatch.setattr(settings, "consent_authority", replace(
+        settings.consent_authority, authoritative_consent_enforcement_enabled=True))
+    toggle(True)
+    await ingest_normalized_events(T, [message])
+    assert not repos._IN_MEMORY_STORES.get("bronze_sdk_events")  # live refuses it: nobody consented
+    toggle(False)
+    await ingest_normalized_events(T, [message])
+    row, = repos._IN_MEMORY_STORES["bronze_sdk_events"].values()
+    assert await readmission.replay_refusal(T, row["payload"]) is None
+    sdk = {**row["payload"], "source": "sdk", "connector_ingress": None}
+    assert await readmission.replay_refusal(T, sdk) == readmission.CONSENT
+    toggle(True)
+    assert await readmission.replay_refusal(T, row["payload"]) == readmission.CONSENT
