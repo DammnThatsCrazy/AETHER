@@ -14,7 +14,7 @@ since_version: 0.1.0
 
 ## Symptoms
 
-- `campaign_source_sync_total{status="auth_error"}` incrementing for a platform.
+- `campaign_source_sync_total{status="error"}` incrementing for a platform.
 - `CampaignSourceSyncFailed` alert fires.
 - Connector health endpoint returns `"status": "auth_error"`.
 

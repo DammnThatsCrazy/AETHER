@@ -112,6 +112,6 @@ For UTM-based resolution of SDK touchpoints, apply the following tracking templa
   synchronization or credential health can succeed.
 - Google Ads additionally requires the provider SDK; if it is absent, the
   connector reports the dependency as unavailable.
-- Connector credentials must be re-authorized when platform tokens expire. No alert covers a stale source; check `last_sync_at` on its health endpoint.
+- Connector credentials must be re-authorized when platform tokens expire. Nothing runs scheduled or queued syncs yet. No alert covers a stale source; check `last_sync_at` on its health endpoint.
 - Provider APIs impose rate limits; connectors use exponential backoff and respect `Retry-After` headers.
 - Historical data import is bounded by each platform's retention window (typically 36 months).

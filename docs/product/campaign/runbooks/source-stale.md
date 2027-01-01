@@ -12,6 +12,8 @@ since_version: 0.1.0
 
 **Trigger:** a tenant reports old spend data, or a source's `last_sync_at` is older than its threshold below. No alert covers this.
 
+> Nothing runs scheduled or queued campaign syncs yet. `POST /v1/campaign-sources/<source_id>/sync` only records the request.
+
 ## Symptoms
 
 - `last_sync_at` on `GET /v1/campaign-sources/<source_id>/health` is older than the threshold.

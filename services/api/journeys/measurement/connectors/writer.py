@@ -20,7 +20,7 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID
 
-from shared.logger.logger import get_logger, log_event, metrics
+from shared.logger.logger import get_logger, log_event
 
 from journeys.campaign.registry import CampaignRegistryService
 from journeys.measurement.repositories.spend_repo import SpendRepository
@@ -213,11 +213,6 @@ class CampaignMeasurementWriter:
                 log_event(logger, logging.ERROR, "spend_write_failed", error=error_msg, tenant_id=tenant_id)
                 result.errors.append(error_msg)
 
-        metrics.increment(
-            "campaign_source_sync_total",
-            labels={"platform": metrics_list[0].platform if metrics_list else "unknown",
-                  "status": "success" if result.success else "partial_failure"},
-        )
         log_event(logger, logging.INFO,
             "campaign_metrics_written",
             tenant_id=tenant_id,

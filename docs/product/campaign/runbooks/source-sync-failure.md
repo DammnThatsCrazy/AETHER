@@ -13,11 +13,11 @@ since_version: 0.1.0
 **Alert:** `CampaignSourceSyncFailed`  
 **Severity:** Warning
 
-> This alert cannot fire today: it watches `status="error"`, but the writer reports only `success` or `partial_failure`. Use the signs below.
+> Nothing runs scheduled or queued campaign syncs yet. `POST /v1/campaign-sources/<source_id>/sync` only records the request, so this alert stays quiet until a sync worker exists.
 
 ## Symptoms
 
-- `campaign_source_sync_total{status="partial_failure"}` is rising
+- `campaign_source_sync_total{status="error"}` rate > 0 for 15+ minutes
 - `last_sync_at` on the source is past its [stale threshold](source-stale.md)
 - Tenant reports missing spend data in Campaign 360
 

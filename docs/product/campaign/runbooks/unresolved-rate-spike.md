@@ -52,5 +52,5 @@ curl -X POST /v1/kyber/measurement/campaign/tenant/{tenant_id}/reprocess \
 ```
 campaign_resolution_total{status="resolved"} rate recovering
 campaign_mapping_review_open count decreasing
-campaign_spend_mapping_rate > 0.9
+spend_mapping_rate on GET /v1/campaign-quality > 0.9
 ```
