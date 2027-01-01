@@ -81,3 +81,14 @@ def test_control_gates_and_selected_builds_are_checks() -> None:
     assert checks["control-gates"]["run"] == ["python scripts/ci_control_gates.py"]
     assert checks["build-selected"]["base"] is True
     assert checks["build-selected"]["run"] == ["python scripts/ci_build_selected.py"]
+
+
+def test_functionality_proof_does_not_repeat_ci_on_development() -> None:
+    """ci.yml runs on development pushes and has the same gating commands as checks."""
+    workflows = ROOT / ".github/workflows"
+    proof = yaml.safe_load((workflows / "functionality-proof.yml").read_text(encoding="utf-8"))
+    ci = yaml.safe_load((workflows / "ci.yml").read_text(encoding="utf-8"))
+    checks = yaml.safe_load((ROOT / "config/ci/ownership.yaml").read_text(encoding="utf-8"))["checks"]
+    assert proof[True]["push"]["branches"] == ["staging", "main"]
+    assert "development" in ci[True]["push"]["branches"]
+    assert {"functionality-proof", "kyber-web-e2e"} <= {check["id"] for check in checks}

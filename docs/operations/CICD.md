@@ -39,7 +39,7 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:786963888bd5b468b72c881e4241adb28a5955d06602f5fd4c60a9a1656e579a"
+  ".github/workflows/": "sha256:934718fa12ea44bffddc043389b446e6e70e312a25fa610de994f5632ecf36c9"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
@@ -403,8 +403,9 @@ to `staging`, and `staging` to `main`, with merge commits, so after a promotion
 `development` is an ancestor of `staging` and `staging` is an ancestor of `main`. Every merge to `main`
 deploys the production web app (`amplify-status-production.yml`); production
 backend delivery stays a deliberate, approved promotion. Push-time verification
-(`ci`, functionality proof, infrastructure plan and production-equivalent CI) runs on all three branches so
-each gate has its own evidence; `repo-health`, whose integration authority gates
+(`ci`, infrastructure plan and production-equivalent CI) runs on all three branches so
+each gate has its own evidence; the functionality proof runs on `staging` and `main`, because on
+`development` the `functionality-proof` and `kyber-web-e2e` checks in `ci` run the same commands; `repo-health`, whose integration authority gates
 delivery, runs on `staging` and `main`.
 
 `development-web.yml` builds the persistent Aether web app on the GitHub runner

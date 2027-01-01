@@ -110,8 +110,9 @@ checks:
     # The gating jobs of the legacy pipeline (lint, typecheck, test, contracts, sdk,
     # fixtures, runner, build). Its smoke jobs end in `|| echo` and cannot fail, so
     # they gate nothing and are not ported. The marketing sites' and the web SDK's own
-    # tests run in their registry suites, which the same paths select; Playwright e2e and graph move to the
-    # post-merge tier (see the retirement ledger).
+    # tests run in their registry suites, which the same paths select, and Playwright e2e runs in the
+    # `kyber-web-e2e` check. Pushes to `development` rely on these checks alone; the
+    # legacy workflow still runs on staging and main (see the retirement ledger).
     include: ["tests/e2e/proof/**", "apps/marketing-aether/**", "apps/marketing-olympus/**",
               "apps/demo/**", "apps/docs/**", "apps/status/**", "packages/sdk/web/**",
               "packages/shared/**", "packages/config/**", "pnpm-lock.yaml",
