@@ -10,6 +10,10 @@ same ``valid_from`` / ``valid_to`` as source-authority rules, so an answer for a
 past moment uses the key of that moment; a stored key without them stays in
 force as before. The ledger index serves the count of graph changes that rest on
 given source events.
+
+Built with ``CONCURRENTLY`` outside the migration transaction so a large live
+table stays writable. A build that was cut off leaves an unusable index: drop it,
+then run the migration again.
 """
 from __future__ import annotations
 
@@ -35,12 +39,14 @@ def upgrade() -> None:
                "ON source_inventory_snapshots (tenant_id)")
     op.execute("ALTER TABLE observation_equivalence_keys ADD COLUMN IF NOT EXISTS valid_from TIMESTAMPTZ, "
                "ADD COLUMN IF NOT EXISTS valid_to TIMESTAMPTZ")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_graph_mutation_ledger_tenant_source_event "
-               "ON graph_mutation_ledger (tenant_id, source_event_id) WHERE source_event_id IS NOT NULL")
+    with op.get_context().autocommit_block():
+        op.execute("CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_graph_mutation_ledger_tenant_source_event "
+                   "ON graph_mutation_ledger (tenant_id, source_event_id) WHERE source_event_id IS NOT NULL")
 
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS ix_graph_mutation_ledger_tenant_source_event")
+    with op.get_context().autocommit_block():
+        op.execute("DROP INDEX CONCURRENTLY IF EXISTS ix_graph_mutation_ledger_tenant_source_event")
     op.execute("ALTER TABLE observation_equivalence_keys DROP COLUMN IF EXISTS valid_to, "
                "DROP COLUMN IF EXISTS valid_from")
     op.execute("DROP TABLE IF EXISTS source_inventory_snapshots")

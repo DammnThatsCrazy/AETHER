@@ -13,6 +13,10 @@ insert fail before a second raw row exists; the writer then reads the winner.
 
 ``ix_bronze_provider_raw_record_id`` serves the replay paths, which find the raw
 record behind a canonical event by the record id the event carries.
+
+Built with ``CONCURRENTLY`` outside the migration transaction so a large live
+table stays writable. A build that was cut off leaves an unusable index: drop it,
+then run the migration again.
 """
 
 from __future__ import annotations
@@ -25,22 +29,22 @@ branch_labels = None
 depends_on = None
 
 
+_INDEXES = (
+    ("ux_bronze_provider_raw_account_key", "UNIQUE INDEX",
+     "bronze_provider_records (tenant_id, (data->>'idempotency_key')) "
+     "WHERE data->'payload'->>'bronze_key_scope' = 'account'"),
+    ("ix_bronze_provider_raw_record_id", "INDEX",
+     "bronze_provider_records (tenant_id, (data->'payload'->>'record_id'))"),
+)
+
+
 def upgrade() -> None:
-    op.execute(
-        """
-        CREATE UNIQUE INDEX IF NOT EXISTS ux_bronze_provider_raw_account_key
-        ON bronze_provider_records (tenant_id, (data->>'idempotency_key'))
-        WHERE data->'payload'->>'bronze_key_scope' = 'account'
-        """
-    )
-    op.execute(
-        """
-        CREATE INDEX IF NOT EXISTS ix_bronze_provider_raw_record_id
-        ON bronze_provider_records (tenant_id, (data->'payload'->>'record_id'))
-        """
-    )
+    with op.get_context().autocommit_block():
+        for name, kind, on in _INDEXES:
+            op.execute(f"CREATE {kind} CONCURRENTLY IF NOT EXISTS {name} ON {on}")
 
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS ix_bronze_provider_raw_record_id")
-    op.execute("DROP INDEX IF EXISTS ux_bronze_provider_raw_account_key")
+    with op.get_context().autocommit_block():
+        for name, _, _ in reversed(_INDEXES):
+            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
