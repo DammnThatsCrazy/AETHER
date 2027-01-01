@@ -481,6 +481,16 @@ class AccountLifecycleService:
             count = await ProvidersRepository().delete_by_entity("tenant_id", tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
+        if name == "financial_accounts":
+            from actions.agentic_observability.financial_accounts import disconnect_all
+            count = await disconnect_all(tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
+        if name == "web3_campaign_policy":
+            from journeys.measurement.web3_policy import Web3PolicyRepository
+            count = int(await Web3PolicyRepository().forget(tenant_id))
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
         if name == "webhook_delivery_claims":
             from journeys.notification_intelligence.customer_webhook_delivery import (
                 CustomerWebhookDeliveryRepository,

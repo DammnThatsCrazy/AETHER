@@ -37,7 +37,7 @@ source_hashes:
   "services/api/journeys/measurement/refresh_web3.py": "sha256:c6405818480aac1a59803c9295dbe341a54c151e177f33c7cd6d47a7b13ee612"
   "services/api/journeys/measurement/web3_actions.py": "sha256:5a102041a982147ff5e6c90efb182566227bd3cc1c0f6bcc072962716a083c79"
   "services/api/journeys/measurement/web3_campaign.py": "sha256:b8e66ff50b604f464eadc96de433c97bfd3e80312c0affb2f671cb8f85605a1c"
-  "services/api/journeys/measurement/web3_policy.py": "sha256:fd799e0cc7edb29875aa8d9854464eee73a4be28f59058e3761ad50ac0bc6ccf"
+  "services/api/journeys/measurement/web3_policy.py": "sha256:19c7c682142c66ed934351336b823085b8cc7facc6ba3e255921310b2541f7f6"
   "services/api/journeys/measurement/web3_receipts.py": "sha256:6c5d5d82f9e7d8b6dc344b2a6986053a6cb3e7adf1f5760c60c94461768af558"
   "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:25cb6d0075fe91fb31e8461b21a87fcd55ef4b5952b6b6752aefc50b74eabe47"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
@@ -152,6 +152,8 @@ same two campaign reads for the CLI and MCP.
 The `web3_campaign_refresh` worker rechecks each enabled policy at its
 interval. It runs only where `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED` is set.
 It is off by default. Without it, use the command below.
+Each check also covers one interval before the window, and what was still pending
+at the last check up to a week ago, so a late confirmation is not missed.
 A transaction decided at least an hour after it was reported is not read again
 until the rules change. An action still without a price is. Actions on a network
 the policy no longer names stop counting when their time is checked again.

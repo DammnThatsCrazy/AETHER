@@ -342,6 +342,8 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
             continue
         elif reader == "account" and (address := ADDRESSES.get(case.get("feed", {}).get("provider"))):
             origins[name] = settings[address]
+        elif reader == "transfer" and case.get("feed", {}).get("provider") == "privy":
+            origins[name] = [settings["PRIVY_APP_ID"], settings["PRIVY_WALLET_ID"]]
         elif reader not in {"account", "payment", "transfer"}:
             raise ValueError("expected account, export, windowed MCP or preview fixture")
     start, stop = start.astimezone(timezone.utc), stop.astimezone(timezone.utc)

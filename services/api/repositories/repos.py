@@ -2305,6 +2305,10 @@ class AdminRepository(BaseRepository):
     def __init__(self) -> None:
         super().__init__("tenants")
 
+    async def is_suspended(self, tenant_id: str) -> bool:
+        """Scheduled work for a tenant stops here, for example while its deletion waits."""
+        return ((await self.find_by_id(tenant_id)) or {}).get("status") == "suspended"
+
 
 class APIKeyRepository(BaseRepository):
     """API key storage (hashed keys in production)."""

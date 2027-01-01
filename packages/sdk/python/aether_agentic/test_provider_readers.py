@@ -229,6 +229,31 @@ def test_transfer_reader_accepts_only_its_reviewed_mapping():
             transfer_plan(*arguments)
 
 
+def test_a_checkpoint_belongs_to_one_privy_wallet(tmp_path):
+    from datetime import timedelta
+
+    from aether_agentic.feed_sync import sync_windows
+
+    start = datetime.fromtimestamp(MS // 1000, timezone.utc)
+    read_by = []
+
+    def run(wallet):
+        async def collect(*_):
+            read_by.append(wallet)
+            return True
+
+        with use_settings({**PRIVY, "PRIVY_WALLET_ID": wallet}):
+            return asyncio.run(sync_windows(tmp_path / "progress", transfer_plan("privy", "base", "usdc"), collect,
+                                            tenant="t", destination="https://x.test", base=tmp_path, start=start,
+                                            stop=start + timedelta(hours=1), hours=1))
+
+    run("w1")
+    run("w1")
+    with pytest.raises(ValueError, match="does not match"):
+        run("w2")
+    assert read_by == ["w1"]
+
+
 def test_coinbase_key_signs_each_request(monkeypatch):
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519
@@ -243,6 +268,10 @@ def test_coinbase_key_signs_each_request(monkeypatch):
     raw = base64.urlsafe_b64decode(signature + "==")
     der = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
     key.public_key().verify(der, f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
+    # A single-line form field drops them, or puts spaces in their place.
+    for kind in ("ec", "rsa"):
+        for gap in ("", " "):
+            assert signed_token(pem(kind)[1].replace("\n", gap), {"a": 1}).count(".") == 2
     assert json.loads(base64.urlsafe_b64decode(claims + "=="))["uri"] == "GET api.coinbase.com/path"
     edwards = ed25519.Ed25519PrivateKey.generate()
     seed = edwards.private_bytes_raw() + edwards.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)

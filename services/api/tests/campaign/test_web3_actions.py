@@ -516,6 +516,38 @@ async def test_unpriced_actions_never_starve_the_transactions_after_them(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_a_receipt_pending_at_a_daily_check_is_read_again_the_next_day(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import check_tenant
+
+    client, _, build = await prepared(monkeypatch, interval_minutes=1440)
+    final, now = client.execute, NOW + timedelta(minutes=1)
+
+    async def young(chain, method, params, vm_type="evm"):
+        return {"result": "0x10"} if method == "eth_blockNumber" else await final(chain, method, params, vm_type)
+
+    client.execute = young
+    assert (await check_tenant("tenant", now, worker=build))["counts"] == {"pending": 1}
+    client.execute = final
+    assert (await check_tenant("tenant", now + timedelta(days=1), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_suspended_workspace_is_not_checked(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import check_once
+    from repositories.repos import AdminRepository
+
+    client, _, build = await prepared(monkeypatch)
+    await AdminRepository().insert("tenant", {"status": "suspended"})
+    assert await check_once(NOW + timedelta(hours=2), worker=build) == 0 and not client.calls
+    await AdminRepository().update("tenant", {"status": "active"})
+    assert await check_once(NOW + timedelta(hours=2), worker=build) == 1
+
+
+@pytest.mark.asyncio
 async def test_two_workers_cannot_both_take_the_first_check(monkeypatch):
     from datetime import timedelta
 

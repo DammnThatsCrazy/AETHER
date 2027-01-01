@@ -41,6 +41,10 @@ are preserved as detached retention stubs with a pseudonymous tenant reference
 and a legal-obligation reason; they are not treated as ordinary application
 data.
 
+Connected financial accounts are erased with their stored keys, and so are the
+rules for on-chain campaign actions. Their scheduled checks stop as soon as the
+tenant is suspended and resume if the deletion is cancelled.
+
 When the `dsr_erasure_markers` domain is processed, a tenant-level erasure
 fence is written first (it holds no subject data and outlives the tenant), the
 deletion is copied to the erasure journal in object storage

@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import secrets
 import time
 
@@ -21,7 +22,10 @@ def _private_key(material: str):
 
     # A PEM pasted into one environment line often keeps its line breaks as \n.
     text = material.replace("\\n", "\n").strip()
-    if text.startswith("-----BEGIN"):
+    if block := re.search(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----)(.+?)(-----END [A-Z ]*PRIVATE KEY-----)", text, re.DOTALL):
+        # A single-line field drops the line breaks, so they are made again.
+        body = "".join(block[2].split())
+        text = "\n".join([block[1], *(body[at:at + 64] for at in range(0, len(body), 64)), block[3]])
         key = load_pem_private_key(text.encode(), password=None)
     else:
         raw = base64.b64decode(text, validate=True)

@@ -263,6 +263,34 @@ async def test_history_beyond_the_reach_of_a_busy_wallet_is_a_gap_and_newer_acti
     assert read[-1][1] == NOW + timedelta(hours=1) - lag
 
 
+async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys(bridge, monkeypatch):
+    from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository
+    from journeys.measurement.web3_receipts import Policy
+    from repositories.repos import AdminRepository
+    from tenancy.account_lifecycle.service import AccountLifecycleService
+
+    monkeypatch.setattr(accounts, "MAX_CONNECTIONS", 3)
+    rows = [await connected() for _ in range(3)]
+    kept = accounts.credential_ref("other")
+    await credential_service.rotate("t2", kept, accounts.ApiKeyCredential(api_key="{}"))
+    route = {"kind": "swap", "chain": "1", "contract": "0x" + "1" * 40, "asset": {"asset_id": "eth", "decimals": 18}}
+    await Web3PolicyRepository().save("t1", PolicyInput(policy=Policy(actions=[route])), "admin")
+    await AdminRepository().insert("t1", {"status": "active", "name": "Acme"})
+    service = AccountLifecycleService(now_factory=lambda: NOW)
+    workflow = await service.request_deletion(tenant_id="t1", actor_id="user", idempotency_key=uuid4().hex, reauth_evidence={
+        "verified": True, "method": "mfa", "evidence_id": "e", "verified_at": NOW.isoformat(), "assurance_level": "step_up",
+        "provider": "test"})
+    assert await accounts.sync_due() == 0 and not [c for c in bridge.calls if c.url.path == "/v0/transfers"]
+    done = await service.process_retry(workflow["id"], tenant_id="t1", now=NOW + timedelta(days=31))
+    domains = done["erasure_manifest"]["domains"]
+    assert domains["financial_accounts"]["records_affected"] == 3 and domains["web3_campaign_policy"]["records_affected"] == 1
+    assert await accounts.FinancialConnectionRepository().all("t1") == [] and await Web3PolicyRepository().read("t1") is None
+    for row in rows:
+        assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None
+    assert await credential_service.reveal("t2", kept) is not None
+    await credential_service.delete("t2", kept)
+
+
 async def test_a_value_that_returns_after_a_correction_is_a_new_statement(bridge, reports):
     from actions.agentic_observability.financial_analytics import superseded
 

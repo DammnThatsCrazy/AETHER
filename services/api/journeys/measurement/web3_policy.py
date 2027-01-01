@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from journeys.measurement.refresh_web3 import refresh_window
 from journeys.measurement.web3_receipts import Policy, ReceiptWorker
-from repositories.repos import TenantOwnedRepository
+from repositories.repos import AdminRepository, TenantOwnedRepository
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.measurement.web3_policy")
@@ -80,10 +80,15 @@ async def check_tenant(tenant: str, now: datetime, *, repository=None, worker=Re
         return None
     result: dict = {"started_at": now.isoformat()}
     job = worker(tenant, Policy.model_validate(row["policy"]))
+    # What was pending at the last check is read once more, however long ago that was within a week.
+    since = now - timedelta(hours=row["window_hours"])
+    if row["checked_at"]:
+        since = min(since, max(datetime.fromisoformat(row["checked_at"]), now - timedelta(days=7)))
+    since -= timedelta(minutes=row["interval_minutes"])
     try:
         async with asyncio.timeout(PASS_S):
             result["counts"] = await refresh_window(
-                job, now - timedelta(hours=row["window_hours"]), now, scheduled=True)
+                job, since, now, scheduled=True)
         result["state"] = "partial" if result["counts"].keys() & {"unavailable", "malformed"} else "complete"
     except TimeoutError:
         result["state"] = "continues"
@@ -104,6 +109,8 @@ async def check_tenant(tenant: str, now: datetime, *, repository=None, worker=Re
 async def check_once(now: datetime | None = None, **options) -> int:
     done = 0
     for tenant in await Web3PolicyRepository().distinct_tenant_ids():
+        if await AdminRepository().is_suspended(tenant):
+            continue
         # Earlier tenants can take minutes, so each check starts at its own time.
         done += await check_tenant(tenant, now or datetime.now(timezone.utc), **options) is not None
     return done

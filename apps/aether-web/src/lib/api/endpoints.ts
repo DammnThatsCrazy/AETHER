@@ -541,6 +541,9 @@ export type SemanticNodeOverlay = z.infer<typeof semanticNodeOverlaySchema>;
 export type SemanticOverlayResponse = z.infer<typeof semanticOverlaySchema>;
 
 // ─── API ─────────────────────────────────────────────────────────────────────
+/** The server gives a provider 40 seconds to answer, so the browser waits longer than that. */
+const PROVIDER_WAIT = { timeout: 60_000 };
+
 export const api = {
 
   demoSeed: {
@@ -1513,11 +1516,11 @@ export const api = {
     /** Accounts Aether reads itself. The key goes in once and never comes back. */
     financialAccounts: () => restClient.get('/v1/observability/financial-accounts', financialAccounts),
     connectFinancialAccount: (body: Record<string, unknown>) =>
-      restClient.post('/v1/observability/financial-accounts', financialAccount, body),
+      restClient.post('/v1/observability/financial-accounts', financialAccount, body, PROVIDER_WAIT),
     syncFinancialAccount: (id: string) =>
-      restClient.post(`/v1/observability/financial-accounts/${encodeURIComponent(id)}/sync`, financialAccount, {}),
+      restClient.post(`/v1/observability/financial-accounts/${encodeURIComponent(id)}/sync`, financialAccount, {}, PROVIDER_WAIT),
     changeFinancialAccount: (id: string, body: Record<string, unknown>) =>
-      restClient.patch(`/v1/observability/financial-accounts/${encodeURIComponent(id)}`, financialAccount, body),
+      restClient.patch(`/v1/observability/financial-accounts/${encodeURIComponent(id)}`, financialAccount, body, PROVIDER_WAIT),
     disconnectFinancialAccount: (id: string) =>
       restClient.delete(`/v1/observability/financial-accounts/${encodeURIComponent(id)}`, z.object({ disconnected: z.boolean() })),
     feedEvidence: (id: string) => restClient.get(

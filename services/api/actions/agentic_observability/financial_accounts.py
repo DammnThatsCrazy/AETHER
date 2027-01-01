@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation
 from graph.onchain.rpc_gateway import RPCGateway
 from repositories.lake import BronzeRepository
-from repositories.repos import TenantOwnedRepository
+from repositories.repos import AdminRepository, TenantOwnedRepository
 from shared.credentials.service import credential_service
 from shared.credentials.types import ApiKeyCredential
 from shared.logger.logger import get_logger, metrics
@@ -307,6 +307,15 @@ async def disconnect(tenant: str, connection: str) -> bool:
     return removed
 
 
+async def disconnect_all(tenant: str) -> int:
+    """Remove every account of a workspace that is being erased. A repeated call continues."""
+    repository, removed = FinancialConnectionRepository(), 0
+    while rows := await repository.all(tenant):
+        for row in rows:
+            removed += await disconnect(tenant, row["id"])
+    return removed
+
+
 def sources(row: dict, values: dict[str, str]) -> dict[str, dict]:
     """The reviewed readers of one connection, by a short stable name."""
     provider, found = row["provider"], {}
@@ -570,6 +579,8 @@ async def forget_keys(tenant: str, connections: list[str]) -> None:
 async def sync_due(now: datetime | None = None) -> int:
     done, repository = 0, FinancialConnectionRepository()
     for tenant in await repository.distinct_tenant_ids():
+        if await AdminRepository().is_suspended(tenant):
+            continue
         for row in await repository.all(tenant):
             # Earlier accounts can take minutes, so each claim starts at its own time.
             if _due(row, now or datetime.now(timezone.utc)):
