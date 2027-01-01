@@ -474,6 +474,24 @@ same call, the attempt keeps the server's values and lists the client's own unde
 `client_reported`. See
 [EXECUTION_EXPLAIN_API](../../docs/reference/api/EXECUTION_EXPLAIN_API.md).
 
+## On-chain campaign reads
+
+Read a campaign's verified on-chain results, and what its wallets did next:
+
+```sh
+aether campaigns web3 CAMPAIGN_ID --start 2026-10-01 --end 2026-10-31 --json
+aether campaigns web3-finance CAMPAIGN_ID --start 2026-10-01 --end 2026-10-31 --followup-days 30 --json
+```
+
+MCP hosts get `campaigns_web3` and `campaigns_web3_finance`. Both need
+`campaign:read`, the second also needs `read`, and neither is offered to
+delegated OAuth sessions. `web3` counts only actions the workspace approved and
+a chain confirmed. `web3-finance` joins those wallets to the financial reports
+Aether holds. It shows a sequence in time, never proof that the campaign caused
+the activity. Wallets whose people did not consent to financial activity are
+counted in `wallets.verified` and nothing else about them is shown. See
+[WEB3_CAMPAIGN_REPORTING](../../docs/reference/api/WEB3_CAMPAIGN_REPORTING.md).
+
 ## Campaign attribution reads
 
 Ask why a campaign was credited, with the same numbers the Campaign 360 page

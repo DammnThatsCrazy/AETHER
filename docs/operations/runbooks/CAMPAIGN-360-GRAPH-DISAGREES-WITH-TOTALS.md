@@ -17,7 +17,7 @@ reviewed_source_commits:
   - {'commit': '29fe907c', 'reason': 'Reviewed 29fe907 and 336b6e0: structural anchor edges now carry layer null and no weight and are omitted when relationship_layers is requested; campaign list pagination is keyset and filter-bound. Graph truncation limits and node-count diagnosis here are unchanged; no body change.'}
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:d4002144cf1d138e10ca0f7e1b9118b89373e02e8d33f5ced3046ea6cc710136"
-  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
+  "services/api/journeys/campaign/routes.py": "sha256:7a97ac29ecd73b138ac0311e7e5e448f0e5f56eb4d5aee33b131605db9b683ff"
 ---
 
 # Runbook — Graph Results Disagree With Campaign Totals

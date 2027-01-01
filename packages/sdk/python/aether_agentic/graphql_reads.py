@@ -1,12 +1,12 @@
 """Read one reviewed GraphQL query. Mutations and subscriptions never leave the process."""
 from __future__ import annotations
 
-import os
 import re
 
 from aether_agentic.connector_engine import INTROSPECTION
 from aether_agentic.http_reads import Pages, authorize, https_target, read_json
 from aether_agentic.mcp_feed import _key, _read
+from aether_agentic.settings import settings
 
 _TOKEN = re.compile(r'"""(?:\\"""|(?!""").)*"""|"(?:\\.|[^"\\\n])*"|#[^\n]*|[_A-Za-z][_0-9A-Za-z]*|\S', re.S)
 
@@ -43,7 +43,7 @@ def require_query(text: str) -> str:
 
 def _client():
     import httpx
-    return httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=os.getenv("AETHER_REST_TRUST_ENV") == "1")
+    return httpx.AsyncClient(follow_redirects=False, timeout=30, trust_env=settings.get("AETHER_REST_TRUST_ENV") == "1")
 
 
 async def _post(client, target, headers, query, variables):

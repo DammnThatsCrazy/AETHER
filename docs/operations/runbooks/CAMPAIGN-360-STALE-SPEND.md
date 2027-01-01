@@ -17,7 +17,7 @@ reviewed_source_commits:
     reason: "Reviewed Workstream D: the overview now reads credits for its own window and reports credit_state, and the additive attribution reader routes and graph view read credits only; connector freshness and spend reads diagnosed by this runbook are unchanged."
 source_hashes:
   "services/api/journeys/campaign/exploration.py": "sha256:d4002144cf1d138e10ca0f7e1b9118b89373e02e8d33f5ced3046ea6cc710136"
-  "services/api/journeys/campaign/routes.py": "sha256:8a84029361c05762ceec85530e29e0dd91cc7bcedd20adb88dbdc196b09fff73"
+  "services/api/journeys/campaign/routes.py": "sha256:7a97ac29ecd73b138ac0311e7e5e448f0e5f56eb4d5aee33b131605db9b683ff"
 ---
 
 # Runbook — Stale Spend Warning (Campaign 360)

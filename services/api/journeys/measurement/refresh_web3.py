@@ -1,4 +1,4 @@
-"""Recheck an explicit tenant/window of SDK observations with a trusted route policy."""
+"""Recheck an explicit tenant/window of SDK observations with a trusted policy."""
 
 from collections import Counter
 
@@ -11,28 +11,38 @@ from journeys.measurement.web3_campaign import (
     eligible,
     receipt_key,
 )
+from journeys.measurement.web3_actions import tx_key
 from journeys.measurement.web3_receipts import ReceiptWorker
+from shared.common.common import parse_event_time
 
 
-async def refresh_window(worker: ReceiptWorker, start, end) -> dict:
+async def refresh_window(worker: ReceiptWorker, start, end, *, scheduled: bool = False) -> dict:
     if not start or not end or start >= end:
         raise ValueError("an explicit increasing UTC interval is required")
     async with campaign_snapshot() as snapshot:
         rows = await activity_rows(worker.tenant, start, end, snapshot)
     if len(rows) > LIMIT:
         raise ValueError("narrow the interval before processing")
-    hashes = {
-        r["tx_hash"].lower()
+    reported = {
+        (chain, tx_key(r["tx_hash"], chain)): parse_event_time(r["occurred_at"])
         for r in rows
         if eligible(r, worker.tenant)
         and r.get("activity_type") in TX
         and receipt_key(r)
-        and chain_id(r.get("chain_id")) == str(worker.route.source.chain)
+        and (chain := chain_id(r.get("chain_id")))
     }
-    counts = Counter()
-    for tx in sorted(hashes):
-        proof = await worker.refresh(tx)
+    found = {key: at for key, at in reported.items() if key[0] in worker.policy.chains}
+    counts, read = Counter(), {}
+    if scheduled:
+        # The stored policy is all a tenant approves, so a network it left no longer counts.
+        counts["unsupported"] = await worker.retire(reported.keys() - found.keys())
+        settled, read = await worker.settled(found)
+        counts["settled"] = len(settled)
+        found = found.keys() - settled
+    # The longest unread comes first, so a pass that runs out of time never starves the rest.
+    for chain, tx in sorted(found, key=lambda key: (read.get(key, ""), key)):
+        proof = await worker.refresh(tx, chain)
         counts[proof["status"]] += 1
         if proof["status"] == "finalized" and "usd" not in proof:
             counts["unpriced"] += 1
-    return dict(counts)
+    return dict(+counts)

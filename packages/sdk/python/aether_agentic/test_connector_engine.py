@@ -571,6 +571,7 @@ def _accounts(monkeypatch):
     monkeypatch.setenv("DERIBIT_CLIENT_SECRET", "local-test-secret")
     monkeypatch.setenv("HYPERLIQUID_USER", "0x" + "1" * 40)
     monkeypatch.setenv("DYDX_ADDRESS", "dydx1" + "q" * 38)
+    monkeypatch.setenv("LIGHTER_ACCOUNT", "11")
 
 
 POSITION_PAGES = {
@@ -598,6 +599,10 @@ POSITION_PAGES = {
         "ETH-PERP", "ETH"),
     "alpaca": ([{"symbol": "AAPL", "side": "short", "qty": "2", "avg_entry_price": "100", "current_price": "110",
                  "market_value": "-220", "unrealized_pl": "-20"}], "AAPL", "shares"),
+    "lighter": ({"code": 200, "accounts": [{"positions": [
+        {"symbol": "ETH", "sign": -1, "position": "2", "avg_entry_price": "100", "position_value": "220",
+         "unrealized_pnl": "-20", "liquidation_price": "0"}], "total_asset_value": "50",
+        "cross_maintenance_margin_requirement": "11"}]}, "ETH-PERP", "ETH"),
 }
 
 
@@ -613,7 +618,7 @@ def test_position_snapshots(monkeypatch, provider):
     assert position["dimensions"]["instrument"] == instrument and position["metrics"]["quantity"] == "-2"
     assert position["metric_units"]["quantity"] == unit and position["metrics"]["entry_price"] == "100"
     assert summary["metrics"]["open_positions"] == "1" and summary["metrics"]["unlisted_positions"] == "0"
-    if provider in {"hyperliquid", "okx", "deribit", "dydx", "alpaca"}:
+    if provider in {"hyperliquid", "okx", "deribit", "dydx", "alpaca", "lighter"}:
         # No venue value means unknown. It must not become a liquidation price of zero.
         assert "liquidation_price" not in position["metrics"]
     assert "local-test" not in str(rows) and "1" * 40 not in str(rows)

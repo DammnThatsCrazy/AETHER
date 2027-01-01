@@ -15,7 +15,7 @@ toc_depth: 3
 reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
+  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
   "services/api/intelligence/intelligence/decision_models.py": "sha256:2009bb35ad702c39966fc04bf37bba675ebf6f60f3031cb00f267d3e6d14c64f"
   "services/api/intelligence/intelligence/lineage.py": "sha256:4f1e4c163e35c4aae9a4bc2365aebb2efff54ecb71754274f06c3de2bba0bd17"
   "services/api/intelligence/intelligence/ooda_engine.py": "sha256:e029e43ee23fe742c4ad33a5023e5b04d66e2003a3b655ab177d4567747b92de"

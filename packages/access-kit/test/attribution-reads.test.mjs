@@ -35,6 +35,8 @@ const OPS = {
   'attribution.conversions': 'attribution_conversions',
   'attribution.campaign_graph': 'attribution_campaign_graph',
   'attribution.coverage': 'attribution_coverage',
+  'campaigns.web3': 'campaigns_web3',
+  'campaigns.web3_finance': 'campaigns_web3_finance',
 };
 
 const explainBody = {
@@ -53,7 +55,7 @@ test('attribution operations need campaign:read and are kept off delegated sessi
     assert.equal(op.required_server_permission, 'campaign:read', id);
     assert.equal(op.delegated, false, id);
     assert.equal(op.mcp, mcp, id);
-    assert.match(op.cli, /^aether attribution /);
+    assert.match(op.cli, /^aether (attribution|campaigns) /);
   }
   assert.deepEqual([...ATTRIBUTION_READ_TOOL_NAMES].sort(), Object.values(OPS).sort());
 });
@@ -62,7 +64,7 @@ test('attribution reads are hidden from delegated callers and refused by name', 
   const delegatedIds = listOfferedOperations(delegatedEnv).map((op) => op.id);
   for (const id of Object.keys(OPS)) assert.equal(delegatedIds.includes(id), false, id);
   assert.equal(toolsFor(delegatedEnv).size, 0);
-  assert.equal(toolsFor(keyEnv).size, 4);
+  assert.equal(toolsFor(keyEnv).size, 6);
   const calls = captureFetch(t, explainBody);
   const refused = await (() => {
     const tools = new Map();
@@ -84,6 +86,8 @@ test('schemas reject unknown keys and out-of-range limits', async () => {
     ['attribution.campaign_graph', { campaign_id: 'cmp-1', max_edges: 1501 }],
     ['attribution.coverage', { campaign_id: 'cmp-1', start: 'yesterday' }],
     ['attribution.conversions', { campaign_id: 'cmp-1', limit: 201 }],
+    ['campaigns.web3', { campaign_id: 'cmp-1', followup_days: 30 }],
+    ['campaigns.web3_finance', { campaign_id: 'cmp-1', followup_days: 181 }],
   ];
   for (const [id, input] of bad) {
     await assert.rejects(invokeAccessOperation(id, input, keyEnv), /Invalid input/, `${id} ${JSON.stringify(input)}`);
@@ -100,6 +104,20 @@ test('explain calls the shared reader route, drops tenant_id and adds a deep lin
   assert.equal(result.data.credits[0].credit_id, 'cr-1');
   assert.equal(result.data.deep_link,
     '/campaigns/cmp%201?tab=attribution&conversion=conv%2F1&attribution_model=linear');
+});
+
+test('on-chain campaign reads call their routes and link back to the page', async (t) => {
+  const calls = captureFetch(t, { data: { state: 'available', tenant_id: 'tenant-private', gaps: [] } });
+  const input = { campaign_id: 'cmp 1', start: '2026-10-01', end: '2026-10-31' };
+  const report = await invokeAccessOperation('campaigns.web3', input, keyEnv);
+  assert.equal(calls[0].url.pathname, '/v1/campaigns/cmp%201/web3');
+  assert.equal(calls[0].url.searchParams.get('time_start'), '2026-10-01');
+  assert.equal(calls[0].url.searchParams.get('time_end'), '2026-10-31');
+  assert.equal('tenant_id' in report.data, false);
+  assert.equal(report.data.deep_link, '/campaigns/cmp%201?tab=overview&start=2026-10-01&end=2026-10-31');
+  await invokeAccessOperation('campaigns.web3_finance', { ...input, followup_days: 60 }, keyEnv);
+  assert.equal(calls[1].url.pathname, '/v1/campaigns/cmp%201/web3/finance');
+  assert.equal(calls[1].url.searchParams.get('followup_days'), '60');
 });
 
 test('graph posts the opt-in view with limits and the cursor', async (t) => {

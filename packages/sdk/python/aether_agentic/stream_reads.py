@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from collections import OrderedDict
 from decimal import Decimal
@@ -11,6 +10,7 @@ from decimal import Decimal
 from aether_agentic.assets import resolve_market
 from aether_agentic.http_reads import RateLimited, auth_headers, authorize, https_target
 from aether_agentic.mcp_feed import MCPFeed, _key, _read
+from aether_agentic.settings import settings
 
 MAX_MESSAGE = 1_048_576
 _SECRET = re.compile(r"password|secret|passphrase|private_?key|api_?key|signature|bearer|mnemonic", re.I)
@@ -113,7 +113,7 @@ def _setup(case: dict):
                    for k, v in match.items())):
         raise ValueError("name the message fields that carry records")
     messages = [subscribe]
-    if login := os.getenv(case["env"] + "_LOGIN"):
+    if login := settings.get(case["env"] + "_LOGIN"):
         messages.insert(0, json.loads(login))
     return feed, url, auth_headers(case["env"], {}), messages, match, sequence, seconds, limit
 
@@ -137,7 +137,7 @@ def _failed(message) -> bool:
 def _connect(url, headers):
     from websockets.asyncio.client import connect
     # The session's own proxy applies only when the operator allows it.
-    proxy = True if os.getenv("AETHER_STREAM_TRUST_ENV") == "1" else None
+    proxy = True if settings.get("AETHER_STREAM_TRUST_ENV") == "1" else None
     return connect(url, additional_headers=headers, max_size=MAX_MESSAGE, open_timeout=15, close_timeout=5, proxy=proxy)
 
 
@@ -151,7 +151,7 @@ class _Reader:
 
     async def prepare(self):
         """Exchange OAuth credentials before each connection, because a long follow outlives one token."""
-        if self.env and os.getenv(self.env + "_OAUTH_URL"):
+        if self.env and settings.get(self.env + "_OAUTH_URL"):
             import httpx
             async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
                 self.headers = await authorize(client, self.env, {})
@@ -219,7 +219,7 @@ async def capture_stream(case, scope, *, connect=_connect) -> list[dict]:
 
 async def _token(reader) -> None:
     """Report a token endpoint that is briefly unavailable as a lost connection. A refusal stays an error."""
-    if not reader.env or not os.getenv(reader.env + "_OAUTH_URL"):
+    if not reader.env or not settings.get(reader.env + "_OAUTH_URL"):
         return
     import httpx
 

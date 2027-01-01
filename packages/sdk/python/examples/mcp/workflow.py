@@ -73,6 +73,15 @@ async def run(args):
         from aether_agentic.payment_reads import payment_plan
         print(json.dumps(payment_plan(args.payment_plan), indent=2))
         return 0
+    if args.transfer_plan:
+        from aether_agentic.transfer_reads import transfer_plan
+        print(json.dumps(transfer_plan(*args.transfer_plan), indent=2))
+        return 0
+    if args.check_key:
+        from aether_agentic.key_checks import key_access
+        access = await key_access(args.check_key)
+        print(json.dumps({"provider": args.check_key, "access": access}))
+        return int(access == "can_act")
     if args.chain_plan:
         from aether_agentic.chain_reads import chain_plan
         print(json.dumps(chain_plan(*args.chain_plan), indent=2))
@@ -100,13 +109,15 @@ async def run(args):
         from aether_agentic.payment_reads import PAYMENTS
         from aether_agentic.position_reads import BALANCES, POSITIONS
         from aether_agentic.stream_reads import STREAMS
+        from aether_agentic.transfer_reads import TRANSFERS
         accounts = json.loads(Path(__file__).with_name("accounts.json").read_text())
         symbols = {name: list(VENUES[name] if name in VENUES else accounts[name]["feed"]["instruments"])
                    for name in SUPPORTED}
         print(json.dumps({**library, "live_public": list(PUBLIC_SOURCES), "measurement_guide": guide,
                           "account_history": symbols, "chain_history": [*EVM, "bitcoin", "solana"],
                           "streams": list(STREAMS), "position_snapshots": list(POSITIONS),
-                          "balance_snapshots": list(BALANCES), "payment_history": list(PAYMENTS)}, indent=2))
+                          "balance_snapshots": list(BALANCES), "payment_history": list(PAYMENTS),
+                          "transfer_history": list(TRANSFERS)}, indent=2))
         return 0
     if args.template:
         profile, provider = args.template
@@ -244,6 +255,8 @@ def main():
     mode.add_argument("--stream-plan", nargs=2, metavar=("VENUE", "SYMBOL"))
     mode.add_argument("--position-plan", nargs=2, metavar=("PROVIDER", "KIND"), help="KIND is positions or balances")
     mode.add_argument("--payment-plan", metavar="PROVIDER")
+    mode.add_argument("--transfer-plan", nargs="+", metavar="ARG", help="PROVIDER, and for privy also NETWORK ASSET")
+    mode.add_argument("--check-key", metavar="PROVIDER", help="ask the provider whether the local key can only read")
     mode.add_argument("--compare-plans", nargs=2, type=Path, metavar=("OLD", "NEW"))
     mode.add_argument("--discover", metavar="ENV_PREFIX")
     mode.add_argument("--check-plan", type=Path, help="read graph sources and report coverage without sending")

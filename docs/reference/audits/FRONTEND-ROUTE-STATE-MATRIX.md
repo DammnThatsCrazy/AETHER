@@ -47,6 +47,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/settings/data-exchange` | data-exchange settings, capabilities, artifact history | no | I | A | A | A | A | `data-exchange-section.test.tsx`, `data-exchange.spec.ts` |
 | `/settings/integrations` | tenant integration catalog and connections | yes | I | A | A | A | I | `settings-integrations-section.test.tsx` |
 | `/settings/integrations/connectors` | connector registry and connections | yes | I | A | A | A | I | `connectors-page.test.tsx` |
+| `/settings/integrations/financial-accounts` | connected read-only financial accounts and their progress | no | I | A | A | A | A | `financial-accounts-page.test.tsx` |
 | `/settings/integrations/trading-platforms` | trading coverage, platform label search, Dune label feed | no | I | A | A | A | A | `trading-platforms-page.test.tsx` |
 | `/settings/sdk-fleet` | SDK fleet health, silent SDKs, remote config | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
 | `/settings/webhooks` | webhook endpoint management | no | I | A | A | A | I | `settings-sections-route-state.test.tsx` |
@@ -214,15 +215,15 @@ permission/capability gating (`G`). A failed request never counts as empty.
 
 ## Coverage totals
 
-The denominator is the 185 data-bearing route patterns above: 93 Aether and
+The denominator is the 186 data-bearing route patterns above: 94 Aether and
 92 Kyber routes.
 
 | Metric | Current automated coverage | Requirement |
 |---|---:|---:|
-| Explicit loading-state assertions | 38 / 185 (20.5%) | tracked for every route |
-| Empty-state assertions | 168 / 185 (90.8%) | at least 90% overall |
-| Error/unavailable assertions | 153 / 185 (82.7%) | 100% of critical routes |
-| Populated-state assertions | 85 / 185 (45.9%) | tracked for every route |
+| Explicit loading-state assertions | 38 / 186 (20.4%) | tracked for every route |
+| Empty-state assertions | 169 / 186 (90.9%) | at least 90% overall |
+| Error/unavailable assertions | 154 / 186 (82.8%) | 100% of critical routes |
+| Populated-state assertions | 86 / 186 (46.2%) | tracked for every route |
 | Critical routes with both empty and error assertions | 72 / 72 (100%) | 72 / 72 (100%) |
 
 These totals count only named automated assertions. Implemented behavior,

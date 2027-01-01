@@ -10,7 +10,10 @@ canonical_owner: growth@aether
 source_files:
   - services/api/journeys/measurement/web3_campaign.py
   - services/api/journeys/measurement/web3_receipts.py
+  - services/api/journeys/measurement/web3_actions.py
+  - services/api/journeys/measurement/web3_policy.py
   - services/api/journeys/measurement/refresh_web3.py
+  - services/api/journeys/campaign/web3_finance.py
   - scripts/campaign/refresh_web3.py
   - services/api/ingestion/silver/dispatcher.py
   - services/api/ingestion/silver/projectors/web3_transaction_projector.py
@@ -19,26 +22,43 @@ source_files:
   - services/api/intelligence/analytics_automation/routes.py
   - packages/shared/campaign-exploration-contract.ts
   - apps/aether-web/src/pages/campaigns/web3-report.tsx
+  - apps/aether-web/src/pages/campaigns/web3-policy.tsx
+  - apps/aether-web/src/pages/campaigns/web3-finance.tsx
 source_hashes:
-  "apps/aether-web/src/pages/campaigns/web3-report.tsx": "sha256:0350f050f3e7eacb6451b759f8271d4406981149cd6c1da873427b0c4152635b"
-  "packages/shared/campaign-exploration-contract.ts": "sha256:5322bb5712eba5348e16c7329eba01102c346f72bf59a3336e4c741e17b79302"
-  "scripts/campaign/refresh_web3.py": "sha256:abe9a431753ca3a033f1941f74ef5df2299e0a1e022846abed04626fbbcef554"
+  "apps/aether-web/src/pages/campaigns/web3-finance.tsx": "sha256:f2295ec820b4d9acfc9efb5fa549240d18fdea38784341f06d2114ca4601e6a3"
+  "apps/aether-web/src/pages/campaigns/web3-policy.tsx": "sha256:99e1b720bc55438c005ed4a88e4c51ef85835d1ad970c15663f5d130797905e7"
+  "apps/aether-web/src/pages/campaigns/web3-report.tsx": "sha256:531e5aaaf6e14a6b0606fd4a553060712a737cc66c626b8b1f9cc60fdd4bd473"
+  "packages/shared/campaign-exploration-contract.ts": "sha256:ea1a10da8f88cab6044887dfa32c091bfe1b307970d59b0a55dd06708ce8f451"
+  "scripts/campaign/refresh_web3.py": "sha256:e11369d0e96d11970403eb78e6100ef9db7050ca4e9a35d2d0178d2d37d27efc"
   "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
-  "services/api/journeys/measurement/refresh_web3.py": "sha256:e036d3f11614c96a1a8c2ccf51b412dd13541ac8c04f96b778b1b5356f3d966d"
-  "services/api/journeys/measurement/web3_campaign.py": "sha256:071ae26a2a389566a011974646f43410943b7540a24e2dee611b9add3aa83937"
-  "services/api/journeys/measurement/web3_receipts.py": "sha256:5e46d9b81dbda11b7640e10fd546027179f3b6dca1a16ab4ec0c3a1bd72c0d89"
+  "services/api/journeys/campaign/web3_finance.py": "sha256:ff32881ba149b7109f82ba7515014a800a93458d9b85ddd2ea77dec52d58cdb3"
+  "services/api/journeys/measurement/refresh_web3.py": "sha256:c6405818480aac1a59803c9295dbe341a54c151e177f33c7cd6d47a7b13ee612"
+  "services/api/journeys/measurement/web3_actions.py": "sha256:5a102041a982147ff5e6c90efb182566227bd3cc1c0f6bcc072962716a083c79"
+  "services/api/journeys/measurement/web3_campaign.py": "sha256:b8e66ff50b604f464eadc96de433c97bfd3e80312c0affb2f671cb8f85605a1c"
+  "services/api/journeys/measurement/web3_policy.py": "sha256:19c7c682142c66ed934351336b823085b8cc7facc6ba3e255921310b2541f7f6"
+  "services/api/journeys/measurement/web3_receipts.py": "sha256:6c5d5d82f9e7d8b6dc344b2a6986053a6cb3e7adf1f5760c60c94461768af558"
   "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:25cb6d0075fe91fb31e8461b21a87fcd55ef4b5952b6b6752aefc50b74eabe47"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
 ---
 
 # Web3 campaign reporting
 
-The development pilot measures ERC-20 transfers for a configured asset and
-one direction of a deBridge Gate route between two EVM networks. It also
-supports direct transfers to approved recipients on the source network.
-The integration has local fixture coverage. It has no live provider sign-off.
+A workspace approves the on-chain actions that count for its campaigns.
+Aether then checks each reported transaction on the chain itself and credits
+the campaign whose click led to it.
+
+| Action | What the rule names | What is measured |
+|---|---|---|
+| Transfer | Recipient address | Units of the asset that reached the recipient |
+| Swap | Router or program address | Units of the asset the wallet paid in |
+| Mint | Collection address. On Solana, the verified collection in the token's Metaplex metadata | What the wallet paid. A free mint counts with no volume |
+| Stake | Staking contract. On Solana, a staking program or a validator's vote account | Units of the asset the wallet locked |
+| Bridge | One direction of a deBridge Gate route between two EVM networks | Source principal, matched to the delivery |
+
+Transfers, swaps, mints and stakes work on EVM networks and on Solana. The
+integration has local fixture coverage. No customer campaign has run on it yet.
 
 ## Data and attribution
 
@@ -97,6 +117,61 @@ Undefined ratios and unavailable USD totals are null. Transfer volume has
 no effect on gross revenue, net revenue or return on ad spend. Network and
 app subtotals can share wallets. Use the top-level distinct count.
 
+## Choose what counts
+
+An admin adds actions under **Campaigns → Sources → On-chain actions that
+count**, or sends the same policy to the API. Reading it needs `campaign:read`.
+Changing it needs `admin`.
+
+```json
+{
+  "policy": {
+    "routes": [],
+    "actions": [
+      {"kind": "swap", "chain": "8453", "contract": "0x5555555555555555555555555555555555555555",
+       "asset": {"asset_id": "stablecoin:USDC", "decimals": 6, "token": "0x1111111111111111111111111111111111111111"},
+       "goal": true, "confirmations": 12}
+    ]
+  },
+  "enabled": true, "window_hours": 24, "interval_minutes": 60
+}
+```
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/v1/campaigns/web3-policy` | The stored policy, its last check and whether this server runs scheduled checks |
+| PUT | `/v1/campaigns/web3-policy` | Replace the policy. A simultaneous save by somebody else returns 409 |
+| DELETE | `/v1/campaigns/web3-policy` | Stop the checks. Stored results stay as of their last check |
+| GET | `/v1/campaigns/{campaign_id}/web3` | Verified results of one campaign |
+| GET | `/v1/campaigns/{campaign_id}/web3/finance` | What those wallets did afterwards. See below |
+
+Leave `token` out for the network's own coin. Write EVM addresses in lowercase.
+`goal` decides whether the action counts as a conversion. The access kit has the
+same two campaign reads for the CLI and MCP.
+
+The `web3_campaign_refresh` worker rechecks each enabled policy at its
+interval. It runs only where `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED` is set.
+It is off by default. Without it, use the command below.
+Each check also covers one interval before the window, and what was still pending
+at the last check up to a week ago, so a late confirmation is not missed.
+A transaction decided at least an hour after it was reported is not read again
+until the rules change. An action still without a price is. Actions on a network
+the policy no longer names stop counting when their time is checked again.
+
+## Follow the money after the campaign
+
+The finance read joins a campaign wallet to financial reports the workspace
+already received, through a wallet or person recorded for that address. It
+covers the campaign window and up to 180 days after it (`followup_days`,
+default 30). It needs `read` as well as `campaign:read`, and the person's
+consent to `financial_activity`. Wallets without consent are counted and
+nothing else about them is shown. The result is a sequence in time. It never
+says that the campaign caused the activity.
+
+`different_amounts` counts bridges and transfers whose blockchain report gives
+another amount. Swaps, mints and stakes are left out: their amount is net of
+refunds, and the report is about one transfer.
+
 ## Refresh procedure
 
 Run the command from the repository root with backend dependencies available.
@@ -129,7 +204,8 @@ contract addresses and confirm the same asset and decimals on both sides.
 
 The recipient boolean selects whether that direct transfer counts as a
 conversion. Use only approved production-network contracts, never testnet or
-spam tokens. The route requires a fixed fee in raw units, one transfer from
+spam tokens. To check a whole policy instead of one route, save the `policy`
+object above to a file and pass `--policy` in place of `--route`. The route requires a fixed fee in raw units, one transfer from
 the sender to the source gateway, and one from the destination gateway back
 to the same address. Other transfer patterns require their own policy and
 tests. The modeled Gate logs index the asset and peer network. The source
@@ -183,4 +259,18 @@ and verifies that a stored proof for the linked chain is visible.
   are required. Off-chain validator signatures are outside this report.
 - The command exits nonzero on malformed or unavailable receipt evidence.
   Review the reported pending, disputed and unpriced counts separately.
-  No credentialed worker schedule or live scan is enabled by this change.
+- A transaction that does not clearly match a rule stays `unsupported`. Nothing
+  is estimated from what the browser reported.
+- One action is counted per transaction. A swap with several possible outputs
+  stays `ambiguous_transfer`.
+- Actions sent through an ERC-4337 smart account are not recognized, because the
+  sender on the chain is a bundler.
+- On Solana a transfer counts only when the transaction holds one transfer from
+  the wallet to the recipient. The fee payer is taken as the wallet. A sponsored transaction is
+  therefore not credited to the person who signed it. Metaplex Core assets,
+  Token-2022 collections and compressed NFTs are not recognized as mints.
+- A swap or stake on Solana leaves out transfers that the wallet makes beside the
+  approved program, such as a tip.
+- Rent paid to open a Solana token account counts as part of what the wallet
+  spent. A refund that an EVM router sends in the network's coin is not visible
+  in a receipt, so the amount paid can read high.

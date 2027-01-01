@@ -56,6 +56,7 @@ from journeys.measurement.repositories.measurement_connector_repo import (
 )
 from journeys.measurement.repositories.spend_repo import SpendRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository, shown as shown_web3_policy
 
 logger = get_logger("aether.service.campaign")
 router = APIRouter(prefix="/v1/campaigns", tags=["Campaigns"])
@@ -306,6 +307,40 @@ async def create_campaign(
     ))
     metrics.increment("campaigns_created")
     return APIResponse(data=campaign).to_dict()
+
+
+@router.get("/web3-policy")
+async def get_web3_policy(request: Request):
+    """The on-chain actions this workspace counts, and what the last check found."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    from config.settings import settings
+    row = await Web3PolicyRepository().read(tenant.tenant_id)
+    return APIResponse(data={
+        "stored": shown_web3_policy(row) if row else None,
+        "schedule_enabled": settings.measurement_attribution.web3_refresh_enabled,
+    }).to_dict()
+
+
+@router.put("/web3-policy")
+async def put_web3_policy(body: PolicyInput, request: Request):
+    """Approve the contracts and networks whose activity counts for campaigns."""
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    row = await Web3PolicyRepository().save(tenant.tenant_id, body, tenant_actor(request).actor_id)
+    if row is None:
+        raise ConflictError("The policy changed while you were saving. Read it again.")
+    return APIResponse(data={"stored": shown_web3_policy(row)}).to_dict()
+
+
+@router.delete("/web3-policy")
+async def delete_web3_policy(request: Request):
+    """Stop the scheduled checks. Results already stored stay as of their last check."""
+    tenant = request.state.tenant
+    tenant.require_permission("admin")
+    if not await Web3PolicyRepository().forget(tenant.tenant_id):
+        raise NotFoundError("Web3 policy")
+    return APIResponse(data={"deleted": True}).to_dict()
 
 
 @router.get("/{campaign_id}")
@@ -609,6 +644,50 @@ async def get_campaign_overview(
     emit_latency("campaign_overview", ctx.elapsed_ms())
     metrics.increment("campaign_overview_read")
     return APIResponse(data=overview).to_dict()
+
+
+@router.get("/{campaign_id}/web3")
+async def get_campaign_web3(
+    campaign_id: str,
+    request: Request,
+    time_start: Optional[str] = Query(default=None),
+    time_end: Optional[str] = Query(default=None),
+    tz: Optional[str] = Query(default=None),
+):
+    """Verified on-chain results alone: wallets, actions by kind, network and app, and volume."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    await _require_campaign(campaign_id, tenant)
+    after, before = campaign_window({"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"})
+    from journeys.measurement.repositories.report_snapshot import campaign_snapshot
+    from journeys.measurement.web3_campaign import campaign_wallets
+    async with campaign_snapshot() as snapshot:
+        report = await campaign_wallets(
+            tenant.tenant_id, campaign_id, after, before, snapshot, None, "last_touch", None)
+    return APIResponse(data={"campaign_id": campaign_id, **report}).to_dict()
+
+
+@router.get("/{campaign_id}/web3/finance")
+async def get_campaign_web3_finance(
+    campaign_id: str,
+    request: Request,
+    time_start: Optional[str] = Query(default=None),
+    time_end: Optional[str] = Query(default=None),
+    tz: Optional[str] = Query(default=None),
+    followup_days: int = Query(default=30, ge=1, le=180),
+):
+    """What the campaign's wallets paid, received and funded afterwards, from reports the caller may read."""
+    tenant = request.state.tenant
+    tenant.require_permission("campaign:read")
+    tenant.require_permission("read")
+    await _require_campaign(campaign_id, tenant)
+    from config.settings import settings
+    if not settings.agentic_observability.mcp_enabled:
+        raise ForbiddenError("Financial reports are disabled")
+    after, before = campaign_window({"start": time_start or "", "end": time_end or "", "tz": tz or "UTC"})
+    from journeys.campaign.web3_finance import campaign_finance
+    data = await campaign_finance(tenant.tenant_id, campaign_id, after, before, followup_days=followup_days)
+    return APIResponse(data={"campaign_id": campaign_id, **data}).to_dict()
 
 
 @router.get("/{campaign_id}/touchpoints")

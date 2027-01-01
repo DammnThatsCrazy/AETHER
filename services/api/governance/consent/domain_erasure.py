@@ -241,6 +241,8 @@ FINANCIAL_HOLDINGS_SPECS: tuple[TableSpec, ...] = (
     TableSpec("cd_business_events", (), ("entity_id",)),
     TableSpec("cd_identity_links", (), ("source_entity_id", "target_entity_id")),
     TableSpec("rwa_holders", (), ("entity_id",)),
+    # Accounts Aether reads for the subject. The plane removes their stored keys first.
+    TableSpec("financial_connections", ("id",), ("subject_id",)),
 )
 
 # Agent correlation: observations name actors and objects inside the stored

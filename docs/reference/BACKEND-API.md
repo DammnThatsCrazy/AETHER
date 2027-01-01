@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:cf6c4e9199350f921683c3fc9e3399650511644c3c8a7ce00308a8e141ebfb98"
+  "services/api/actions/": "sha256:d9fa1fe6586a2c5eb9d5e062af9c6b013c84e9e7dd2b10c19c997336b19271f3"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
   "services/api/connectors/": "sha256:3dafb5c9623a77dcf0a166a33d9dac66ba266c5ef93bde8901063da2985980ef"
-  "services/api/governance/": "sha256:a855edb676c9882ec3a9f2fdf512d7114581dd2ffb3e8d667525152a8135edac"
-  "services/api/graph/": "sha256:09b8883e539f5b22691a45bcd177c6aba2247847518c9ced888f19fcffd69727"
+  "services/api/governance/": "sha256:5b7b7e946d2af08de799ffce3708ff90b760874cf4a6e32644c214e1c486cb0d"
+  "services/api/graph/": "sha256:36a2a17dee9f8e80fcf760abe8f0620c03b3e638337237f10694e6888fd7abda"
   "services/api/identity/": "sha256:83393243bd6b82ff0ebb3179c6fcab380048d53be5b68d556219d6ae428eceb3"
   "services/api/ingestion/": "sha256:7775b2cc75626a0ff33026ece82bd2b7bed6d11a526c9871051dda6d19a21e3d"
   "services/api/intelligence/": "sha256:67edece2470249ac64d8df0a580483d0ea23fc34fe20a159e4e4f4f92e2be044"
-  "services/api/journeys/": "sha256:3904559da30ca75112e0456d8b1fcbd86b58bdedbe17da7aadd53c2fd12eb5d7"
+  "services/api/journeys/": "sha256:e60f1f50a17e40f056da3101731da633c288687a9c597aaac335f4d7a2017ea1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
+  "services/api/tenancy/": "sha256:4fc0ab59974d5862309853fa94e8326a30a2a90477820260d58f1a278051da68"
   "services/api/value/": "sha256:6da0024527d5d9153e1fdade59b64349704930b0c33c9c7ff0ca965370832a3d"
-  "services/api/workers/": "sha256:44a0e303408bdc1e4e805f86aef444fd9b6f0fbf3cfe51ff5d450ddb4893d7e1"
+  "services/api/workers/": "sha256:1edad7ee2ef0a4daa6dc5cf03bf40fee1a436abe66778d59d5a0550e809ed6e5"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -4369,6 +4369,10 @@ for campaign links and keeps historical ownership proof separate from activity.
 | PATCH | `/v1/campaigns/{id}` | Update name, status, end date or budget |
 | DELETE | `/v1/campaigns/{id}` | Archive a registry campaign (touchpoints, conversions and credits keep referencing it) |
 | GET | `/v1/campaigns/{id}/attribution` | Multi-touch attribution with optional active run pin, date bounds in `tz`, requested and contributing runs, allocation check and explicit read state |
+| GET | `/v1/campaigns/web3-policy` | The approved on-chain actions and their last check |
+| PUT, DELETE | `/v1/campaigns/web3-policy` | `admin`. Replace or remove them. 409 when somebody else saved first |
+| GET | `/v1/campaigns/{id}/web3` | Verified on-chain results alone, with `time_start`, `time_end` and `tz` |
+| GET | `/v1/campaigns/{id}/web3/finance` | Also needs `read`. What those wallets did in the next `followup_days` (1–180), for people who agreed to `financial_activity` |
 | GET | `/v1/campaigns/{id}/attribution/conversions` | Conversions credited to the campaign, cursor-paged by `(occurred_at, conversion_id)`; cursor bound to campaign, model, window and data snapshot (403 `ATTRIBUTION_CURSOR_DENIED`, 409 `ATTRIBUTION_CURSOR_STALE`) |
 | GET | `/v1/campaigns/{id}/attribution/conversions/{conversion_id}` | Explain one conversion: every credit on its active run, this campaign's share, the unattributed weight, provider-scoped agent proof and gaps; 404 `not_attributed_to_campaign` |
 | GET | `/v1/campaigns/{id}/attribution/coverage` | Spend, ROAS, conversion and proof coverage using Campaign 360's spend-completeness rules; ROAS is withheld, never zero, when spend is incomplete or models disagree |
@@ -6051,6 +6055,11 @@ number of outbox rows written. The relay and Silver projection run later.
 | GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
 | POST | `/v1/observability/mcp/intelligence` | Requires `read` and excludes delegated MCP OAuth. Returns bounded evidence for a subject, two subjects, a market or a receipt |
 | POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
+| GET | `/v1/observability/financial-accounts` | `read`. Accounts Aether reads for the tenant, the supported providers and `schedule_enabled`. Never a key |
+| POST | `/v1/observability/financial-accounts` | `admin`. Connect an account. 422 when the key can trade or move money, 409 when the provider cannot say and `read_only_confirmed` is missing |
+| PATCH | `/v1/observability/financial-accounts/{connection_id}` | `admin`. Pause, resume or replace the key. 409 when the new values name another account |
+| POST | `/v1/observability/financial-accounts/{connection_id}/sync` | `admin`. Read what is new now |
+| DELETE | `/v1/observability/financial-accounts/{connection_id}` | `admin`. Delete the stored key and stop reading |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |
 

@@ -126,6 +126,23 @@ const campaignListSchema = z.object({
   }).optional(),
 });
 
+const financialAccount = z.object({
+  id: z.string(), provider: z.string(), label: z.string(), subject: z.object({ kind: z.string(), id: z.string() }),
+  access: z.string(), status: z.string(), state: z.string(), history_days: z.number(), checked_at: z.string().nullish(),
+  sources: z.record(z.object({
+    state: z.string().optional(), through: z.string().nullable(), reports: z.number(),
+    gaps: z.array(z.object({ from: z.string(), until: z.string() })).optional(),
+  })),
+});
+const financialAccounts = z.object({
+  connections: z.array(financialAccount),
+  providers: z.array(z.object({
+    id: z.string(), label: z.string(), key_help: z.string(), key_checked: z.boolean(), needs_key: z.boolean(),
+    values: z.array(z.object({ name: z.string(), label: z.string(), secret: z.boolean(), choices: z.array(z.string()) })),
+  })),
+  schedule_enabled: z.boolean(),
+});
+export type FinancialAccount = z.infer<typeof financialAccount>;
 const feedReport = z.object({
   public_sample: z.boolean().optional(),
   source: z.object({ server: z.string(), tool: z.string(), integration: z.string() }).optional(),
@@ -524,6 +541,9 @@ export type SemanticNodeOverlay = z.infer<typeof semanticNodeOverlaySchema>;
 export type SemanticOverlayResponse = z.infer<typeof semanticOverlaySchema>;
 
 // ─── API ─────────────────────────────────────────────────────────────────────
+/** The server gives a provider 40 seconds to answer, so the browser waits longer than that. */
+const PROVIDER_WAIT = { timeout: 60_000 };
+
 export const api = {
 
   demoSeed: {
@@ -988,6 +1008,16 @@ export const api = {
      */
     attribution: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; attribution_run_id?: string }) =>
       restClient.get(`/v1/campaigns/${campaignId}/attribution${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    /** What the campaign's wallets did after their first verified on-chain action. */
+    web3Finance: (campaignId: string, params?: { time_start?: string; time_end?: string; followup_days?: number }) =>
+      restClient.get(`/v1/campaigns/${encodeURIComponent(campaignId)}/web3/finance${buildQS({ ...params })}`, wrap(unknownSchema)).then(r => r.data),
+
+    /** The on-chain actions this workspace counts, and the last scheduled check. */
+    web3Policy: () => restClient.get('/v1/campaigns/web3-policy', wrap(unknownSchema)).then(r => r.data),
+    saveWeb3Policy: (body: Record<string, unknown>) =>
+      restClient.put('/v1/campaigns/web3-policy', wrap(unknownSchema), body).then(r => r.data),
+    deleteWeb3Policy: () => restClient.delete('/v1/campaigns/web3-policy', wrap(unknownSchema)),
 
     /** The one conversion reader (v1.1 Workstream D): list, explain, coverage and the attribution_v1 graph. */
     attributedConversions: (campaignId: string, params?: { model?: string; start_date?: string; end_date?: string; limit?: number; cursor?: string }) =>
@@ -1483,6 +1513,16 @@ export const api = {
       '/v1/observability/mcp/observations',
       z.object({ observation_id: z.string(), graph_mutations_queued: z.number() }), body,
     ),
+    /** Accounts Aether reads itself. The key goes in once and never comes back. */
+    financialAccounts: () => restClient.get('/v1/observability/financial-accounts', financialAccounts),
+    connectFinancialAccount: (body: Record<string, unknown>) =>
+      restClient.post('/v1/observability/financial-accounts', financialAccount, body, PROVIDER_WAIT),
+    syncFinancialAccount: (id: string) =>
+      restClient.post(`/v1/observability/financial-accounts/${encodeURIComponent(id)}/sync`, financialAccount, {}, PROVIDER_WAIT),
+    changeFinancialAccount: (id: string, body: Record<string, unknown>) =>
+      restClient.patch(`/v1/observability/financial-accounts/${encodeURIComponent(id)}`, financialAccount, body, PROVIDER_WAIT),
+    disconnectFinancialAccount: (id: string) =>
+      restClient.delete(`/v1/observability/financial-accounts/${encodeURIComponent(id)}`, z.object({ disconnected: z.boolean() })),
     feedEvidence: (id: string) => restClient.get(
       `/v1/observability/mcp/observations/${encodeURIComponent(id)}`,
       feedReport.extend({

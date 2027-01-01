@@ -80,6 +80,8 @@ COPY ["services/api/alembic.ini", "./services/api/alembic.ini"]
 COPY ["config/", "./config/"]
 COPY ["packages/shared/contracts/", "./packages/shared/contracts/"]
 COPY ["packages/contracts/delivery/", "./packages/contracts/delivery/"]
+# The reviewed read-only account readers. Only the package itself, imported from /app.
+COPY ["packages/sdk/python/aether_agentic/", "./aether_agentic/"]
 COPY ["pyproject.toml", "./pyproject.toml"]
 
 # Inline ML source trees (required when ML_SERVING_INLINE=true, E2). The

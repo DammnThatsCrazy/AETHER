@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
-  "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
+  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
+  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:68998599ba1dfc64da5b8c3e42c032b22477e497e86b60f426d165464086f2f8"
+  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:cbf24f1b82d409ecba601c640f8e6de5ccc901231fde2f232de047273e3eef49"
+  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
 ---
 
 # Backend Execution Model
@@ -301,6 +301,16 @@ depending on an operator manually draining a queue:
   reported. The wait doubles from one minute and the checks stop after three
   days. Read-only RPC calls with the tenant's own credential; the observation id
   makes a repeat harmless.
+- **`web3_campaign_refresh`** (`maintenance`, `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED`,
+  default off) — for each tenant with an enabled campaign policy, rereads the
+  chain for the transactions its SDK reported in the rolling window. Read-only
+  RPC calls with the tenant's own credential. One process claims a tenant's pass,
+  and results that were decided an hour after the report are not read again.
+- **`financial_account_sync`** (`maintenance`, `AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED`,
+  default off) — once an hour per connected account, reads what is new with the
+  tenant's own read-only key and submits it as financial reports. A pass is claimed
+  by one process and stops after five minutes; the next check continues. Read-only
+  provider and RPC calls; replaying a window queues nothing twice.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
   as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks

@@ -1500,6 +1500,8 @@ def create_app() -> FastAPI:
         if agentic_flags.mcp_enabled:
             from actions.agentic_observability.routes import mcp_router as agentic_mcp_router
             app.include_router(agentic_mcp_router, tags=["Agentic MCP Observability"])
+            from actions.agentic_observability.financial_account_routes import router as financial_account_router
+            app.include_router(financial_account_router, tags=["Agentic MCP Observability"])
         if agentic_flags.protocol_enabled:
             from graph.protocol_observability.routes import router as protocol_obs_router
             app.include_router(protocol_obs_router, tags=["Protocol Observability"])

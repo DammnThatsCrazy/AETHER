@@ -50,6 +50,8 @@ Usage:
   aether ads sources [--json]
   aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] [--json]
   aether campaigns show CAMPAIGN_ID [--slots SLOT,SLOT,...] [--as-of RFC3339] [--json]
+  aether campaigns web3 CAMPAIGN_ID [--start T] [--end T] [--json]
+  aether campaigns web3-finance CAMPAIGN_ID [--start T] [--end T] [--followup-days N] [--json]
   aether visibility overview [--set-id ID] [--days N] [--json]
   aether visibility gaps --set-id ID [--json]
   aether governed sources|coverage [--json]
@@ -783,7 +785,7 @@ async function main() {
   }
 
   if (area === 'campaigns') {
-    const USAGE = `Usage: aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] | show CAMPAIGN_ID [--slots ...] [--as-of T] (see aether --help)\n\n${HELP}`;
+    const USAGE = `Usage: aether campaigns list [--limit N] [--cursor C] [--status S] [--channel C] | show CAMPAIGN_ID [--slots ...] [--as-of T] | web3 CAMPAIGN_ID [--start T] [--end T] | web3-finance CAMPAIGN_ID [--start T] [--end T] [--followup-days N] (see aether --help)\n\n${HELP}`;
     if (command === 'list') {
       if (positionals.length !== 2
           || Object.keys(options).some((key) => !['limit', 'cursor', 'status', 'channel'].includes(key))) throw new Error(USAGE);
@@ -801,6 +803,18 @@ async function main() {
         campaign_id: subcommand,
         ...(options.slots !== undefined ? { slots: options.slots.split(',').map((slot) => slot.trim()) } : {}),
         ...(options['as-of'] !== undefined ? { as_of: options['as-of'] } : {}),
+      }, json);
+      return;
+    }
+    if (command === 'web3' || command === 'web3-finance') {
+      const finance = command === 'web3-finance';
+      const allowed = ['start', 'end', ...(finance ? ['followup-days'] : [])];
+      if (positionals.length !== 3 || Object.keys(options).some((key) => !allowed.includes(key))) throw new Error(USAGE);
+      await writeOperationResult(finance ? 'campaigns.web3_finance' : 'campaigns.web3', {
+        campaign_id: subcommand,
+        ...(options.start !== undefined ? { start: options.start } : {}),
+        ...(options.end !== undefined ? { end: options.end } : {}),
+        ...(options['followup-days'] !== undefined ? { followup_days: Number(options['followup-days']) } : {}),
       }, json);
       return;
     }

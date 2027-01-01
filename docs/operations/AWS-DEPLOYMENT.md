@@ -108,7 +108,7 @@ source_hashes:
   "scripts/release/release_changed_amplify_apps.py": "sha256:e74d2aa68e37867d3b25e3305345d7053b7a0e9f1231e1420d1f830042c12ca7"
   "scripts/release/verify_effective_staging_apply_policy.py": "sha256:e06d55ce02df622bdf9dc4ae986361d1fcf2292eae9f7133be2219dd7853046a"
   "scripts/release/verify_terraform_state_role.py": "sha256:05ac020c4551cdc2c5ae07b00c5e2ef8d88ae33db7fcb0fa5439f9be238222f0"
-  "services/api/Dockerfile": "sha256:5d8a0349b47966d0afc257acfa42a7ef8fef91cf1ad5614ba98993f89a64ba53"
+  "services/api/Dockerfile": "sha256:0d12affa76e264c49d91ff24e45b8a83632807e9d2a67ef547265fb46e6458fe"
 ---
 
 # AWS Deployment — Infrastructure Reference

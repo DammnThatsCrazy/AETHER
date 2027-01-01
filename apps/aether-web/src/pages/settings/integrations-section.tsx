@@ -24,6 +24,17 @@ import { parseSettingsHandoff } from "@aether-app/features/settings/settings-han
 
 /** Route target for the reused connector manager (the Connect/Manage surface). */
 const CONNECT_MANAGER_ROUTE = "/settings/integrations/connectors";
+/** Exchanges, wallets and payment providers that Aether reads with a read-only key. */
+function FinancialAccountsLink() {
+  return (
+    <p className="pt-2 text-xs text-text-secondary">
+      Exchange, wallet or payment account?{" "}
+      <Link to="/settings/integrations/financial-accounts" className="text-accent hover:text-accent-hover">
+        Connect a financial account
+      </Link>
+    </p>
+  );
+}
 /** Advertising-family rows route into the dedicated ad connect flow instead. */
 const AD_SOURCES_ROUTE = "/campaign-intelligence/sources";
 /** Default return target after a Settings-initiated ad connect completes. */
@@ -209,6 +220,7 @@ export function IntegrationsSection() {
             </Button>
           }
         />
+        <FinancialAccountsLink />
       </div>
     );
   }
@@ -282,6 +294,7 @@ export function IntegrationsSection() {
           Manage connectors
         </Link>
       </p>
+      <FinancialAccountsLink />
     </div>
   );
 }

@@ -295,6 +295,16 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return run_x402_recheck_loop()
 
+    def _web3_campaign_refresh() -> Coroutine[Any, Any, None]:
+        from journeys.measurement.web3_policy import run_web3_campaign_loop
+
+        return run_web3_campaign_loop()
+
+    def _financial_account_sync() -> Coroutine[Any, Any, None]:
+        from actions.agentic_observability.financial_accounts import run_financial_account_loop
+
+        return run_financial_account_loop()
+
     def _rights_deletion_executor() -> Coroutine[Any, Any, None]:
         """Execute the deletions the Rights Authority retention seam schedules.
 
@@ -660,6 +670,20 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="x402_recheck",
             factory=_x402_recheck,
             enabled=lambda: bool(settings.intelligence_graph.enable_x402_layer),
+        ),
+        # Rechecks the campaign actions each tenant approved against the chain.
+        # Read-only RPC calls. OFF unless AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED.
+        WorkerSpec(
+            name="web3_campaign_refresh",
+            factory=_web3_campaign_refresh,
+            enabled=lambda: bool(settings.measurement_attribution.web3_refresh_enabled),
+        ),
+        # Reads the financial accounts that workspaces connected. Read-only provider
+        # calls. OFF unless AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED.
+        WorkerSpec(
+            name="financial_account_sync",
+            factory=_financial_account_sync,
+            enabled=lambda: bool(settings.agentic_observability.financial_account_sync_enabled),
         ),
         # Agent behavior snapshots, drift and Risk360 evidence assembly. Derived
         # caches only; OFF unless AETHER_AGENT_BEHAVIOR_JOBS_ENABLED. Not required:

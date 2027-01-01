@@ -184,6 +184,12 @@ NON_SURFACE: dict[str, str] = {
         "tenant-mirror store reader for them and no operator page yet, so it is not "
         "a byte-parity Tenant Mirror surface (same class as /compare)"
     ),
+    "/settings/integrations/financial-accounts": (
+        "Financial accounts is the tenant's own read-only account connections and their keys "
+        "(financial_connections and the credential store), not tenant graph data; the reports they bring in "
+        "appear on the existing graph surfaces, and operators never see a tenant's keys "
+        "(same class as /settings/integrations)"
+    ),
     "/settings/integrations/trading-platforms": (
         "Trading platforms (WO-18, ADR-015) is the tenant's own label sources (registry, private Dune "
         "label queries, granted Olympus Labs labels) and trading observation coverage; they live in the "

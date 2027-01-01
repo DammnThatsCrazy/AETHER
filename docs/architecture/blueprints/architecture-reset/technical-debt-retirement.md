@@ -289,6 +289,11 @@ The agent-choice work adds one flag and one setting. `CHOICE360_ALERT_EMAILS_ENA
 `OBSERVED_MODELS_HUB_IDS` is a list, not a flag: empty, it starts no worker and makes no
 outside request.
 
+Two workers that read outside providers on a schedule add one flag each, both off by
+default. `AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED` reads connected financial accounts every
+hour. `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED` rechecks approved on-chain campaign actions.
+Without them, a person can still check an account by hand or run the campaign command.
+
 The ad sync worker adds one flag, `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED` (default off). It starts
 `campaign_source_sync`, which calls ad platforms with the credentials tenants stored. Staging turns it
 on through `task_environment`; production stays off.

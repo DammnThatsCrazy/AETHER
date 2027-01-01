@@ -8,7 +8,7 @@ ASSETS = (
     "APT", "ARB", "OP", "SUI", "AAVE", "TRX", "TON", "HYPE", "XLM", "FIL",
 )
 CASH = ("USD", "USDT", "USDC", "EUR", "GBP", "DAI", "PYUSD")
-CODES = frozenset((*ASSETS, *CASH, "POL", "OKB", "KCS", "BGB", "GT"))
+CODES = frozenset((*ASSETS, *CASH, "EURC", "POL", "OKB", "KCS", "BGB", "GT"))
 
 # Kraken's documented legacy codes. A suffix marks staked or reward balances and stays unlisted.
 KRAKEN = {"XXBT": "BTC", "XBT": "BTC", "XETH": "ETH", "XXRP": "XRP", "XLTC": "LTC", "XXDG": "DOGE", "XDG": "DOGE",
@@ -52,7 +52,7 @@ _SPOT = {"binance": "{b}{q}", "bybit": "{b}{q}", "bitget": "{b}{q}", "okx": "{b}
          "gateio": "{b}_{q}", "coinbase": "{b}-{q}", "robinhood": "{b}-{q}"}
 _PERP = {"binance": (("{b}USDT", "USDT"), ("{b}USDC", "USDC")), "bybit": (("{b}USDT", "USDT"),),
          "okx": (("{b}-USDT-SWAP", "USDT"),), "hyperliquid": (("{b}", "USD"),), "dydx": (("{b}-USD", "USD"),),
-         "deribit": (("{b}_USDC-PERPETUAL", "USDC"),)}
+         "deribit": (("{b}_USDC-PERPETUAL", "USDC"),), "lighter": (("{b}", "USD"),)}
 
 
 def markets(venue: str, kind: str) -> dict[str, dict[str, str]]:
@@ -65,7 +65,7 @@ def markets(venue: str, kind: str) -> dict[str, dict[str, str]]:
                     "instrument": f"{base}-{quote}", "base": base, "quote": quote, "kind": kind}
         elif kind == "perp" and venue in _PERP:
             for pattern, quote in _PERP[venue]:
-                name = f"{base}-PERP" if venue in {"hyperliquid", "dydx"} else f"{base}-{quote}-PERP"
+                name = f"{base}-PERP" if venue in {"hyperliquid", "dydx", "lighter"} else f"{base}-{quote}-PERP"
                 table[pattern.format(b=base)] = {"instrument": name, "base": base, "quote": quote, "kind": kind}
     return table
 

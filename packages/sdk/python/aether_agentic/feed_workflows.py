@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -15,6 +14,7 @@ from pathlib import Path
 from aether_agentic.http_reads import read_json
 from aether_agentic.mcp_feed import STAGES, MCPFeed, pull_mcp
 from aether_agentic.public_feeds import pull_public
+from aether_agentic.settings import settings
 
 
 def template(library: dict, profile: str, provider: str, network: str | None = None) -> dict:
@@ -69,7 +69,7 @@ async def session_for(prefix: str, *, handler=None):
 
     if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", prefix):
         raise ValueError("expected a local environment prefix")
-    url = os.environ[prefix + "_URL"]
+    url = settings[prefix + "_URL"]
     if not url.startswith("https://"):
         raise ValueError("use HTTPS for MCP")
     from aether_agentic.http_reads import authorize
@@ -195,14 +195,14 @@ async def _api_page(reader, case):
 
     if reader == "coinmarketcap":
         url = "https://pro-api.coinmarketcap.com/v1/cryptocurrency/quotes/latest"
-        headers = {"X-CMC_PRO_API_KEY": os.environ["CMC_API_KEY"]}
+        headers = {"X-CMC_PRO_API_KEY": settings["CMC_API_KEY"]}
         params = {"id": "1,1027", "convert": "USD"}
     else:
         number = str(case["arguments"]["query_id"])
         if not re.fullmatch(r"[1-9][0-9]{0,11}", number):
             raise ValueError("expected a saved Dune query ID")
         url = f"https://api.dune.com/api/v1/query/{number}/results"
-        headers = {"X-Dune-API-Key": os.environ["DUNE_API_KEY"]}
+        headers = {"X-Dune-API-Key": settings["DUNE_API_KEY"]}
         params = {"limit": "100"}
     async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
         data = await read_json(client, lambda: client.build_request("GET", url, headers=headers, params=params))
@@ -260,6 +260,11 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
     elif reader == "payment":
         from aether_agentic.payment_reads import payment_history
         for row in await payment_history(case, scope, window):
+            yield row
+        return
+    elif reader == "transfer":
+        from aether_agentic.transfer_reads import transfer_history
+        for row in await transfer_history(case, scope, window):
             yield row
         return
     elif reader in SNAPSHOT_READERS:
@@ -320,7 +325,7 @@ async def read_source(case, *, tenant_id, base=Path("."), window=None, page=None
 
 SNAPSHOT_READERS = frozenset({"position", "stream"})
 GRAPH_READERS = frozenset({"mcp", "dune", "coinmarketcap", "export", "account", "rest", "chain", "graphql", "sql",
-                           "payment", *SNAPSHOT_READERS})
+                           "payment", "transfer", *SNAPSHOT_READERS})
 
 
 def graph_feed(name: str, case: dict) -> MCPFeed:

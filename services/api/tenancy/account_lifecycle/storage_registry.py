@@ -39,6 +39,18 @@ STORAGE_DOMAIN_REGISTRY: tuple[StorageDomain, ...] = (
         "encrypted tenant provider credentials are erased with the tenant",
     ),
     StorageDomain(
+        "financial_accounts",
+        "financial_connections",
+        "erase",
+        "connected financial accounts and their stored keys are erased with the tenant",
+    ),
+    StorageDomain(
+        "web3_campaign_policy",
+        "web3_campaign_policies",
+        "erase",
+        "the rules for on-chain campaign actions are erased with the tenant",
+    ),
+    StorageDomain(
         "webhook_delivery_claims",
         "customer_webhook_delivery_claims",
         "erase",
@@ -108,6 +120,8 @@ TENANT_SCOPED_REPOSITORY_REGISTRY: dict[str, str] = {
     "public_ingest_identifiers": "public_ingest_identifiers",
     "webhooks": "notification_webhooks",
     "providers": "provider_credentials",
+    "financial_connections": "financial_accounts",
+    "web3_campaign_policies": "web3_campaign_policy",
     "customer_webhook_delivery_claims": "webhook_delivery_claims",
     "delivery_attempts": "webhook_delivery_attempts",
     "agent_case_files": "agent_choice_records",

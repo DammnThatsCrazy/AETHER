@@ -623,6 +623,9 @@ def _transfers(reports: list[Evidence]) -> tuple[list, list]:
     return transfers, excluded
 
 
+booked_transfers = _transfers
+
+
 def _capital(subject: FeedSubject, reports: list[Evidence]) -> tuple[dict, list, set]:
     transfers, excluded = _transfers(reports)
     flows: dict = defaultdict(lambda: [Decimal(0), set(), []])

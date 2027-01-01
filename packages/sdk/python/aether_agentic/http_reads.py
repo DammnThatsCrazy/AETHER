@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
 
+from aether_agentic.settings import scoped, settings
+
 MAX_BYTES = 8_388_608
 MAX_WAIT = 30
 ATTEMPTS = 3
@@ -76,7 +78,7 @@ def https_target(prefix: str, *, scheme: str = "https") -> str:
 
     if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,47}", prefix):
         raise ValueError("invalid environment prefix")
-    target = os.environ[prefix + "_URL"]
+    target = settings[prefix + "_URL"]
     parts = urlsplit(target)
     if parts.scheme != scheme or not parts.hostname or parts.username is not None or parts.fragment or parts.query:
         raise ValueError(f"configure a {scheme} endpoint without query or credentials")
@@ -86,7 +88,7 @@ def https_target(prefix: str, *, scheme: str = "https") -> str:
 def auth_headers(prefix: str, case: dict) -> dict[str, str]:
     """Credentials come from the environment. A plan may name a header, never its value."""
     headers = {}
-    token, key, basic = (os.getenv(prefix + suffix) for suffix in ("_TOKEN", "_API_KEY", "_BASIC"))
+    token, key, basic = (settings.get(prefix + suffix) for suffix in ("_TOKEN", "_API_KEY", "_BASIC"))
     if token and basic:
         raise ValueError("configure one authorization method")
     if token:
@@ -119,7 +121,7 @@ def _https(value: str) -> str:
 
 
 def _usable(prefix: str, client_id: str) -> str | None:
-    known = _ACCESS.get((prefix, client_id))
+    known = None if scoped() else _ACCESS.get((prefix, client_id))
     return known[0] if known and known[1] > time.monotonic() else None
 
 
@@ -157,14 +159,14 @@ async def _sole_use(path: str):
 async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
     """Authorization headers, exchanging OAuth client credentials or a refresh token when they are configured."""
     headers = auth_headers(prefix, case)
-    endpoint = os.getenv(prefix + "_OAUTH_URL")
+    endpoint = settings.get(prefix + "_OAUTH_URL")
     if not endpoint:
         return headers
     if "Authorization" in headers:
         raise ValueError("configure one authorization method")
-    client_id, secret = os.environ[prefix + "_CLIENT_ID"], os.getenv(prefix + "_CLIENT_SECRET")
+    client_id, secret = settings[prefix + "_CLIENT_ID"], settings.get(prefix + "_CLIENT_SECRET")
     token = _usable(prefix, client_id)
-    if token is None and (stored := os.getenv(prefix + "_REFRESH_TOKEN_FILE")):
+    if token is None and (stored := settings.get(prefix + "_REFRESH_TOKEN_FILE")):
         async with _sole_use(stored) as refresh:
             if not refresh:
                 raise ValueError("the refresh token file is empty")
@@ -179,10 +181,10 @@ async def authorize(client, prefix: str, case: dict) -> dict[str, str]:
 
 async def _exchange(client, prefix: str, endpoint: str, client_id: str, secret: str | None, form: dict,
                     stored: str | None = None) -> str:
-    if scope := os.getenv(prefix + "_OAUTH_SCOPE"):
+    if scope := settings.get(prefix + "_OAUTH_SCOPE"):
         form["scope"] = scope
     auth = None
-    if secret and os.getenv(prefix + "_OAUTH_CLIENT_AUTH", "basic") == "basic":
+    if secret and settings.get(prefix + "_OAUTH_CLIENT_AUTH", "basic") == "basic":
         import httpx
         from urllib.parse import quote
         auth = httpx.BasicAuth(quote(client_id, safe=""), quote(secret, safe=""))
@@ -203,7 +205,7 @@ async def _exchange(client, prefix: str, endpoint: str, client_id: str, secret: 
             data.get("token_type", "bearer")).lower() != "bearer":
         raise ValueError("expected a bearer access token")
     lifetime = data.get("expires_in")
-    if type(lifetime) is int and lifetime > 60:
+    if type(lifetime) is int and lifetime > 60 and not scoped():
         _ACCESS[prefix, client_id] = token, time.monotonic() + lifetime - 60
     return token
 

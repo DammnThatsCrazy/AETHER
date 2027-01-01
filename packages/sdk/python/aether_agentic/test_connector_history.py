@@ -124,6 +124,30 @@ def test_solana_account_index_and_finalized_signature():
     assert row["delta"] == 11
 
 
+def test_solana_window_behind_many_later_transactions_is_reached():
+    address, newer, asked = "1"*32, 2500, []
+
+    async def rpc(method, params):
+        if method == "getGenesisHash":
+            return "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        if method == "getSlot":
+            return 9000
+        if method == "getBlockTime":
+            return MS//1000 + newer
+        if method == "getSignaturesForAddress":
+            first = int(params[1]["before"]) + 1 if "before" in params[1] else 0
+            asked.append(params[1]["limit"])
+            return [dict(signature=str(i), slot=i, confirmationStatus="finalized", blockTime=MS//1000 + newer - i)
+                    for i in range(first, min(first + params[1]["limit"], newer + 50))]
+        i = int(params[0])
+        return dict(slot=i, blockTime=MS//1000 + newer - i, transaction=dict(signatures=[params[0]], message=dict(
+                    accountKeys=[dict(pubkey=address)])), meta=dict(preBalances=[1], postBalances=[2]))
+
+    start = datetime.fromtimestamp(MS//1000, timezone.utc)
+    rows = asyncio.run(_solana(rpc, address, (start, start + timedelta(seconds=10))))
+    assert [row["event"] for row in rows] == [str(i) for i in range(newer - 9, newer + 1)] and asked == [1000] * 3
+
+
 def test_rest_never_follows_next_link_or_forwards_secrets(monkeypatch):
     case = json.loads((ROOT/"sample.plan.json").read_text())["custom"]
     case.update(reader="rest", env="TEST")

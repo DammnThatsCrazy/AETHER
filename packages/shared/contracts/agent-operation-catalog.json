@@ -77,6 +77,8 @@
         "attribution_timeline",
         "campaigns_list",
         "campaigns_show",
+        "campaigns_web3",
+        "campaigns_web3_finance",
         "check_source_completeness",
         "compare_agent_performance",
         "continuations_create",
@@ -163,6 +165,8 @@
         "attribution_timeline",
         "campaigns_list",
         "campaigns_show",
+        "campaigns_web3",
+        "campaigns_web3_finance",
         "check_source_completeness",
         "compare_agent_performance",
         "continuations_create",
@@ -369,6 +373,8 @@
               "ads.sources",
               "campaigns.list",
               "campaigns.show",
+              "campaigns.web3",
+              "campaigns.web3_finance",
               "visibility.overview",
               "visibility.gaps",
               "executions.explain",
@@ -1314,6 +1320,75 @@
           "as_of": {
             "type": "string",
             "maxLength": 64
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_web3",
+      "title": "Read verified on-chain campaign results",
+      "description": "Connected, active and converting wallets, verified actions by kind, network and app, priced volume, and what was excluded and why. Only actions the workspace approved and a chain confirmed are counted. state empty means no matching evidence in the window; excluded and ambiguous actions are never counted as results.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          }
+        },
+        "required": [
+          "campaign_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "campaigns_web3_finance",
+      "title": "Read what campaign wallets did next",
+      "description": "Reported payments, receipts and agents funded by the campaign's wallets after their first verified action. This is a sequence in time and never proves that the campaign caused the activity. Wallets without consent are only counted. gaps lists every limit that applied; amounts in different units are never added together.",
+      "read_only": true,
+      "destructive": false,
+      "input_schema": {
+        "type": "object",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "campaign_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "start": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?(Z|[+-]\\d{2}:\\d{2}))?$"
+          },
+          "followup_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 180
           }
         },
         "required": [
@@ -4691,6 +4766,32 @@
       "owner": "experience360",
       "cli": "aether campaigns show",
       "mcp": "campaigns_show",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.web3",
+      "description": "Read a campaign's verified on-chain results: connected, active and converting wallets, bridges, transfers, swaps, mints and stakes, priced volume, and what was excluded and why. Counts only actions the workspace approved and a chain confirmed. Read-only.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns/{campaign_id}/web3",
+      "owner": "campaign",
+      "cli": "aether campaigns web3",
+      "mcp": "campaigns_web3",
+      "delegated": false,
+      "mcp_invoke": "access_invoke_read",
+      "authorization": "server_decides_per_request"
+    },
+    {
+      "id": "campaigns.web3_finance",
+      "description": "Read what a campaign's wallets did after their first verified action: reported payments, receipts and the agents they paid. Uses recorded wallet links and people who consented to financial activity; the rest are only counted. A sequence in time, never proof the campaign caused it. Read-only.",
+      "operation": "query",
+      "required_server_permission": "campaign:read",
+      "api": "GET /v1/campaigns/{campaign_id}/web3/finance",
+      "owner": "campaign",
+      "cli": "aether campaigns web3-finance",
+      "mcp": "campaigns_web3_finance",
       "delegated": false,
       "mcp_invoke": "access_invoke_read",
       "authorization": "server_decides_per_request"

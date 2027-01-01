@@ -15,6 +15,7 @@ from aether_agentic.feed_workflows import SNAPSHOT_READERS, instant, read_source
 from aether_agentic.http_reads import RateLimited
 from aether_agentic.mcp_feed import MCPFeed
 from aether_agentic.schema_drift import compare, mapping_version, merge, probe
+from aether_agentic.settings import settings
 from aether_agentic.venue_reads import ADDRESSES
 
 
@@ -327,21 +328,23 @@ async def sync_windows(path: Path, cases: dict, collect, *, tenant: str, destina
         reader = case["reader"]
         if reader == "chain":
             prefix = case["env"]
-            origins[name] = [os.environ[prefix+"_URL"], os.environ[prefix+"_WALLET"]]
+            origins[name] = [settings[prefix+"_URL"], settings[prefix+"_WALLET"]]
         elif reader == "sql":
             from aether_agentic.sql_reads import origin
             origins[name] = origin(case["env"])
         elif reader in SNAPSHOT_READERS:
             raise ValueError("collect live snapshots with a repeating plan, not a history window")
         elif reader in {"mcp", "rest", "graphql"}:
-            origins[name] = os.environ[case.get("env", "MCP") + "_URL"]
+            origins[name] = settings[case.get("env", "MCP") + "_URL"]
         elif reader == "export":
             origins[name] = str((base / case["file"]).resolve())
         elif reader == "fixture" and destination is None:
             continue
         elif reader == "account" and (address := ADDRESSES.get(case.get("feed", {}).get("provider"))):
-            origins[name] = os.environ[address]
-        elif reader not in {"account", "payment"}:
+            origins[name] = settings[address]
+        elif reader == "transfer" and case.get("feed", {}).get("provider") == "privy":
+            origins[name] = [settings["PRIVY_APP_ID"], settings["PRIVY_WALLET_ID"]]
+        elif reader not in {"account", "payment", "transfer"}:
             raise ValueError("expected account, export, windowed MCP or preview fixture")
     start, stop = start.astimezone(timezone.utc), stop.astimezone(timezone.utc)
     binding = _digest(["v1", destination, tenant, start.isoformat(), cases, origins])

@@ -42,7 +42,7 @@ ALLOWED_RPC_METHODS = {
     "eth_blockNumber", "eth_chainId", "eth_gasPrice", "eth_feeHistory",
     "eth_getBlockTransactionCountByNumber", "eth_getBlockTransactionCountByHash",
     # Solana read methods
-    "sol_getBalance", "sol_getAccountInfo", "sol_getTransaction",
+    "sol_getBalance", "sol_getAccountInfo", "sol_getTransaction", "sol_getSignaturesForAddress", "sol_getBlockTime",
     "sol_getBlock", "sol_getLatestBlockhash", "sol_getSlot", "sol_getGenesisHash",
 }
 
@@ -257,7 +257,8 @@ class RPCGateway:
         payload = {
             "jsonrpc": "2.0",
             "id": self._request_count,
-            "method": method,
+            # ``sol_`` only marks Solana methods in the allowlist. Nodes do not know the prefix.
+            "method": method.removeprefix("sol_"),
             "params": params,
         }
         headers = {"content-type": "application/json"}

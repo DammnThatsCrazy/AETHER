@@ -11,8 +11,9 @@ nothing about a person's holdings, an agent's instructions or a trade.
 |---|---:|---|
 | Public reads | 28 | Preconfigured calls exercised against public endpoints |
 | Credentialed research reads | 2 | Dune saved results and CoinMarketCap quotes. Tested with sample responses only |
-| Account history readers | 14 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit, Hyperliquid, Gemini, Bitget, KuCoin, Gate, Deribit and dYdX. Simulated account responses. No live account grants |
-| Account snapshots | 13 | Positions at seven venues and balances at six. Simulated account responses |
+| Account history readers | 16 | Coinbase Advanced Trade, Kraken, Robinhood Crypto, Alpaca, Binance, OKX, Bybit, Hyperliquid, Gemini, Bitget, KuCoin, Gate, Deribit, dYdX, Lighter and GMX. Simulated account responses. GMX fills of public accounts were also read live. No live private account grants |
+| Transfer history | 4 | Privy, Bridge, Circle and Fireblocks. Simulated responses |
+| Account snapshots | 14 | Positions at eight venues and balances at six. Simulated account responses |
 | Payment history | 1 | Stripe charge and dispute events. Simulated responses |
 | Public streams | 4 | Coinbase, Kraken and Hyperliquid trades, captured live. Bybit liquidations, built from the documentation and not read live |
 | Connector types | 5 | OpenAPI and GraphQL drafts, REST, SQL over SQLite, PostgreSQL and DuckDB, and WebSocket |
@@ -32,7 +33,7 @@ The verification run used local Aether services throughout.
 | Area | Evidence and boundary |
 |---|---|
 | Schema suggestions | Nested read-tool fields can suggest the row list, ID, time, metrics, cursor and history inputs. Multiple candidate lists require manual review. No automated actor or unit assignment. |
-| Account readers | Fourteen specific read paths. The examples include private-account simulations. Robinhood scope remains crypto orders. The Alpaca reader covers selected equities. |
+| Account readers | Sixteen specific read paths. The examples include private-account simulations. Robinhood scope remains crypto orders. The Alpaca reader covers selected equities. |
 | Generic HTTPS | The included ticker plan returned one public Coinbase record with two explicit units. A simulated two-page endpoint verified that opaque cursors cannot redirect requests. |
 | Drafted connectors | A plan drafted from the Snapshot governance schema read live votes. The bundled OpenAPI sample drafts a transfer plan. Units, actors and references are left for a person to confirm. |
 | Databases | SQLite, DuckDB and a local PostgreSQL 16 server. The reader refused deletes, stacked statements and a function that tried to write. |
@@ -43,7 +44,8 @@ The verification run used local Aether services throughout.
 | History integrity | Replayed all 93 observations against an isolated API. No second graph mutations were queued. Tests also exercised missing and changed reports, late arrivals and independent count controls. |
 | Financial interpretation | The wallet investigation returned seven unit-separated flow groups for a simulated local wallet binding. Shared references require a common participant. Contradictory roles and incompatible units are surfaced. |
 | Node and Python | Matched mapped reports on 28 shared fixtures, including account, wallet, payment, agent and research examples. Node can map MCP directly and use the installed Python driver for fixed history readers. |
-| Operator controls | An audited SQLite checkpoint supports lag, pause, resume, health and explicit rechecks. The optional user service is a local preview template. The graph does not operate a scheduler. |
+| Connected accounts | Aether can hold a read-only key and read 26 kinds of account itself, with no local process. Tests cover key refusal, gaps, corrections, consent, erasure and tenant isolation. Public Hyperliquid, Lighter and GMX accounts were read live through this path. |
+| Operator controls | An audited SQLite checkpoint supports lag, pause, resume, health and explicit rechecks. The optional user service is a local preview template. Connected accounts have their own hourly worker, off by default. |
 | Graph investigation | Browser exercise covered a requester, agent and wallet, receipt focus controls, timeline, report shares, comparison and trace. A replay left the USD 0.20 commission counted once. |
 
 These results use an isolated graph with simulated actors. Public market reports

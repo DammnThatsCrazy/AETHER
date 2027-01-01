@@ -37,7 +37,7 @@ source_hashes:
   "packages/shared/events.ts": "sha256:6ba388acbb0a41bd135bce874e2b5692b55b15096e4561bfaf94b0c80dc670ec"
   "services/api/actions/agent/": "sha256:590faf8608056b01992ec3fcdf5072b1615f6177258368ecc6f3c37cc3d56e89"
   "services/api/actions/agent_marketplace/": "sha256:121751810ccdb46101f4e4c9f0abc48ba44b3a2f8b3ce9eed13e022aabe0cbf2"
-  "services/api/actions/agentic_observability/": "sha256:d0947d3d8b7755da2933b5c90d1b31d409353817735dc4d5e3e5ee4882090c5c"
+  "services/api/actions/agentic_observability/": "sha256:e6dd89d26891805bfbc5c990a4284bc41cdbc46246420d63fe9afde600c93ac2"
   "services/api/actions/delegation/engine.py": "sha256:5b4face159fb5bd3f9d3e8be5a793d1a8f2f363316cf092b6e5a1593ecc59798"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
@@ -58,7 +58,7 @@ source_hashes:
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/journeys/communication360/": "sha256:aac144728597e83dd356db6e14ea51b16d6f380aad2722c5dc9a8666f607b766"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/repositories/repos.py": "sha256:bf6baca19d61d0ce0a4468279790df24fa75e087e979e411a44c414b69cd1d7a"
+  "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/shared/intelligence_projections/frame_runtime.py": "sha256:e46523b7ab969c57c253905bf5dae7a9d2fe1fb2045ded78f874b63021d6da92"
   "services/api/shared/store.py": "sha256:f35311e40b7ab2c4a8ea90b0e26dd3bd2e4aefc855a0bd7b5efae1a9a6af9f94"
   "services/api/value/commerce/": "sha256:69f2e8d8709e7877d1bab9c06a32933dc1daa3782860e695379618a22fcb19c1"
@@ -68,7 +68,7 @@ source_hashes:
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
   "services/api/value/economic/operation_linkage.py": "sha256:0f663fa20e86fdeaf99d9f27afebdb603423887458b5bbdd0c3450baecd5b9d4"
   "services/api/value/x402/": "sha256:dfbddb49f02147e1b3a7da0a4a5199fa3e0ef1f32099bbbf2fc1c992aef3af1e"
-  "services/api/workers/runtime/specs.py": "sha256:cbf24f1b82d409ecba601c640f8e6de5ccc901231fde2f232de047273e3eef49"
+  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
 ---
 
 # Agentic Observability Audit
@@ -708,6 +708,7 @@ No files in this bucket. The existing x402 and agent infrastructure is correctly
 | MCP receipt links and movements | Investigation reads expose explicit links only between visible receipts with a common actor. Unit and role mismatches limit corroboration. Primary-subject net flow excludes repeated or reversed references within the scan. |
 | MCP financial intelligence | `/v1/observability/mcp/intelligence` reads scoped receipts and verifies stored payload digests. Cost attribution distinguishes a payer and a payee from other participants. History cursors pin a cutoff and recheck access. Cost summaries cannot reconcile across scans. Fill commission aliases normalize at read time. Excluded amounts retain the field, reason and receipt. Report agreement, dated delegation and observed outcome remain distinct from authorization or settlement. Ten further recipes analyse holdings, liquidation distance, payment phases, profitability, transfers, recorded control, history, unusual activity, a chosen price or provider failure scenario and source coverage. Corrected reports are kept and excluded from totals, also when the correction names another actor or stands on another page. Reported actions are compared with the period, amounts, daily limits and assets of recorded grants. Daily limits count the acting agent's spending outside the query filters too. A budget shared with other agents answers unknown unless this agent alone exceeded it. Scans read the subject's own reports, except control and propagation |
 | MCP financial feeds | `/v1/observability/mcp/observations` accepts mapped reports and optionally enriches an existing tenant subject. The receipt endpoint exposes declared reader aliases for public samples to support display hints. No unit is added to stored evidence |
+| Connected financial accounts | `/v1/observability/financial-accounts` keeps a read-only key in the credential store and reads 26 kinds of account on demand or hourly (`financial_account_sync`, off by default). A key the provider reports as able to trade or move money is refused. Seven providers do not report it and need the person's confirmation. Consent is checked before every read, gaps stay listed, and erasure removes the key. Reading only: no order, transfer or signature |
 | MCP connection observation | `services/api/actions/agentic_observability/` — observe MCP connections, tool invocations, agent activity |
 | Agent risk signals | `services/api/actions/agentic_observability/risk_signals.py` — compute and record risk signals from observed activity |
 | Canonical observation envelope | `packages/shared/agentic-observability.ts` — `AgenticObservationEvent` TypeScript type |

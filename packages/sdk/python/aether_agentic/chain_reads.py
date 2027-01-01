@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from datetime import datetime, timezone
 
 from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.settings import settings
 
 # Native USDC contracts only. Bridged assets are distinct.
 EVM = {
@@ -69,14 +69,31 @@ async def _evm(rpc, network, address, start, end, window):
         return value
 
     async def boundary(at):
-        lo, hi = 0, tip+1
-        while lo < hi:
-            mid = (lo+hi)//2
-            if int((await block(mid))["timestamp"], 16) < at.timestamp():
-                lo = mid+1
+        """The first block at or after a time. Guess from the block rate, so a node is asked a few times, not dozens."""
+        async def seconds(n):
+            return int((await block(n))["timestamp"], 16)
+
+        # The answer is above lo and at most hi. Step back from the tip: many nodes refuse very old blocks.
+        target, hi, high, stride = at.timestamp(), tip, await seconds(tip), 64
+        while True:
+            lo = max(-1, hi-stride)
+            if lo < 0:
+                break
+            low = await seconds(lo)
+            if low < target:
+                break
+            stride = max(stride*2, int((low-target) * (hi-lo) / max(high-low, 1) * 1.02) + 2)
+            hi, high = lo, low
+        halve = lo < 0
+        while hi-lo > 1:
+            mid = (lo+hi)//2 if halve else lo + int((target-low) * (hi-lo) / max(high-low, 1))
+            mid = min(max(mid, lo+1), hi-1)
+            if (found := await seconds(mid)) < target:
+                lo, low = mid, found
             else:
-                hi = mid
-        return lo
+                hi, high = mid, found
+            halve = lo < 0 or not halve
+        return hi
 
     if window:
         if int(finalized["timestamp"], 16) < window[1].timestamp():
@@ -88,7 +105,7 @@ async def _evm(rpc, network, address, start, end, window):
         end = tip if end is None else end
         start = max(0, end-49) if start is None else start
     if not 0 <= start <= end <= tip or end-start >= 2000:
-        raise ValueError("use 1–2000 finalized blocks")
+        raise ValueError("narrow the window to 1–2000 finalized blocks")
     events = {}
     for direction in (1, 2):
         topics = [TRANSFER, None, None]
@@ -130,9 +147,10 @@ async def _solana(rpc, address, window):
         tip = await rpc("getSlot", [{"commitment": "finalized"}])
         if await rpc("getBlockTime", [tip]) < window[1].timestamp():
             raise ValueError("wait for finalized slot")
-    result, before = [], None
+    # Signatures come newest first, so an older window passes over all the later ones.
+    result, before, size = [], None, 1000 if window else 100
     for _ in range(10):
-        opts = {"commitment": "finalized", "limit": 100}
+        opts = {"commitment": "finalized", "limit": size}
         if before:
             opts["before"] = before
         page = await rpc("getSignaturesForAddress", [address, opts])
@@ -155,7 +173,7 @@ async def _solana(rpc, address, window):
                                time=sig["blockTime"], stage="confirmed"))
             if len(result) > 100:
                 raise ValueError("narrow Solana window")
-        if len(page) < 100 or not window:
+        if len(page) < size or not window:
             return result
         before = page[-1]["signature"]
     raise ValueError("Solana page limit")
@@ -206,10 +224,10 @@ async def chain_history(case, scope, window=None):
     expected = chain_plan(network, prefix)[network]["feed"]
     if {k:v for k,v in case["feed"].items() if k not in ("subject_alias", "role_paths")} != expected:
         raise ValueError("use the reviewed chain mapping")
-    address, url = os.environ[prefix+"_WALLET"], os.environ[prefix+"_URL"]
+    address, url = settings[prefix+"_WALLET"], settings[prefix+"_URL"]
     if not url.startswith("https://"):
         raise ValueError("use a trusted HTTPS node")
-    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=os.getenv("AETHER_CHAIN_TRUST_ENV") == "1") as client:
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False, trust_env=settings.get("AETHER_CHAIN_TRUST_ENV") == "1") as client:
         async def rpc(method, params):
             data = await _json(client, "POST", url, json={"jsonrpc":"2.0","id":1,"method":method,"params":params})
             if data.get("id") != 1 or data.get("error") or data.get("result") is None:

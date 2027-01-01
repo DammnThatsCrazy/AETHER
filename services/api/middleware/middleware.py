@@ -119,6 +119,8 @@ _ACCESS_KIT_CAPABILITIES = {
     ("GET", "/v1/campaigns/{campaign_id}/attribution/conversions/{conversion_id}"): "attribution.explain.read",
     ("GET", "/v1/campaigns/{campaign_id}/attribution/coverage"): "attribution.coverage.read",
     ("POST", "/v1/campaigns/{campaign_id}/graph"): "attribution.graph.read",
+    ("GET", "/v1/campaigns/{campaign_id}/web3"): "campaigns.web3.read",
+    ("GET", "/v1/campaigns/{campaign_id}/web3/finance"): "campaigns.web3_finance.read",
     # WO-18 trading observability reads. Aether observes trading done elsewhere
     # and never trades. Submitting observations, the tenant registry and the
     # Dune label feed are not named, so a CLI- or MCP-marked call to them is
@@ -138,7 +140,7 @@ _NOT_DELEGATED_CAPABILITIES = frozenset({
     "financial.intelligence.read",
     "ads.sources.read", "campaigns.list", "visibility.overview.read", "visibility.gaps.read",
     "attribution.conversions.list", "attribution.explain.read", "attribution.coverage.read",
-    "attribution.graph.read",
+    "attribution.graph.read", "campaigns.web3.read", "campaigns.web3_finance.read",
     # Reported trading is consent-gated financial activity: kept off delegated
     # sessions until a delegated audit exists, like Campaign 360.
     "trading.activity.read", "trading.agent.read", "trading.coverage.read", "trading.reconciliation.read",
