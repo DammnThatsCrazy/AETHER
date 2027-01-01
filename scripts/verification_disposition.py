@@ -268,7 +268,12 @@ def _run_parallel(checks: Sequence[PlannedCheck], *, execute: bool) -> list[Comm
     if validators:
         workers = min(MAX_VALIDATOR_WORKERS, os.cpu_count() or 1, len(validators))
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            results.extend(pool.map(lambda check: _run_one(check, execute=execute), validators))
+            shared = list(pool.map(lambda check: _run_one(check, execute=execute), validators))
+        # A budget assumes the machine to itself, so only a timeout alone counts.
+        results.extend(
+            _run_one(check, execute=execute) if result.status == "TIMEOUT" and workers > 1 else result
+            for check, result in zip(validators, shared)
+        )
     results.extend(_run_one(check, execute=execute) for check in others)
     return sorted(results, key=lambda result: result.check_id)
 

@@ -242,3 +242,23 @@ def test_only_python_router_checks_are_planned_as_validators() -> None:
 
     assert {"settings_flags", "backend_reachability", "secret_scan"} <= validators
     assert not validators & (set(suites) | {"docs", "integration", "regression", "release"})
+
+
+def test_a_validator_that_times_out_beside_others_is_judged_alone(monkeypatch) -> None:
+    from scripts.verification_disposition import PlannedCheck
+
+    monkeypatch.setattr(disposition_module.os, "cpu_count", lambda: 4)
+    calls: list[str] = []
+
+    def fake_run_one(check, *, execute):
+        calls.append(check.check_id)
+        slow = check.check_id == "hangs" or (check.check_id == "crowded" and calls.count("crowded") == 1)
+        return CommandResult(check.check_id, check.lane, check.command, "TIMEOUT" if slow else "PASS", 124 if slow else 0, 0.0, "")
+
+    monkeypatch.setattr(disposition_module, "_run_one", fake_run_one)
+    names = ("crowded", "hangs", "quick")
+    checks = [PlannedCheck(name, ("python", "x.py"), 60, "fast", validator=True) for name in names]
+    results = disposition_module._run_parallel(checks, execute=True)
+
+    assert {r.check_id: r.status for r in results} == {"crowded": "PASS", "hangs": "TIMEOUT", "quick": "PASS"}
+    assert calls[3:] == ["crowded", "hangs"]
