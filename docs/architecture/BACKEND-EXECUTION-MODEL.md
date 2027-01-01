@@ -327,7 +327,8 @@ depending on an operator manually draining a queue:
   good record. It also reads the named vendors' own model lists; a whole list
   closes the names it leaves out. A workspace's private list is never sent anywhere.
 - **`campaign_source_sync`** (`measurement-worker`,
-  `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED`, default off) — every minute, syncs the
+  `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED`, default off,
+  on in staging) — every minute, syncs the
   connected ad accounts that are due or were asked to sync, four at a time. Google,
   Meta and TikTok are due every 6 hours, the others every 12, a failed one after
   an hour. A claim is a 15-minute lease on the source's row, so several workers

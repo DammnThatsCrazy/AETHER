@@ -17,7 +17,7 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:ca5ee216950b1d9a650a76478765bbf941bf33a285882925056514f021ba0b77"
-  "config/release/feature_flags/staging.yaml": "sha256:fda179946d6921a4e5b21284ae3c8d15cbf949220d3e1ecb401f5cb9ada51a07"
+  "config/release/feature_flags/staging.yaml": "sha256:0465105c7fe2576759705123a51d1cc99adc179945b4e127bb7f3b5fda17b629"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:cec615060f16c96f33c33500ad0541f48926a666bc60ef4b3dfac18934158d77"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"

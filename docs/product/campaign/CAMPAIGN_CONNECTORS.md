@@ -114,6 +114,6 @@ For UTM-based resolution of SDK touchpoints, apply the following tracking templa
   backend image installs); if it is absent, the connector reports the
   dependency as unavailable.
 - Connector credentials must be re-authorized when platform tokens expire. No alert covers a stale source; check `last_sync_at` on its health endpoint.
-- Syncs run in the `campaign_source_sync` worker, off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true`: every 6 hours for Google, Meta and TikTok, every 12 for the others, and on request.
+- Syncs run in the `campaign_source_sync` worker, off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true` (on in staging, off in production): every 6 hours for Google, Meta and TikTok, every 12 for the others, and on request.
 - Provider APIs impose rate limits. A sync that fails for any reason is tried again after one hour, from the same starting date.
 - Historical data import is bounded by each platform's retention window (typically 36 months).

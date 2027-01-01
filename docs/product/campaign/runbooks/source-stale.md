@@ -12,7 +12,7 @@ since_version: 0.1.0
 
 **Trigger:** a tenant reports old spend data, or a source's `last_sync_at` is older than its threshold below. No alert covers this.
 
-> The `campaign_source_sync` worker runs these syncs on the `measurement-worker` role. It is off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true`, and off in staging and production today. While it is off, `POST /v1/campaign-sources/<source_id>/sync` only records the request.
+> The `campaign_source_sync` worker runs these syncs on the `measurement-worker` role. It is off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true`, on in staging and off in production. While it is off, `POST /v1/campaign-sources/<source_id>/sync` only records the request.
 
 ## Symptoms
 
