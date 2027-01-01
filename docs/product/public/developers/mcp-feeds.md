@@ -87,7 +87,7 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --plan chain.
 |---|---|
 | `ethereum`, `base`, `arbitrum`, `optimism`, `polygon` | Signed native USDC Transfer logs only. The reader checks chain ID, token, finalized height and log block hash. It defaults to 50 blocks. Set integer `from_block` and `to_block` beside `reader` for up to 2,000 inclusive finalized blocks, or use a time window. Self-transfers contribute zero. |
 | `bitcoin` | Esplora address history. Net satoshis from inputs and outputs with at least six confirmations. Preview the latest confirmed page of up to 25 transactions. A time-window scan must exhaust history within ten pages. |
-| `solana` | Finalized signature and transaction reads. Net lamports include fees and other balance changes, including fees on failed transactions. Preview up to 100 signatures. A window scans at most ten pages. SPL token transfers need a separate mapping. |
+| `solana` | Finalized signature and transaction reads. Net lamports include fees and other balance changes, including fees on failed transactions. Preview up to 100 signatures. A window scans at most ten pages of 1,000 signatures, counted back from now. SPL token transfers need a separate mapping. |
 
 Choose small windows and a finality delay for active accounts. An upstream
 history limit or missing archive data can restrict coverage. A balance delta
@@ -119,7 +119,8 @@ public trading accounts. Alpaca covers AAPL, MSFT and SPY.
 own export or MCP reader.
 
 Each source shows how far it was read. A busy period is read in smaller pieces.
-A moment that still does not fit is listed as a gap and never filled in. The
+A moment that still does not fit is listed as a gap and never filled in. The same
+holds for Solana history with more than 10,000 later transactions. The
 first check reads up to 30 days back. When a provider changes an old record,
 Aether links the new version to the earlier one.
 

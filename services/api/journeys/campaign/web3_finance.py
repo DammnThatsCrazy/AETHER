@@ -59,8 +59,10 @@ async def _identities(tenant: str, wallets: dict[str, dict]) -> dict[str, tuple[
         ids |= {i for profile, _ in seen["actors"] if profile for i in (profile, user_vertex_id(tenant, profile))}
         for each in ids:
             wanted[each].add(address)
-    for row in await WalletRepository().find_many_in(tenant, "address", wallets, each=5):
-        wanted[row["wallet_id"]].add(wallet_key(row["address"]))
+    for row in await WalletRepository().find_many_in(tenant, "address", wallets, each=5, ignore_case=True):
+        # A Solana address in another spelling is another wallet.
+        if (address := wallet_key(row["address"])) in wallets:
+            wanted[row["wallet_id"]].add(address)
     graph, found = get_graph_client(), {}
     kinds = {VertexType.WALLET: "wallet", VertexType.USER: "human"}
     vertices = await graph.get_vertices_by_ids(tenant, list(wanted))

@@ -243,6 +243,26 @@ async def test_a_changed_record_becomes_a_correction(bridge, reports):
     assert done["sources"]["transfers"]["reports"] == 1
 
 
+async def test_history_beyond_the_reach_of_a_busy_wallet_is_a_gap_and_newer_activity_is_read(monkeypatch, reports):
+    horizon, read = NOW - timedelta(hours=5), []
+
+    async def busy(row, values, case, window):
+        if window[0] < horizon:
+            raise ValueError("Solana page limit")
+        read.append(window)
+        return []
+
+    monkeypatch.setattr(accounts, "_read", busy)
+    row = await connected(provider="solana", values={"ACCOUNT_WALLET": "1" * 32})
+    done = (await accounts.sync("t1", row["id"], now=NOW))["sources"]["transfers"]
+    lag = accounts.PROVIDERS["solana"].lag
+    assert done["state"] == "gaps" and read[-1][1] == NOW - lag
+    assert horizon <= read[0][0] < horizon + timedelta(hours=3)
+    assert datetime.fromisoformat(done["gaps"][-1]["until"]) == read[0][0]
+    await accounts.sync("t1", row["id"], now=NOW + timedelta(hours=1))
+    assert read[-1][1] == NOW + timedelta(hours=1) - lag
+
+
 async def test_a_value_that_returns_after_a_correction_is_a_new_statement(bridge, reports):
     from actions.agentic_observability.financial_analytics import superseded
 
@@ -405,7 +425,7 @@ async def test_claims_progress_and_erasure_hold_on_postgresql(bridge, reports, m
         try:
             existing = {r["tablename"] for r in await pool.fetch("SELECT tablename FROM pg_tables WHERE schemaname='public'")}
             intake = {name for name in existing if name.startswith("bronze_") or "outbox" in name}
-            for table in {"storage_legal_holds", "financial_connections", *intake, *tables_of(FINANCIAL_HOLDINGS_SPECS)} & existing:
+            for table in {"storage_legal_holds", "financial_connections", "entity_wallets", *intake, *tables_of(FINANCIAL_HOLDINGS_SPECS)} & existing:
                 await pool.execute(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)")
             monkeypatch.setattr(repos, "_pool", pool)
             row = await connected(subject=PERSON)
@@ -414,6 +434,17 @@ async def test_claims_progress_and_erasure_hold_on_postgresql(bridge, reports, m
             stored = await accounts.FinancialConnectionRepository().read("t1", row["id"])
             assert stored["claimed_until"] is None and stored["sources"] == done["sources"]
             assert await accounts.sync("t1", row["id"], now=NOW, only_due=True) is None
+            at = NOW - timedelta(minutes=5)
+            for minute, amount in enumerate(("100", "99", "100", "100"), 1):
+                bridge.answers["/v0/transfers"] = within([transfer("b", at=at, amount=amount)])
+                await accounts.sync("t1", row["id"], now=NOW + timedelta(minutes=minute))
+            said = list({r.record_id: r.metrics["amount"] for r in reports if r.observed_at == at}.values())
+            assert said == ["100", "99", "100"]
+            wallets = repos.WalletRepository()
+            await wallets.link_wallet("w", "person", "t1", "ethereum", "0xAB")
+            for ignore_case in (False, True):
+                rows = await wallets.find_many_in("t1", "address", ["0xab"], each=5, ignore_case=ignore_case)
+                assert [r["wallet_id"] for r in rows] == ["w"] * ignore_case
             paused = await accounts.change("t1", row["id"], accounts.ChangeInput(status="paused"), "admin")
             assert paused["revision"] == 2 and await accounts.sync_due(NOW + timedelta(days=1)) == 0
             assert await accounts.FinancialConnectionRepository().read("t2", row["id"]) is None

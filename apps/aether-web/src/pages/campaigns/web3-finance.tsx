@@ -57,7 +57,8 @@ export function Web3Finance({ campaignId, start, end }: { campaignId: string; st
           <h3 className="mt-1 text-lg font-medium">What these wallets did next</h3>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Follow-up period" className="rounded-lg border border-border-default bg-surface-raised p-2 text-sm"
+          <select aria-label="Follow-up period" className="rounded-lg border border-border-default bg-surface-raised p-2 text-sm disabled:opacity-60"
+            disabled={busy}
             value={days} onChange={event => { setDays(Number(event.target.value)); setData(null); }}>
             {[7, 30, 90, 180].map(n => <option key={n} value={n}>{n} days after the period</option>)}
           </select>

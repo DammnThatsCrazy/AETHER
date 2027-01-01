@@ -25,7 +25,7 @@ source_files:
   - apps/aether-web/src/pages/campaigns/web3-policy.tsx
   - apps/aether-web/src/pages/campaigns/web3-finance.tsx
 source_hashes:
-  "apps/aether-web/src/pages/campaigns/web3-finance.tsx": "sha256:52266cc4d913cbfd0de812d082781e1e9f2a51801be0e773f0eef9eda8fc79c3"
+  "apps/aether-web/src/pages/campaigns/web3-finance.tsx": "sha256:f2295ec820b4d9acfc9efb5fa549240d18fdea38784341f06d2114ca4601e6a3"
   "apps/aether-web/src/pages/campaigns/web3-policy.tsx": "sha256:99e1b720bc55438c005ed4a88e4c51ef85835d1ad970c15663f5d130797905e7"
   "apps/aether-web/src/pages/campaigns/web3-report.tsx": "sha256:531e5aaaf6e14a6b0606fd4a553060712a737cc66c626b8b1f9cc60fdd4bd473"
   "packages/shared/campaign-exploration-contract.ts": "sha256:ea1a10da8f88cab6044887dfa32c091bfe1b307970d59b0a55dd06708ce8f451"
@@ -33,7 +33,7 @@ source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
-  "services/api/journeys/campaign/web3_finance.py": "sha256:8eebccb6368f93e23cb42dd6dadb824171c1454de59da72e37389e604447413d"
+  "services/api/journeys/campaign/web3_finance.py": "sha256:15f757f1ab335a85a5fe65854e3318c0106fde5234b6113460bef4fd154f5df7"
   "services/api/journeys/measurement/refresh_web3.py": "sha256:c6405818480aac1a59803c9295dbe341a54c151e177f33c7cd6d47a7b13ee612"
   "services/api/journeys/measurement/web3_actions.py": "sha256:5a102041a982147ff5e6c90efb182566227bd3cc1c0f6bcc072962716a083c79"
   "services/api/journeys/measurement/web3_campaign.py": "sha256:b8e66ff50b604f464eadc96de433c97bfd3e80312c0affb2f671cb8f85605a1c"

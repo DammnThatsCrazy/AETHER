@@ -136,6 +136,17 @@ async def test_an_amount_net_of_refunds_is_not_compared_with_one_of_its_transfer
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("chain,address,found", [("1", "0x" + "ab" * 20, True),
+                                                 (SOLANA, "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", False)])
+async def test_only_evm_addresses_match_in_another_spelling(chain, address, found):
+    await WalletRepository().link_wallet("treasury-wallet", "seller", "tenant", chain,
+                                         "0x" + address[2:].upper() if found else address.swapcase())
+    seen = {address: {"chains": {chain}, "actors": set(), "first_at": NOW}}
+    known = await web3_finance._identities("tenant", seen)
+    assert {wallet: where for wallet, (where, _) in known.items()} == ({"treasury-wallet": address} if found else {})
+
+
+@pytest.mark.asyncio
 async def test_wallets_are_found_through_the_person_who_linked_them(campaign):
     await WalletRepository().delete("treasury-wallet")
     await report(1)

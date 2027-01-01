@@ -147,9 +147,10 @@ async def _solana(rpc, address, window):
         tip = await rpc("getSlot", [{"commitment": "finalized"}])
         if await rpc("getBlockTime", [tip]) < window[1].timestamp():
             raise ValueError("wait for finalized slot")
-    result, before = [], None
+    # Signatures come newest first, so an older window passes over all the later ones.
+    result, before, size = [], None, 1000 if window else 100
     for _ in range(10):
-        opts = {"commitment": "finalized", "limit": 100}
+        opts = {"commitment": "finalized", "limit": size}
         if before:
             opts["before"] = before
         page = await rpc("getSignaturesForAddress", [address, opts])
@@ -172,7 +173,7 @@ async def _solana(rpc, address, window):
                                time=sig["blockTime"], stage="confirmed"))
             if len(result) > 100:
                 raise ValueError("narrow Solana window")
-        if len(page) < 100 or not window:
+        if len(page) < size or not window:
             return result
         before = page[-1]["signature"]
     raise ValueError("Solana page limit")

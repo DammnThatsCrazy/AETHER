@@ -622,30 +622,34 @@ class BaseRepository(ABC):
         rows = await pool.fetch(f"SELECT data FROM {self.table_name} WHERE id = ANY($1::text[])", wanted)
         return [json.loads(row["data"]) for row in rows]
 
-    async def find_many_in(self, tenant_id: str, field: str, values: Iterable[str], *, each: int) -> list[dict]:
+    async def find_many_in(self, tenant_id: str, field: str, values: Iterable[str], *, each: int,
+                           ignore_case: bool = False) -> list[dict]:
         """One tenant's rows whose ``field`` is one of ``values``: the newest ``each`` per value, in one read.
 
         JSONB tables only. A caller that asks per record must not cost one query per record.
+        With ``ignore_case``, rows match in any spelling and the caller checks what it got.
         """
         if not self._jsonb_mode or not tenant_id:
             raise NotImplementedError("find_many_in needs a JSONB repository and a tenant")
         if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", field):
             raise ValueError(f"Invalid filter key: {field!r}")
-        wanted = list(dict.fromkeys(values))
+        wanted = list(dict.fromkeys(value.lower() if ignore_case else value for value in values))
         if not wanted:
             return []
         pool = await self._ensure_pool()
         if pool is None:
             groups: dict[str, list[dict]] = {value: [] for value in wanted}
             for row in self._store.values():
-                if row.get("tenant_id") == tenant_id and row.get(field) in groups:
-                    groups[row[field]].append(row)
+                value = str(row.get(field) or "").lower() if ignore_case else row.get(field)
+                if row.get("tenant_id") == tenant_id and value in groups:
+                    groups[value].append(row)
             return [row for group in groups.values()
                     for row in sorted(group, key=lambda r: (str(r.get("created_at") or ""), str(r.get("id") or "")), reverse=True)[:each]]
         await self._ensure_table()
+        stored = f"lower(data->>'{field}')" if ignore_case else f"data->>'{field}'"
         rows = await pool.fetch(
             f"SELECT found.data FROM unnest($2::text[]) AS wanted(value) CROSS JOIN LATERAL ("
-            f"SELECT data, created_at, id FROM {self.table_name} WHERE tenant_id = $1 AND data->>'{field}' = wanted.value "
+            f"SELECT data, created_at, id FROM {self.table_name} WHERE tenant_id = $1 AND {stored} = wanted.value "
             f"ORDER BY created_at DESC, id DESC LIMIT $3) AS found", tenant_id, wanted, each)
         return [json.loads(row["data"]) for row in rows]
 

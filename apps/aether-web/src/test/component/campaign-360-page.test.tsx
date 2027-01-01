@@ -159,6 +159,18 @@ describe('Campaign 360', () => {
     expect(s.web3Finance).toHaveBeenCalledWith('c1', { followup_days: 30 });
   });
 
+  it('keeps the follow-up period fixed while its report loads', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    s.web3Finance.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    s.overview = q({ web3: { state: 'available', actions: 3 } });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show later activity' }));
+    expect(screen.getByLabelText('Follow-up period')).toBeDisabled();
+    answer({ state: 'empty' });
+    expect(await screen.findByText('No verified on-chain actions in this period.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Follow-up period')).toBeEnabled();
+  });
+
   it('opens the participant stage from the funnel', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Spring Upgrade' });

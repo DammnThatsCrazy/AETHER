@@ -374,6 +374,12 @@ async def _windows(row: dict, values: dict[str, str], case: dict, start: datetim
                 found = await _read(row, values, case, (start, until))
                 break
             except ValueError as error:
+                if str(error) == "Solana page limit":
+                    # Too much happened since. Give up the oldest half, because only later windows are within reach.
+                    found = None
+                    if (until - start) / 2 >= SMALLEST:
+                        until = start + (until - start) / 2
+                    break
                 if not str(error).startswith("narrow"):
                     raise
                 if provider.newest_first or (until - start) / 2 < SMALLEST:
