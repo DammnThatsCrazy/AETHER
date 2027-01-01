@@ -51,6 +51,10 @@ def _writes_directly(text: str) -> bool:
     gate. If a file cannot be tokenized we fall back to the regex so a parse
     error can never hide a real writer.
     """
+    # Neither check below can match a name the text does not contain, and tokenizing
+    # every backend file to find that out was nearly all of this gate's time.
+    if not any(method in text for method in _WRITE_METHODS):
+        return False
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError, ValueError):

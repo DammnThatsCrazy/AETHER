@@ -12,6 +12,7 @@ keeps going after a failure, and exits non-zero if any failed or timed out.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import os
 import subprocess
 import sys
@@ -26,6 +27,8 @@ from scripts.lib.processes import run_with_timeout, timeout_output  # noqa: E402
 from scripts.lib.verification_router import load_router_registry  # noqa: E402
 
 EXTRA_GATES = ("contracts",)  # in the router's `pr` lane, not its `fast` lane
+# Every gate is a validator that only reads the checkout, so they can share it.
+MAX_WORKERS = 4
 
 
 def gate_ids(registry) -> list[str]:
@@ -34,6 +37,21 @@ def gate_ids(registry) -> list[str]:
     if missing:
         raise ValueError(f"control gates missing from the router registry: {', '.join(missing)}")
     return ids
+
+
+def run_gate(check) -> tuple[int, str, float]:
+    """Run one gate; returns its exit code (124 on timeout), output and seconds."""
+    command = list(check.command)
+    if command and command[0] == "python":
+        command[0] = sys.executable
+    started = time.monotonic()
+    try:
+        proc = run_with_timeout(command, cwd=ROOT, env={**os.environ, "CI": os.environ.get("CI", "true")},
+                                timeout=check.runtime_budget_seconds)
+        output, code = (proc.stdout or "") + (proc.stderr or ""), proc.returncode
+    except subprocess.TimeoutExpired as exc:
+        output, code = timeout_output(exc), 124
+    return code, output, time.monotonic() - started
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -46,23 +64,14 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(ids))
         return 0
     failed: list[str] = []
-    for gate in ids:
-        check = registry.checks[gate]
-        command = list(check.command)
-        if command and command[0] == "python":
-            command[0] = sys.executable
-        started = time.monotonic()
-        try:
-            proc = run_with_timeout(command, cwd=ROOT, env={**os.environ, "CI": os.environ.get("CI", "true")},
-                                    timeout=check.runtime_budget_seconds)
-            output, code = (proc.stdout or "") + (proc.stderr or ""), proc.returncode
-        except subprocess.TimeoutExpired as exc:
-            output, code = timeout_output(exc), 124
-        seconds = time.monotonic() - started
-        print(f"{'PASS' if code == 0 else 'FAIL'} {gate} ({seconds:.1f}s)", flush=True)
-        if code:
-            failed.append(gate)
-            print(output[-4000:], flush=True)
+    workers = min(MAX_WORKERS, os.cpu_count() or 1)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        # map() yields in gate order, so the log reads the same as a serial run.
+        for gate, (code, output, seconds) in zip(ids, pool.map(lambda g: run_gate(registry.checks[g]), ids)):
+            print(f"{'PASS' if code == 0 else 'FAIL'} {gate} ({seconds:.1f}s)", flush=True)
+            if code:
+                failed.append(gate)
+                print(output[-4000:], flush=True)
     if failed:
         print(f"control gates failed: {', '.join(failed)}", file=sys.stderr)
         return 1
