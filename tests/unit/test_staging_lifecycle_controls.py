@@ -1802,7 +1802,7 @@ def test_already_asleep_requires_the_exact_live_service_set(tmp_path):
           local variable="$2" line
           eval "$variable=()"
           while IFS= read -r line; do
-            eval "$variable+=(\"\$line\")"
+            eval "$variable+=(\"\\$line\")"
           done
         }
         aws() {

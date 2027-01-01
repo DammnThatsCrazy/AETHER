@@ -197,7 +197,7 @@ def _smoke_fake_slack(base_url: str, results: dict) -> _SmokeResult:
         return _SmokeResult("slack", False, error="httpx not installed")
 
     try:
-        signing_value = "smoke-slack-signing-secret"  # noqa: test fixture, not a real credential
+        signing_value = "smoke-slack-signing-secret"  # test fixture, not a real credential
         channel = "C_SMOKE"
         payload = {"channel": channel, "text": f"[AETHER-SMOKE] {_now_iso()}", "blocks": []}
         idempotency_key = _idempotency_key("suggestion", "smoke-sug-1", "tenant-smoke")

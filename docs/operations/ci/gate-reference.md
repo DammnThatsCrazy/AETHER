@@ -78,6 +78,7 @@ gates — not that every target runs on every PR.
 
 | Command | What it checks | When it runs | Blocking? |
 |---|---|---|---|
+| `make lint` (`python -m ruff check .`) | Python lint for the whole tree. | `ci.yml` → the `control-gates` check (`python_lint`) on every change; `repo-health.yml` → `python-tests`. | **Blocking** through `ci / verdict`. |
 | `npm run lint` / `npm run typecheck` / `npm run build` / `npm run test` | TypeScript lint, type-check, build, unit tests. | `repo-health.yml` → `typescript` (nightly/dispatch). | Blocking for that job only; not a PR gate directly (the diff-selected build in `ci.yml`, check `build-selected`, covers PR-scoped builds). |
 | `npm run validate:ts-public-exports` | TypeScript public export/package boundary validation. | `repo-health.yml` → `typescript` (nightly/dispatch). | Same. |
 | `make frontend-data-truth` | Enforces Aether/Kyber runtime source data-truth boundaries. | `make ci-check` / `repo_doctor.py` and local runs; not a separate step in `ci.yml`. | No — broad evidence only. |

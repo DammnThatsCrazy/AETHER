@@ -117,3 +117,17 @@ def test_production_equivalent_ci_filters_real_stack_with_impact_authority() -> 
         "${{ !cancelled() && (github.event_name != 'pull_request' || "
         "needs.classify-impact.outputs.run_real_stack == 'true') }}"
     )
+
+
+def test_development_gets_the_full_regression_once_a_day() -> None:
+    """`schedule` runs only on the default branch, so development starts its own."""
+    path = ROOT / ".github" / "workflows" / "development-regression.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert _triggers(workflow) == {"push": {"branches": ["development"]}}
+    assert workflow["permissions"] == {"contents": "read"}
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+    job = workflow["jobs"]["start"]
+    assert job["permissions"] == {"actions": "write"}
+    script = job["steps"][0]["run"]
+    assert "-f branch=development -f event=workflow_dispatch" in script
+    assert "workflows/repo-health.yml/dispatches\" -f ref=development" in script

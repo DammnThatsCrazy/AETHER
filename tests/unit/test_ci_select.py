@@ -103,9 +103,11 @@ def test_rename_and_delete_contribute_old_and_new_paths(tmp_path: Path, monkeypa
     _git(tmp_path, "config", "user.name", "t")
     (tmp_path / "old.py").write_text("print('x')\n" * 20)
     (tmp_path / "gone.py").write_text("y=1\n")
-    _git(tmp_path, "add", "-A"); _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
     _git(tmp_path, "checkout", "-qb", "feat")
-    _git(tmp_path, "mv", "old.py", "new.py"); _git(tmp_path, "rm", "-q", "gone.py")
+    _git(tmp_path, "mv", "old.py", "new.py")
+    _git(tmp_path, "rm", "-q", "gone.py")
     _git(tmp_path, "commit", "-qm", "change")
     monkeypatch.setattr(ci_select, "ROOT", tmp_path)
     assert ci_select.changed_paths("main", "feat") == ["gone.py", "new.py", "old.py"]

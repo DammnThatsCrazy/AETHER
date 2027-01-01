@@ -155,7 +155,7 @@ dev = [
     "pytest-asyncio>=0.23",
     "pytest-xdist>=3.5",
     "hypothesis>=6.0",  # property-based invariant tests for the computation substrate
-    "ruff>=0.4",
+    "ruff>=0.17,<0.18",  # blocks merges, so a new release must not change the rules unreviewed
     "PyYAML>=6.0",  # used by scripts/validate_frontmatter.py
     "cyclonedx-bom>=4.0",  # `make sbom` — the supply-chain gate fails closed without it
     "pip-audit>=2.7",  # advisory dependency audit in `make supply-chain-check`
@@ -227,6 +227,16 @@ ignore = [
     "F841",  # staged cleanup for unused locals across legacy subsystems
     "I001",  # staged import ordering cleanup across legacy subsystems
 ]
+
+# These import pytest fixtures from a sibling test, and ruff reads each test
+# parameter that names one as a redefinition (F811). Listed one by one so that
+# F811 still catches a test shadowed by a later one of the same name elsewhere.
+[tool.ruff.lint.per-file-ignores]
+"services/api/tests/unit/test_choice360_case_files.py" = ["F811"]
+"services/api/tests/unit/test_choice360_people.py" = ["F811"]
+"services/api/tests/unit/test_choice360_world_recipes.py" = ["F811"]
+"tests/security/test_kyber_action_gates.py" = ["F811"]
+"tests/security/test_kyber_reads.py" = ["F811"]
 
 # ---------------------------------------------------------------------------
 # Build system

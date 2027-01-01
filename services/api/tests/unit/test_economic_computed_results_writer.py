@@ -248,7 +248,7 @@ async def test_journey_economics_undefined_denominator_is_null_not_zero(monkeypa
 @pytest.mark.asyncio
 async def test_unchanged_rematerialization_still_advances_economic_freshness():
     """A no-op materialization (all already_recorded) proves current economics."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
 
     from shared.freshness import source_watermarks as wm
     from shared.store import InMemoryStore

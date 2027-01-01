@@ -5,6 +5,7 @@ import asyncio
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from governance.consent import erasure_planes as planes
 from intelligence.agent_choice import ghost_routes, world_recipes, world_routes

@@ -67,7 +67,8 @@ COMPOSE     := docker compose -f infra/local/docker-compose.yml $(if $(wildcard 
 # by pip. Gates must run against this isolated interpreter, not the system one.
 VENV        := .venv
 VENV_PY     := $(VENV)/bin/python
-CI_CONTROL_DEPS := 'PyYAML>=6.0' 'jsonschema>=4.0'
+# Keep the ruff range equal to the `dev` extra in pyproject.toml.
+CI_CONTROL_DEPS := 'PyYAML>=6.0' 'jsonschema>=4.0' 'ruff>=0.17,<0.18'
 
 # The bootstrap targets install with uv when it is on PATH (CI pins it) and with
 # pip otherwise. Both resolve the same pyproject.toml; uv is only faster.
