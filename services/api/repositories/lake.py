@@ -243,6 +243,23 @@ class BronzeRepository(BaseRepository):
             before=before, limit=limit, condition=condition,
             filters={"tenant_id": tenant_id, "source": "agentic_observability", "source_tag": "mcp"})
 
+    async def find_connection_raw(self, tenant_id: str, connection_id: str, *, limit: int) -> tuple[list[dict], int]:
+        """The newest raw records one provider connection delivered, and how many it delivered in all."""
+        if not tenant_id or not connection_id:
+            return [], 0
+        pool = await self._ensure_pool()
+        if pool is None:
+            rows = [deepcopy(row) for row in self._store.values() if row.get("tenant_id") == tenant_id
+                    and (row.get("payload") or {}).get("connection_id") == connection_id]
+            rows.sort(key=lambda row: (str(row.get("created_at") or ""), str(row.get("id") or "")), reverse=True)
+            return rows[:limit], len(rows)
+        await self._ensure_table()
+        scope = f"FROM {self.table_name} WHERE tenant_id = $1 AND data->'payload'->>'connection_id' = $2"
+        rows = await pool.fetch(
+            f"SELECT data {scope} ORDER BY created_at DESC, id DESC LIMIT $3", tenant_id, connection_id, limit)
+        total = await pool.fetchval(f"SELECT count(*) {scope}", tenant_id, connection_id)
+        return [json.loads(row["data"]) if isinstance(row["data"], str) else row["data"] for row in rows], total
+
     async def find_provider_raw(self, tenant_id: str, record_id: str) -> Optional[dict]:
         """The stored raw record a canonical provider event names as its source.
 

@@ -7,6 +7,7 @@ The operator gate mirrors the Kyber pattern — admin routes are fail-closed.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 
@@ -631,6 +632,27 @@ def test_raw_records(client, orchestrator):
 
     assert response.status_code == 200
     assert response.json()["data"]["items"] == []
+
+
+def test_raw_records_are_those_of_the_asked_connection(client, orchestrator, monkeypatch):
+    from repositories.lake import BronzeRepository
+
+    await_create_connection(orchestrator)
+    tenant = asyncio.run(orchestrator.connections.find("conn_test")).tenant_id
+    bronze = BronzeRepository("provider_records")
+    for key, owner, connection in (("a", tenant, "conn_test"), ("b", tenant, "conn_other"), ("c", "other", "conn_test")):
+        asyncio.run(bronze.insert(f"raw-{key}", {"tenant_id": owner, "source": "shopify.products.read",
+                                                 "payload": {"record_id": key, "connection_id": connection}}))
+    data = client.get("/v1/provider-connections/conn_test/raw-records").json()["data"]
+    assert [row["payload"]["record_id"] for row in data["items"]] == ["a"] and data["total"] == 1
+
+    from tenancy.rights_authority import projection_shadow as gate
+
+    async def refuse(*_args, **_kwargs):
+        raise gate.RightsRestricted("projection_read", ["provider-account:conn_test:x"], ["grant_revoked"])
+
+    monkeypatch.setattr(gate, "govern_read", refuse)
+    assert client.get("/v1/provider-connections/conn_test/raw-records").status_code == 403
 
 
 # ── Kyber admin (operator-gated, fail-closed) ───────────────────────────────

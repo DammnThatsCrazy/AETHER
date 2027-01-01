@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from governance.security.request_context import require_platform_operator
 from shared.common.common import APIResponse, BadRequestError
 from shared.logger.logger import get_logger, metrics
+from tenancy.rights_authority.projection_shadow import require_governed_read
 from repositories.lake import (
     BronzeRepository, SilverRepository, GoldRepository,
     bronze_market, bronze_onchain, bronze_social, bronze_identity,
@@ -188,6 +189,8 @@ async def audit_source_tag(domain: str, source_tag: str, request: Request):
     repo = _BRONZE_REPOS.get(domain)
     if not repo:
         raise BadRequestError(f"Unknown domain: {domain}")
+    await require_governed_read(request, scope_id=f"lake_bronze:{domain}",
+                                subject_kind="organization", subject_id=request.state.tenant.tenant_id)
 
     page_cap = 50
     records = await repo.query_by_source_tag(
@@ -250,6 +253,8 @@ async def query_gold(domain: str, entity_id: str, request: Request):
     repo = _GOLD_REPOS.get(domain)
     if not repo:
         raise BadRequestError(f"Unknown Gold domain: {domain}")
+    await require_governed_read(request, scope_id=f"lake_gold:{domain}",
+                                subject_kind="entity", subject_id=entity_id)
 
     # GoldRepository.get_metrics() enforces a fixed internal cap (200) with
     # no adjustable limit parameter, so an exact limit+1 probe isn't

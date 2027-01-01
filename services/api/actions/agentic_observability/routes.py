@@ -343,14 +343,11 @@ async def observe_agent_tool(req: AgentToolRequest, request: Request) -> Observa
 
 async def _govern_financial_read(request: Request, scope: str, subject: FeedSubject | None) -> None:
     """The rights decision for an answer built from stored financial reports, taken before they are read."""
-    from tenancy.rights_authority.projection_shadow import RightsRestricted, govern_read
+    from tenancy.rights_authority.projection_shadow import require_governed_read
 
-    try:
-        await govern_read(request, scope_id=f"financial:{scope}",
-                          subject_kind=subject.kind if subject else "organization",
-                          subject_id=subject.id if subject else _tenant_id(request))
-    except RightsRestricted as exc:
-        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+    await require_governed_read(request, scope_id=f"financial:{scope}",
+                                subject_kind=subject.kind if subject else "organization",
+                                subject_id=subject.id if subject else _tenant_id(request))
 
 
 @mcp_router.post("/v1/observability/mcp/intelligence")

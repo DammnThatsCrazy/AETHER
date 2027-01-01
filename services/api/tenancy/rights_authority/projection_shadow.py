@@ -350,6 +350,16 @@ async def govern_read(request: Any, *, scope_id: str, subject_kind: str, subject
         schedule_projection_read_shadow(**args)
 
 
+async def require_governed_read(request: Any, *, scope_id: str, subject_kind: str, subject_id: str) -> None:
+    """:func:`govern_read` for a route: a refused read answers 403 ``rights_restricted``."""
+    from fastapi import HTTPException
+
+    try:
+        await govern_read(request, scope_id=scope_id, subject_kind=subject_kind, subject_id=subject_id)
+    except RightsRestricted as exc:
+        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+
+
 # ── Exports ────────────────────────────────────────────────────────────────────
 
 async def shadow_export(
@@ -472,6 +482,7 @@ __all__ = [
     "ProjectionShadowRepository",
     "ROLLOUT_ENV_VAR",
     "RightsRestricted",
+    "require_governed_read",
     "ShadowUse",
     "evaluate_projection_read",
     "enforce_export",
