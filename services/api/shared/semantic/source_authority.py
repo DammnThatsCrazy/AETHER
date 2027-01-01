@@ -198,7 +198,7 @@ def effective_rule(
     ]
     if not found:
         return None, "no_rule"
-    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    oldest = datetime(1, 1, 1, tzinfo=timezone.utc)
 
     def rank(rule: AuthorityRule) -> tuple:
         return *_closeness(rule), rule.valid_from or oldest

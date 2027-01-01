@@ -191,7 +191,7 @@ async def corrected_reports(tenant_id: str, report: MCPFeedObservation, event_id
               row["received_at"]) for row in rows if payload_intact(row)]
     if event_id not in {item[0] for item in known}:
         # It corrects nothing, so every correction of it came later.
-        known.append((event_id, report, datetime.min.replace(tzinfo=timezone.utc).isoformat()))
+        known.append((event_id, report, "0001-01-01T00:00:00+00:00"))
     return superseded(known)
 
 

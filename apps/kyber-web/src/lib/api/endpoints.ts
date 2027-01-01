@@ -642,6 +642,50 @@ export interface SystemSourcesView {
   readonly truncated: boolean;
 }
 
+/** A part that could not be read carries `status: 'unavailable'` and no numbers. */
+type SourcePart<T> = ({ readonly status: 'read' } & T) | { readonly status: 'unavailable' };
+type StateCounts = { readonly by_state: Record<string, number>; readonly complete?: boolean };
+
+export interface SourceOperationsView {
+  readonly scope: string;
+  readonly read_at: string;
+  readonly recovery: {
+    readonly jobs: SourcePart<{ readonly types: Record<string, { readonly by_state: Record<string, number> }>; readonly complete: boolean }>;
+    readonly event_outbox: SourcePart<StateCounts & { readonly oldest_waiting_at: string | null; readonly dead_letter: number }>;
+    readonly provider_syncs: SourcePart<StateCounts & { readonly drift: number }>;
+    readonly agent_graph: SourcePart<StateCounts>;
+  };
+  readonly corrections: {
+    readonly financial_reports: SourcePart<{
+      readonly reports_read: number; readonly corrections: number; readonly replaced: number;
+      readonly graph_shows_replaced: number; readonly complete: boolean;
+    }>;
+  };
+  readonly withdrawals: {
+    readonly clean_up: SourcePart<StateCounts & { readonly open_by_component: Record<string, number>; readonly oldest_open_at: string | null }>;
+  };
+  readonly impact: SourcePart<{
+    readonly sources: ReadonlyArray<{
+      readonly source_id: string; readonly events: number; readonly semantic_facts: number;
+      readonly events_in_graph: number; readonly graph_records: number;
+    }>;
+    readonly events_read: number; readonly events_in_cold_storage: number; readonly complete: boolean;
+  }>;
+}
+
+export interface SourceInventoryView {
+  readonly scope: string;
+  readonly count: number;
+  readonly complete: boolean;
+  readonly taken_at?: string;
+  readonly systems: Record<string, { readonly status: string; readonly count?: number }>;
+  readonly items: ReadonlyArray<{
+    readonly source_id: string; readonly provider: string; readonly capability: string; readonly hosting: string;
+    readonly state: string; readonly last_activity_at: string | null;
+    readonly rights: ReadonlyArray<{ readonly rights_source: string; readonly grant: string }>;
+  }>;
+}
+
 export const api = {
 
   demoSeed: {
@@ -2153,6 +2197,16 @@ export const api = {
       // ── Connector health (aggregate-only) ─────────────────────────────────
       connectorsOverview: () =>
         restClient.get('/v1/admin/kyber/connectors/overview', wrap(unknownSchema)).then(r => r.data),
+
+      // ── Sources of one scope (no tenant = Aether's own `olympus` scope) ───
+      sources: {
+        inventory: (tenantId?: string, asOf?: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/sources${buildQS({ tenant_id: tenantId, as_of: asOf })}`, wrap(unknownSchema))
+            .then(r => r.data as SourceInventoryView),
+        operations: (tenantId?: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/sources/operations${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
+            .then(r => r.data as SourceOperationsView),
+      },
 
       // ── Provider Runtime (Universal Provider Runtime; aggregate-only) ─────
       // Operator-gated Kyber views over the provider-runtime registry and

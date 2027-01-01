@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Card, CardContent, CardHeader, CardTitle, EmptyState, LoadingState, formatInstant, useTimeContext } from '@aether/ui';
 import { PageWrapper } from '@kyber/components/layout';
 import { api, type SystemSourcesView } from '@kyber/lib/api';
+import { SourceOperations } from './source-operations';
 
 const RELATIONSHIP_LABEL: Record<string, string> = {
   organization_system: 'Organization system',
@@ -129,6 +130,8 @@ export function SystemSourcesPage() {
           )}
         </CardContent>
       </Card>
+
+      <SourceOperations />
     </PageWrapper>
   );
 }
