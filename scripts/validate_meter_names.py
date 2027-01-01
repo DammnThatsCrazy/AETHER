@@ -83,6 +83,9 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_replay_published_total",
     "ingestion_replay_adapter_skipped_total",
     "ingestion_bronze_replay_skip_total",
+    "ingestion_replay_refused_total",
+    "ingestion_replay_runs_total",
+    "source_inventory_unavailable_total",
     # Consent-on-every-path (WS-B3): feed ingress seam consent/data-policy deny
     "ingestion_feed_consent_blocked_total",
     # Canonical semantic fact store (C6): best-effort derived write from the
