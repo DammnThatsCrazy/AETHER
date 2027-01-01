@@ -52,6 +52,9 @@ class DispositionError(ValueError):
     """The blocking verification disposition cannot be produced safely."""
 
 
+MAX_VALIDATOR_WORKERS = 4
+
+
 @dataclass(frozen=True)
 class PlannedCheck:
     check_id: str
@@ -60,6 +63,7 @@ class PlannedCheck:
     lane: str
     blocking: bool = True
     release_class: str = "pr_gate"
+    validator: bool = False  # a read-only router check, safe to run beside the others
 
 
 @dataclass(frozen=True)
@@ -179,6 +183,7 @@ def _planned_checks(
                     command=definition.command,
                     timeout_seconds=definition.runtime_budget_seconds,
                     lane=lane,
+                    validator=definition.command[0] == "python",
                 )
             )
             continue
@@ -248,18 +253,28 @@ def _run_one(check: PlannedCheck, *, execute: bool) -> CommandResult:
 
 
 def _run_parallel(checks: Sequence[PlannedCheck], *, execute: bool) -> list[CommandResult]:
-    if not checks:
-        return []
-    # Several registry commands already parallelize internally (the root and
-    # backend suites in particular). Keep the outer scheduler single-file on
-    # hosted runners so those suites do not compete with one another for the
-    # same CPU and turn otherwise healthy suites into budget timeouts. Normal
-    # PRs remain latency-aware because the impact router selects only the
-    # affected suites; the global path is deliberately the conservative case.
-    workers = min(1, len(checks))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_run_one, check, execute=execute) for check in checks]
-        results = [future.result() for future in futures]
+    """Run the validators side by side, then everything else one at a time.
+
+    A validator is a single-process ``python scripts/...`` check that only reads
+    the checkout, so several can share it. Suites and ``make`` targets stay
+    single-file: several parallelize internally (the root and backend suites in
+    particular), and running them together would make them compete for the same
+    CPU and turn healthy suites into budget timeouts. They start only after the
+    validators finish, for the same reason.
+    """
+    validators = [check for check in checks if check.validator]
+    others = [check for check in checks if not check.validator]
+    results: list[CommandResult] = []
+    if validators:
+        workers = min(MAX_VALIDATOR_WORKERS, os.cpu_count() or 1, len(validators))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            shared = list(pool.map(lambda check: _run_one(check, execute=execute), validators))
+        # A budget assumes the machine to itself, so only a timeout alone counts.
+        results.extend(
+            _run_one(check, execute=execute) if result.status == "TIMEOUT" and workers > 1 else result
+            for check, result in zip(validators, shared)
+        )
+    results.extend(_run_one(check, execute=execute) for check in others)
     return sorted(results, key=lambda result: result.check_id)
 
 
