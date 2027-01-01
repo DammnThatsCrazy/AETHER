@@ -54,6 +54,10 @@ async def test_the_outbox_chain_stays_intact(tenant):
     await scenarios.the_outbox_chain_stays_intact(tenant)
 
 
+async def test_a_refused_request_never_restarts_a_failed_run(tenant):
+    await scenarios.a_refused_request_never_restarts_a_failed_run(tenant)
+
+
 async def test_a_run_id_cannot_be_reused_for_another_scope(tenant):
     await scenarios._enqueue(tenant, "run-1", event_types=["track"])
     with pytest.raises(ConflictError):

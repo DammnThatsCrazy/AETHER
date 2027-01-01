@@ -686,6 +686,7 @@ async def test_a_grant_governs_an_account_and_its_withdrawal_stops_reading_and_r
     from connectors.integrations.data_rights.service import data_rights_service
     from ingestion.ingestion.readmission import SOURCE_RIGHTS, replay_refusal
     from repositories.lake import BronzeRepository
+    from tenancy.rights_authority.retention_authority import event_scopes
 
     row = await connected()
     source = account_rights_source(row["id"])
@@ -708,6 +709,11 @@ async def test_a_grant_governs_an_account_and_its_withdrawal_stops_reading_and_r
     # A report from before the stamp is found through its account's feed name.
     before = {**stored["payload"], "properties": {**stored["payload"]["properties"], "sourceRights": None}}
     assert await replay_refusal("t1", before) == SOURCE_RIGHTS
+    # Disconnecting removes the account but keeps its reports, so its withdrawn grant must still hold them back.
+    assert await accounts.disconnect("t1", row["id"])
+    assert await replay_refusal("t1", before) == SOURCE_RIGHTS
+    (held_for, _), = await event_scopes("t1", [("e", before, timedelta())])
+    assert held_for == source
     other = await connected()
     assert (await accounts.sync("t1", other["id"], now=NOW))["state"] == "current"
 

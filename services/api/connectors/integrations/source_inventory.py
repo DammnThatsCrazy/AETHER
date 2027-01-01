@@ -142,11 +142,11 @@ async def _measurement(tenant: str) -> tuple[list[dict[str, Any]], bool]:
 
 async def _collectors(tenant: str) -> tuple[list[dict[str, Any]], bool]:
     from actions.agentic_observability.collector_health import MAX_STREAMS, CollectorHealthRepository, overall, stated
-    from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
+    from actions.agentic_observability.financial_accounts import known_accounts
     from actions.agentic_observability.mcp_feed import account_feed, feed_rights_source, stored_rights_source
     from repositories.lake import BronzeRepository
 
-    accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant)]
+    accounts = await known_accounts(tenant)
     rows = await BronzeRepository("sdk_events").find_feed_page(tenant, limit=RECENT_ROWS)
     found: dict[str, dict[str, Any]] = {}
     for row in rows:

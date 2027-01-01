@@ -51,6 +51,7 @@ async def _cleanup(database_url: str, tenant: str) -> None:
     "rights_are_read_when_the_run_reaches_the_event",
     "an_unreadable_authority_is_retried_and_loses_nothing",
     "the_outbox_chain_stays_intact",
+    "a_refused_request_never_restarts_a_failed_run",
 ])
 def test_hosted_replay(name, monkeypatch):
     database_url = os.getenv("DATABASE_URL", "")

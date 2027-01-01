@@ -608,6 +608,20 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
     return states
 
 
+async def known_accounts(tenant: str) -> list[str]:
+    """Every account a stored report may come from: those connected now, and those a grant was ever given for.
+
+    Disconnecting an account removes its row but keeps its reports, and a withdrawn grant still governs them.
+    """
+    from connectors.integrations.data_rights.service import data_rights_service
+
+    prefix = account_rights_source("")
+    granted = [grant.source_id for grant in await data_rights_service.list_grants(tenant_id=tenant)]
+    return list(dict.fromkeys([
+        *(row["id"] for row in await FinancialConnectionRepository().all(tenant)),
+        *(source.removeprefix(prefix) for source in granted if source.startswith(prefix))]))
+
+
 async def subject_connections(tenant: str, refs) -> list[str]:
     return [row["id"] for row in await FinancialConnectionRepository().all(tenant) if row["subject_id"] in refs]
 

@@ -246,7 +246,8 @@ async def enqueue_replay(run: ReplayRun, *, requested_by: str) -> dict[str, Any]
     """Create the run's job, or return the one that already has this run id.
 
     A failed run that is requested again continues from its saved cursor. The
-    same run id with a different scope is refused.
+    same run id with a different scope is refused and leaves the run as it is: a
+    job's scope never changes, so it is compared before a failed run is restarted.
     """
     from config.settings import Environment, settings
     from repositories.repos import get_pool
@@ -255,13 +256,20 @@ async def enqueue_replay(run: ReplayRun, *, requested_by: str) -> dict[str, Any]
     if settings.env != Environment.LOCAL and await get_pool() is None:
         raise ServiceUnavailableError("durable ingestion replay")
     scope = run.model_dump(mode="json")
-    job = await JobsService().enqueue(
+    jobs = JobsService()
+    job = await jobs.enqueue(
         run.tenant_id, INGESTION_REPLAY_JOB_TYPE, {"run": scope, "cursor": None, "counts": {}},
         idempotency_key=_job_key(run.run_id), requested_by=requested_by, max_attempts=5,
+        requeue_failed=False,
     )
     stored = dict((job.get("payload") or {}).get("run") or {})
     if {**stored, "received_before": None} != {**scope, "received_before": None}:
         raise ConflictError("replay_run_id already used with a different request scope")
+    if job["status"] == "failed":
+        try:
+            return await jobs.retry(run.tenant_id, job["id"])
+        except ConflictError:  # The same request, sent twice, restarted it already.
+            return await jobs.get_job(run.tenant_id, job["id"]) or job
     return job
 
 

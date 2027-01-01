@@ -108,9 +108,11 @@ class JobsService:
         priority: int = 100,
         max_attempts: int = 5,
         scheduled_for: Any = None,
+        requeue_failed: bool = True,
     ) -> dict:
         """Durably enqueue a job. Replays (idempotency hits) are returned
-        with ``replayed=True`` and emit no new events."""
+        with ``replayed=True`` and emit no new events. A failed job under the
+        same key runs again unless ``requeue_failed`` is off."""
         if not tenant_id:
             raise BadRequestError("tenant_id is required")
         if not job_type or not isinstance(job_type, str):
@@ -138,6 +140,7 @@ class JobsService:
             priority=priority,
             max_attempts=max_attempts,
             scheduled_for=scheduled_for,
+            requeue_failed=requeue_failed,
         )
         if not job.get("replayed"):
             await self._repo.append_job_event(

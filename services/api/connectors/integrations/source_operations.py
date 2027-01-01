@@ -182,13 +182,13 @@ def event_source(row: dict[str, Any], accounts: list[str]) -> str:
 
 
 async def _impact(tenant: str) -> dict[str, Any]:
-    from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
+    from actions.agentic_observability.financial_accounts import known_accounts
     from repositories.graph_mutation_ledger import GraphMutationLedgerRepository
     from repositories.lake import BronzeRepository
     from shared.semantic.backfill import fact_from_bronze_payload
     from shared.semantic.store import SemanticFactStore
 
-    accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant)]
+    accounts = await known_accounts(tenant)
     rows = await BronzeRepository("sdk_events").find_page_desc(filters={"tenant_id": tenant}, limit=MAX_ROWS)
     events, unread = [], 0
     for row in rows:

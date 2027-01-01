@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:624d5317c432f57e295da20b54c03f06a69a96a45ac727693b1ffdcf885bd2c5"
+  "services/api/actions/": "sha256:e9583604ba7da1a8c8a6ce8847a78cfadc052196f1f904c2ac920e93afb89fce"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:91ebe20081dbdd3c2f6c1cec96f5fbb7f137e9a85fad1801396ec3eb0185c198"
+  "services/api/connectors/": "sha256:9afed894f470566c48ec40eb3abc5547db285a0a5b279e49ae5994b49425d010"
   "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
-  "services/api/ingestion/": "sha256:09610af25c4fbc907cc42736229dd340343c9d6cf1703c2e500ba5e40ca00189"
+  "services/api/ingestion/": "sha256:36c590d3bc86be61dbc2ed111ca6382ff503b4d3bcbdecde4d9b46bb97aae8c7"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:f50a504602fb176cb87c90924fc7054204597c7507464eb93c9434622a1c3395"
+  "services/api/tenancy/": "sha256:b41b628bae716fb4fa2e78a0a4daa0bc7d191eee63d0492345121ce87d6e6046"
   "services/api/value/": "sha256:c45ed412cdacd2e87f2d00f6c1cca04188303dcd419eaf0e0d6bed6c6fb3158d"
-  "services/api/workers/": "sha256:cae8d3408d7c84909cb56247b74573818afbfd7524bed72483d47e3fde1ae8b5"
+  "services/api/workers/": "sha256:ab15052a315b53827249fa82a551d16a85aefb54f796168e9143f875dc84e991"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -3960,7 +3960,7 @@ the tenant-facing `/v1/events/replay` service above. The router is mounted in
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. Rows whose consent or source rights were withdrawn are `refused`. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`. With a database it returns a durable job that queues deliveries in the event outbox; the relay publishes them at least once. Repeating a `replay_run_id` returns the same job. A preview stops at 10,000 rows and says so. Without a database (local development) the run stays in the request with a process-local journal. |
+| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. Rows whose consent or source rights were withdrawn are `refused`. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`. With a database it returns a durable job that queues deliveries in the event outbox; the relay publishes them at least once. Repeating a `replay_run_id` returns the same job. A preview stops at 10,000 rows and says so. Without a database (local development) the run stays in the request with a process-local journal. Reusing a `replay_run_id` with another scope returns 409 and leaves that run as it is, a failed one included. |
 | GET | `/v1/kyber/ingest/replay/runs/{job_id}` | Progress of one hosted run (`tenant_id` query required): counts, failed event ids and outcome, no event content. `partial` when rows `failed` or were `unreadable`. |
 | GET | `/v1/kyber/ingest/replay/status` | Gate state: `enabled` (the `AETHER_INGESTION_REPLAY_ENABLED` kill switch), the `source_service` label replayed events carry (`ingestion.replay`), and `dry_run_default`. |
 

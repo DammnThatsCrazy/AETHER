@@ -187,3 +187,27 @@ async def the_outbox_chain_stays_intact(tenant: str) -> None:
     assert len(hashes) == 6 and None not in hashes
     assert sum(row["prev_hash"] not in hashes for row in rows) == 1  # one head, no fork
     assert len({row["prev_hash"] for row in rows}) == 6
+
+
+async def a_refused_request_never_restarts_a_failed_run(tenant: str) -> None:
+    """Another scope under a failed run's id is refused and changes nothing; the same scope continues it."""
+    import pytest
+
+    from shared.common.common import ConflictError
+
+    await seed(tenant, 2)
+    await deliver()
+    job = await _enqueue(tenant, "run-failed", event_types=["track"])
+    repo = get_jobs_repository()
+    claimed = await repo.claim_next("w", [replay_jobs.INGESTION_REPLAY_JOB_TYPE])
+    assert claimed and claimed["id"] == job["id"]
+    await repo.finish(job["id"], "failed", error="broken", worker_id="w")
+    failed = await _view(tenant, job)
+    assert failed["status"] == "failed"
+    with pytest.raises(ConflictError):
+        await _enqueue(tenant, "run-failed", event_types=["track"], limit=1)
+    assert await _view(tenant, job) == failed
+    again = await _enqueue(tenant, "run-failed", event_types=["track"])
+    assert again["id"] == job["id"] and again["status"] == "queued"
+    await _worker().run_once()
+    assert (await _view(tenant, job))["counts"]["queued"] == 2

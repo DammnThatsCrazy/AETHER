@@ -142,7 +142,7 @@ def financial_report(payload: Mapping[str, Any]) -> dict | None:
 def stored_rights_source(payload: dict, connections: Iterable[str] = ()) -> str | None:
     """Which source governs a stored financial report, or None when the event is no such report.
 
-    ``connections`` are the tenant's connected accounts. A report from before the
+    ``connections`` are the tenant's accounts, disconnected ones included (``known_accounts``). A report from before the
     stamp names its account only through its feed, so without them it would look
     like a collector of the tenant's own.
     """

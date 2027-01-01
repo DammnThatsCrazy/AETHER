@@ -285,6 +285,7 @@ class JobsRepository:
         schedule_id: Optional[str] = None,
         timeout_seconds: int = 3600,
         expires_at: Any = None,
+        requeue_failed: bool = True,
     ) -> dict:
         """Insert a queued job, idempotently.
 
@@ -295,6 +296,8 @@ class JobsRepository:
           is re-queued in place (attempts reset) and returned with
           ``replayed=False``. A brand-new insert is impossible anyway —
           the partial unique index covers the key regardless of status.
+          With ``requeue_failed=False`` it is returned unchanged with
+          ``replayed=True``, so the caller can check it before ``retry``.
         """
         now = utc_now()
         job_id = new_id("job")
@@ -311,7 +314,7 @@ class JobsRepository:
                             and rec["job_type"] == job_type
                             and rec.get("idempotency_key") == idempotency_key
                         ):
-                            if rec["status"] != JobStatus.FAILED.value:
+                            if rec["status"] != JobStatus.FAILED.value or not requeue_failed:
                                 return {**_job_row(rec), "replayed": True}
                             self._mem_requeue(rec, now)
                             rec["scheduled_for"] = _iso(sched_dt)
@@ -351,7 +354,7 @@ class JobsRepository:
                 tenant_id, job_type, idempotency_key,
             )
             if existing is not None:
-                if existing["status"] != JobStatus.FAILED.value:
+                if existing["status"] != JobStatus.FAILED.value or not requeue_failed:
                     return {**_job_row(dict(existing)), "replayed": True}
                 requeued = await pool.fetchrow(
                     "UPDATE jobs SET status = $2, attempts = 0, error = NULL, "
