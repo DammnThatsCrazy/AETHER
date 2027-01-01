@@ -289,6 +289,10 @@ The agent-choice work adds one flag and one setting. `CHOICE360_ALERT_EMAILS_ENA
 `OBSERVED_MODELS_HUB_IDS` is a list, not a flag: empty, it starts no worker and makes no
 outside request.
 
+The ad sync worker adds one flag, `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED` (default off). It starts
+`campaign_source_sync`, which calls ad platforms with the credentials tenants stored. Staging turns it
+on through `task_environment`; production stays off.
+
 ## Classification
 
 Everything is `core`, `beta`, `experimental`, `internal`, `deprecated`,

@@ -2,8 +2,8 @@
 
 Each pass claims the sources that are due, runs every connector's own incremental
 sync and records the outcome. Several workers can run this at once: a claim is a
-lease on the row, and an outcome is recorded only while that lease holds. Spend
-writes are idempotent, so a repeated window never counts twice.
+lease on the row, so one source never has two syncs writing spend side by side.
+Spend writes are idempotent, so a repeated window never counts twice.
 """
 from __future__ import annotations
 
@@ -81,9 +81,7 @@ async def _run_connector(row: Mapping[str, Any], timeout: float) -> SyncResult:
         )
 
 
-async def _sync_source(
-    repo: MeasurementConnectorRepository, row: Mapping[str, Any], lease_until: datetime, timeout: float
-) -> str:
+async def _sync_source(repo: MeasurementConnectorRepository, row: dict[str, Any], timeout: float) -> str:
     family = row["connector_type"]
     result = await _run_connector(row, timeout)
     if result.success:
@@ -91,8 +89,7 @@ async def _sync_source(
     else:
         health, wait = ("degraded" if result.spend_records_written else "error"), RETRY_AFTER_FAILURE
     recorded = await repo.finish_claimed_sync(
-        row["tenant_id"], row["connector_id"],
-        lease_until=lease_until,
+        row,
         success=result.success,
         cursor_state=result.cursor_state,
         health_status=health,
@@ -113,12 +110,11 @@ async def sync_due_sources(*, timeout: float = SYNC_TIMEOUT_SECONDS) -> dict[str
     outcomes: dict[str, int] = {}
     while True:
         now = datetime.now(timezone.utc)
-        lease_until = now + LEASE
-        rows = await repo.claim_due(AD_ACCOUNT_FAMILIES, now=now, lease_until=lease_until, limit=CONCURRENCY)
+        rows = await repo.claim_due(AD_ACCOUNT_FAMILIES, now=now, lease_until=now + LEASE, limit=CONCURRENCY)
         if not rows:
             return outcomes
         for outcome in await asyncio.gather(
-            *(_sync_source(repo, row, lease_until, timeout) for row in rows), return_exceptions=True
+            *(_sync_source(repo, row, timeout) for row in rows), return_exceptions=True
         ):
             if isinstance(outcome, BaseException):
                 # The outcome could not be stored; the claim runs out and the source is retried.

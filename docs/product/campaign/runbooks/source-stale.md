@@ -47,7 +47,7 @@ since_version: 0.1.0
 
 2. **Check the worker logs**
 
-   Each sync logs one line: `campaign source sync: connector=<source_id> platform=<X> outcome=<Y> spend_records=<N>`. The outcome `superseded` means a newer request or new credentials arrived during the run; the source syncs again straight away.
+   Each sync logs one line: `campaign source sync: connector=<source_id> platform=<X> outcome=<Y> spend_records=<N>`. The outcome `superseded` means a newer request or new credentials arrived during the run; the source syncs again as soon as that run ends.
 
 3. **Check that the worker runs**
 

@@ -170,18 +170,21 @@ async def test_a_partly_written_sync_is_degraded(repo, platforms):
 
 
 @pytest.mark.asyncio
-async def test_a_sync_requested_during_a_run_still_runs(repo, platforms):
-    runs = []
+async def test_a_sync_requested_during_a_run_waits_for_it(repo, platforms):
+    """Side by side, the older run could overwrite the newer run's spend."""
+    runs, beside = [], []
 
     async def asked_again(connector, cursor):
         runs.append(cursor)
         if len(runs) == 1:
             await repo.request_sync("t-1", connector.connector_id)
+            beside.append(await source_sync.sync_due_sources())  # another worker's pass
         return await _synced(connector, cursor)
 
     platforms["tiktok_ads"] = asked_again
     await _connect(repo, "tiktok_ads")
     assert await source_sync.sync_due_sources() == {"superseded": 1, "healthy": 1}
+    assert beside == [{}] and len(runs) == 2
 
 
 @pytest.mark.asyncio
@@ -225,21 +228,22 @@ async def test_two_workers_never_hold_the_same_source_until_a_lease_runs_out(rep
     lease = now + timedelta(minutes=15)
 
     async def claim(at, until):
-        return [(r["tenant_id"], r["connector_id"]) for r in await repo.claim_due(["x_ads"], now=at, lease_until=until, limit=4)]
+        return await repo.claim_due(["x_ads"], now=at, lease_until=until, limit=4)
 
     taken = [c for batch in await asyncio.gather(*(claim(now, lease) for _ in range(6))) for c in batch]
     # A worker may find rows locked by another and come back short; it must never come back with theirs.
     taken += [c for _ in range(3) for c in await claim(now, lease)]
-    assert len(taken) == len(sources) and set(taken) == sources
+    first = {(row["tenant_id"], row["connector_id"]): row for row in taken}
+    assert len(taken) == len(sources) and set(first) == sources
 
     # The first worker died; another takes over, and a late answer from the first is refused.
     later = lease + timedelta(seconds=1)
-    tenant, source = (await claim(later, later + timedelta(minutes=15)))[0]
-    assert not await repo.finish_claimed_sync(
-        tenant, source, lease_until=lease, success=True, cursor_state={"last_sync_date": "late"},
-        health_status="healthy", health_message=None, next_sync_at=later,
-    )
-    assert _cursor(await repo.get(tenant, source)) == {}
+    second = (await claim(later, later + timedelta(minutes=15)))[0]
+    outcome = dict(success=True, health_status="healthy", health_message=None, next_sync_at=later + timedelta(hours=6))
+    key = second["tenant_id"], second["connector_id"]
+    assert not await repo.finish_claimed_sync(first[key], cursor_state={"last_sync_date": "late"}, **outcome)
+    assert await repo.finish_claimed_sync(second, cursor_state={"last_sync_date": "new"}, **outcome)
+    assert _cursor(await repo.get(*key)) == {"last_sync_date": "new"}
 
 
 @pytest.mark.asyncio
