@@ -16,8 +16,8 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): the dispatcher gains AIClientObservationProjector for ai_invocation_client_observed only (client model-call reports into ai_client_observations); agent detection, its signals and reliability rules are unchanged.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "config/release/feature_flags/production.yaml": "sha256:0f4694a56ff7c70d86e745e4bd02a9213a4dfb97d9630687415a9a8ee5a511e1"
-  "config/release/feature_flags/staging.yaml": "sha256:bec69ce071556780a5fb221311ae073d8fd3f2b35f8da3e457bc536a1eb3fcf8"
+  "config/release/feature_flags/production.yaml": "sha256:83b184b5f72efa9ceda7b13c15345d2d65f4e7f9fff4e8a1ff454fb281478352"
+  "config/release/feature_flags/staging.yaml": "sha256:3513f1b85000fb35bac2374b94840ee4295f97b8e463c353d96c113008571ef0"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:cec615060f16c96f33c33500ad0541f48926a666bc60ef4b3dfac18934158d77"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
@@ -35,7 +35,7 @@ source_hashes:
   "services/api/actions/agent/attestation.py": "sha256:d0930009a39420b36c083d51ba05cbd2261d6a7aa66589c9509fb62707199655"
   "services/api/actions/agent_lineage/engine.py": "sha256:15ed50e27a6bbe44d564d8d3d216c0d903cb48c530151cacf7c2e236b89533dd"
   "services/api/actions/agent_lineage/evidence.py": "sha256:80870d50700b4c9f1e6e04d20da5a49476edf52475a8dee9c1779937ba5738cc"
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
+  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
   "services/api/ingestion/device_integrity/app_attest.py": "sha256:c0c8337aa587799fb87ae67cfd942c2c32db4f7fab4e23a4a39684181e8b3a4e"
   "services/api/ingestion/device_integrity/play_integrity.py": "sha256:556236e83bcc2e4db2a43a4116c3b87794ecffb02e24a43592362ebea4c98178"
   "services/api/ingestion/device_integrity/routes.py": "sha256:28f99915d7dc6a7ce96caf318bce4adc682687cc3aafcb26dd245bb95fcf67aa"

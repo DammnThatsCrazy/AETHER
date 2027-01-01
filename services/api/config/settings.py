@@ -2242,8 +2242,6 @@ class Social360Config:
     relationship_fidelity_mode: str = _env("AETHER_RELATIONSHIP_FIDELITY_MODE", "off")
     # Fidelity-aware, relationship-intelligent path composition (M8).
     path_fidelity_enabled: bool = _env_bool("AETHER_PATH_FIDELITY_ENABLED", False)
-    # Social lens capability on the product surfaces (M9/M10 exploration fabric).
-    social_lenses_enabled: bool = _env_bool("AETHER_SOCIAL_LENSES_ENABLED", False)
     # Propagation & Diffusion lens: tenant-scoped exposure -> adoption paths
     # over Relationship360/Social360 (read-only derived computation).
     propagation_lens_enabled: bool = _env_bool("AETHER_PROPAGATION_LENS_ENABLED", False)

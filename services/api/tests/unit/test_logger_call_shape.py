@@ -43,7 +43,10 @@ def _iter_source_files():
 def _bad_log_calls(path: Path) -> list[tuple[int, str, list[str]]]:
     """Return (lineno, method, offending_kwargs) for stdlib-invalid log calls."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        source = path.read_text(encoding="utf-8")
+        if "logger" not in source:  # such a call must name it, so other files need no parse
+            return []
+        tree = ast.parse(source)
     except (SyntaxError, UnicodeDecodeError):
         return []
 

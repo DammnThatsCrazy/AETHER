@@ -65,6 +65,26 @@ def build_graph(workspaces: list[str]) -> dict[str, set[str]]:
     return graph
 
 
+def source_bytes(workspace: str) -> int:
+    """Size of the tracked source: a stand-in for build time that needs no table of timings."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--", f"{workspace}/src"],
+                            cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return sum((ROOT / name).stat().st_size for name in listed.split("\0") if name and (ROOT / name).is_file())
+
+
+def longest_chain_first(needs: dict[str, set[str]], cost: dict[str, int]) -> list[str]:
+    """Order builds by the work still hanging on them, so the longest chain never starts last."""
+    chain: dict[str, int] = {}
+
+    def remaining(name: str) -> int:
+        if name not in chain:
+            chain[name] = 0  # a cycle is reported by run_parallel
+            chain[name] = cost[name] + max((remaining(n) for n in needs if name in needs[n]), default=0)
+        return chain[name]
+
+    return sorted(needs, key=lambda name: (-remaining(name), name))
+
+
 def run_parallel(commands: dict[str, list[str]], needs: dict[str, set[str]], limit: int) -> None:
     """Run every command after those it needs. The first failure starts nothing more."""
     def execute(name: str) -> tuple[str, int, str, float]:
@@ -117,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             if (manifest.get("scripts") or {}).get("build"):
                 commands[ws] = ["npm", "run", "build", f"--workspace={ws}"]
     needs = build_graph(list(commands))
+    commands = {ws: commands[ws] for ws in longest_chain_first(needs, {ws: source_bytes(ws) for ws in commands})}
     if build.get("backend_image"):
         if not (ROOT / "services/api/Dockerfile").is_file():
             raise SystemExit("services/api/Dockerfile is missing")

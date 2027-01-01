@@ -12,6 +12,7 @@ from journeys.measurement.connectors.microsoft_ads import MicrosoftAdsConnector
 from journeys.measurement.connectors.reddit_ads import RedditAdsConnector
 from journeys.measurement.connectors.tiktok_ads import TikTokAdsConnector
 from journeys.measurement.connectors.x_ads import XAdsConnector
+from shared.logger.logger import metrics
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -42,7 +43,11 @@ async def test_missing_credentials_are_unavailable_not_seeded(
         else date(2026, 1, 2)
     )
 
+    failed = {"platform": connector.connector_type, "status": "error"}
+    before = metrics.get_counter("campaign_source_sync_total", failed)
     result = await connector.backfill(start, end)
+    # CampaignSourceSyncFailed watches this exact label.
+    assert metrics.get_counter("campaign_source_sync_total", failed) == before + 1
     health = await connector.health_check()
 
     assert result.spend_records_written == 0

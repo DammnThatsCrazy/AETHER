@@ -10,11 +10,11 @@ since_version: 0.1.0
 
 # Runbook: Spend Records Missing Campaign Attribution
 
-**Trigger:** `CampaignSpendMappingRateLow` fires (spend mapping rate below 70%), or tenant reports missing spend in Campaign 360.
+**Trigger:** `spend_mapping_rate` on `GET /v1/campaign-quality` is below 0.7, or a tenant reports missing spend in Campaign 360.
 
 ## Symptoms
 
-- `campaign_spend_mapping_rate` gauge below 0.7 for a tenant.
+- `spend_mapping_rate` on `GET /v1/campaign-quality` is below 0.7.
 - `spend_records` rows with `campaign_resolution_status IN ('unresolved', 'not_applicable')`.
 - Campaign 360 spend total is lower than the ad platform dashboard.
 
@@ -85,6 +85,5 @@ python scripts/campaign/backfill_campaign_ids.py \
 
 ## Verification
 
-- `campaign_spend_mapping_rate` rises above 0.7 within 30 minutes of resolution.
-- `CampaignSpendMappingRateLow` alert auto-resolves.
+- `spend_mapping_rate` on `GET /v1/campaign-quality` is above 0.7.
 - Campaign 360 spend totals match the ad platform within the expected variance (currency conversion, attribution window).

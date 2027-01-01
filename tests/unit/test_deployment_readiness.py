@@ -37,6 +37,22 @@ PASS_RUNNER = lambda path, args: (0, "")            # noqa: E731
 FAIL_RUNNER = lambda path, args: (1, "validator said no")  # noqa: E731
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _each_real_validator_runs_once():
+    """Four tests score this repository with its real validators; none changes it."""
+    real, results = dr._default_script_runner, {}
+
+    def once(path, args):
+        key = (path, *map(str, args))
+        if key not in results:
+            results[key] = real(path, args)
+        return results[key]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(dr, "_default_script_runner", once)
+        yield
+
+
 # ── Fixtures: a synthetic control table we can attack ──────────────────────
 
 

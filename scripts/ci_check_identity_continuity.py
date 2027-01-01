@@ -33,7 +33,6 @@ INDEXED_CONTRACTS = {
 FRONTEND_DIR = "apps/aether-web/src/features/identity"
 FRONTEND_FILES = [
     "TenantActivationDashboard.tsx", "Profile360IdentityPanel.tsx", "IdentityReviewQueue.tsx",
-    "ConflictDetail.tsx", "MergeSplitAudit.tsx", "SdkHealth.tsx", "index.ts",
 ]
 EXPLAINABILITY = "services/api/identity/identity/explainability.py"
 ROUTES = "services/api/identity/identity/routes.py"

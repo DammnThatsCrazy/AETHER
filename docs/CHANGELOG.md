@@ -12,7 +12,7 @@ canonical_owner: release@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "CHANGELOG.md": "sha256:f01b2ade3c3b3ae44214b807d2c231d594a252d09afefcd39992d297d8167eb3"
+  "CHANGELOG.md": "sha256:f298236441a37094d89fcb2b8b0d59aa42495bdf82ef2869e4170ba875cd0053"
 ---
 # Changelog
 

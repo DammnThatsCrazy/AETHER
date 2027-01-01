@@ -9,10 +9,10 @@ since_version: 0.1.0
 source_files: [tests/unit/stablecoin/, tests/unit/derivatives/, tests/unit/interop/, tests/unit/test_economic_noesis_ooda_wiring.py]
 canonical_owner: platform@aether
 source_hashes:
-  "tests/unit/derivatives/": "sha256:dd3e5ebf9219f9a6e8e37526db2866b6e63ed4f5503df724667ec58921be6e55"
+  "tests/unit/derivatives/": "sha256:e201d9f53251f5b7655c7c2033172322a6fef0e93505e42de843db4666a074b8"
   "tests/unit/interop/": "sha256:bcd2fb4f4ef848a76e7ddb843a7f423167469b93f598468df28586e99a38e86e"
-  "tests/unit/stablecoin/": "sha256:22b6ec6271545c603ccdc2950387ed959afc6b04433787a7f4148d9b7718eac6"
-  "tests/unit/test_economic_noesis_ooda_wiring.py": "sha256:fcf7ac56e7e4fb008fae05e265d60703dea60bce1581f005a91972eb67b8839d"
+  "tests/unit/stablecoin/": "sha256:18213e87c8d5e90c7d2f231f7d03f48fef7289f37207397ddf8e70373a7538ac"
+  "tests/unit/test_economic_noesis_ooda_wiring.py": "sha256:e94d19ce03e5b9d580a590690bb179284eb2fe28734aa79758218951d13faa28"
 ---
 
 # Test Evidence

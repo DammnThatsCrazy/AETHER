@@ -8,7 +8,6 @@ import pytest
 
 from shared.integration_contracts.events import make_aether_event, make_raw_record
 from shared.integration_contracts.normalization import (
-    EventNormalizer,
     NormalizationResult,
 )
 
@@ -68,11 +67,6 @@ def _plugin(normalizer: Optional[_FakeNormalizer] = None):
             return self._n
 
     return _P(normalizer)
-
-
-def test_normalizer_contract_is_sync():
-    # EventNormalizer.normalize is synchronous per the Team A protocol.
-    assert not hasattr(EventNormalizer, "async_normalize")
 
 
 def test_normalizer_missing_drops_every_record_with_reason():

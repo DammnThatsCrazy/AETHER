@@ -35,14 +35,6 @@ def _raises(exc_type, fn, *args, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def test_claim_statement_is_frozen_and_forbids_extra():
-    claim = ClaimStatement(text="Revenue grew 12% in Q3.")
-    with pytest.raises(ValidationError):
-        claim.text = "mutated"
-    with pytest.raises(ValidationError):
-        ClaimStatement(text="ok", bogus=1)
-
-
 def test_secret_markers_on_claim_text_raise_verification_unsafe():
     for marker in ("sk-live-abc123", "AKIAIOSFODNN7EXAMPLE", "eyJhbGciOiJIUzI1NiJ9"):
         _raises(VerificationUnsafe, ClaimStatement, text=f"the value {marker} leaked")
@@ -154,16 +146,6 @@ def test_citation_check_rejects_secret_markers_in_claim_text():
     )
 
 
-def test_citation_check_is_frozen_and_forbids_extra():
-    check = CitationCheck(
-        reference_id="ref-1", claim_text="ok", supported=False, method="exact"
-    )
-    with pytest.raises(ValidationError):
-        check.supported = True
-    with pytest.raises(ValidationError):
-        CitationCheck(reference_id="ref-1", claim_text="ok", supported=False, bogus=1)
-
-
 # ---------------------------------------------------------------------------
 # VerificationRequest
 # ---------------------------------------------------------------------------
@@ -174,14 +156,6 @@ def test_verification_request_allows_result_none():
     assert req.result is None
     explicit = VerificationRequest(request_id="req-1", result=None)
     assert explicit.result is None
-
-
-def test_verification_request_is_frozen_and_forbids_extra():
-    req = VerificationRequest(request_id="req-1")
-    with pytest.raises(ValidationError):
-        req.request_id = "req-2"
-    with pytest.raises(ValidationError):
-        VerificationRequest(request_id="req-1", bogus=1)
 
 
 def test_verification_request_accepts_synthesis_result_when_present():
@@ -251,11 +225,3 @@ def test_verification_result_created_at_defaults_to_datetime():
     result = VerificationResult(request_id="req-1", claims=(), checks=())
     assert isinstance(result.created_at, datetime)
     assert result.created_at.tzinfo is not None
-
-
-def test_verification_result_is_frozen_and_forbids_extra():
-    result = VerificationResult(request_id="req-1", claims=(), checks=())
-    with pytest.raises(ValidationError):
-        result.claims = ()
-    with pytest.raises(ValidationError):
-        VerificationResult(request_id="req-1", claims=(), checks=(), bogus=True)

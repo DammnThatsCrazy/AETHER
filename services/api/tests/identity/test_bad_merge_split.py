@@ -1,10 +1,4 @@
-"""Bad-merge split repair — Scenario C (Blueprint Iota §10, §5.6).
-
-Proves a bad auto-merge can be split without deleting raw records, that the
-graph version increments, projections restate, and the audit trail is preserved.
-Reuses patterns from test_sdk_late_binding split_service + graph_versioner +
-projection orchestrator and from computation/test_identity_restatement.
-"""
+"""Projections restate after an identity split — Scenario C (Blueprint Iota §10, §5.6)."""
 from __future__ import annotations
 
 import os
@@ -20,9 +14,7 @@ if _BACKEND_ROOT not in sys.path:
 from repositories.repos import reset_in_memory_stores  # noqa: E402
 from identity.identity.graph_versioner import GraphVersioner  # noqa: E402
 from identity.identity.merge_ledger import MergeLedger  # noqa: E402
-from identity.identity.metrics import IdentityMetrics  # noqa: E402
 from identity.identity.models import ConfidenceBand, DecisionType, IdentityDecisionRecord  # noqa: E402
-from identity.identity.split_service import SplitService  # noqa: E402
 from replay.projections.projection_restatement_orchestrator import ProjectionRestatementOrchestrator  # noqa: E402
 from shared.common.common import utc_now  # noqa: E402
 
@@ -45,53 +37,8 @@ def merge_ledger(graph_versioner):
 
 
 @pytest.fixture
-def split_service(graph_versioner, merge_ledger):
-    return SplitService(graph_versioner=graph_versioner, merge_ledger=merge_ledger)
-
-
-@pytest.fixture
 def orchestrator():
     return ProjectionRestatementOrchestrator()
-
-
-@pytest.mark.asyncio
-async def test_bad_merge_creates_split_candidate_and_increments_version(split_service, graph_versioner):
-    from identity.identity.models import IdentityConflictRecord
-
-    conflict = IdentityConflictRecord(
-        id=str(uuid.uuid4()),
-        tenant_id=TENANT,
-        conflict_type="bad_merge",
-        involved_source_identity_ids=["src_a", "src_b"],
-        involved_canonical_entity_ids=["person_a", "person_b"],
-        severity="high",
-        recommended_action="split",
-        status="open",
-        created_at=utc_now().isoformat(),
-    )
-    v_before = await graph_versioner.get_current_version(TENANT)
-    assert v_before is None
-
-    v1 = await graph_versioner.create_graph_version(TENANT, reason="auto_merge_bad", decision_ids=["dec_bad"])
-    assert v1 is not None
-    after_merge = await graph_versioner.get_current_version(TENANT)
-    assert after_merge is not None
-    assert after_merge.version_number == 1
-
-    cand_id = await split_service.create_split_candidate(
-        tenant_id=TENANT,
-        conflict=conflict,
-        source_canonical_entity_id="person_merged_bad",
-        proposed_target_entity_ids=["person_a", "person_b"],
-        reason="operator flagged bad merge — shred identity",
-    )
-    assert cand_id
-
-    # approving and executing creates a new graph version (split = new version)
-    v2 = await graph_versioner.create_graph_version(TENANT, reason="split_bad_merge", decision_ids=[cand_id])
-    cur = await graph_versioner.get_current_version(TENANT)
-    assert cur.version_number == 2
-    assert cur.id == v2
 
 
 @pytest.mark.asyncio

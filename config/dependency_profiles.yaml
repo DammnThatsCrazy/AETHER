@@ -16,7 +16,8 @@ profiles:
     docker: false
     runtime_class: heavy
   python-all:
-    python_extra: all
+    # `all` leaves out agent-celery; without it the worker tests skip silently.
+    python_extra: all,agent-celery
     node: false
     docker: false
     runtime_class: heavy

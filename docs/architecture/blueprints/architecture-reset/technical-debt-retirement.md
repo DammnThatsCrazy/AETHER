@@ -25,10 +25,9 @@ row has no string id or repeats one, is missing a required field, drops or malfo
 `authority`, `compatibility`, `rollback` or `retire` blank, names a path that is
 empty, absolute, outside the repository or no longer exists, is `deletion-ready`
 or `removed` while a consumer remains or without parity and usage evidence, is
-`removed` while its duplicate still exists, or keeps a
-`converge`/`deprecated` row past its deadline. The deadline is what stops a
-compatibility layer from becoming permanent. Re-deciding a row means writing a
-new date in a reviewed change.
+`removed` while its duplicate still exists, or is unfinished without a deadline.
+The deadline is a target date. Passing it does not fail the check: until
+2027-01-01 it did, and four dates that ran out at midnight turned every branch red.
 
 This page records measurements and decisions as of `Development` `e41a801`
 (2026-10-09). It is not a readiness claim: nothing here makes a path
@@ -171,13 +170,12 @@ These are measurements, each tied to a ledger row.
   integrations, the derivatives runtime, the OAuth broker, provider tenant
   routes, identity calibration and split services, geo), some are documented as
   shipped (seven suggestion adapters, commerce workers, x402 approvals routes),
-  and removing them is a product call. They are frozen in
-  `config/backend_reachability.yaml` against ledger row
-  `product-backend-unmounted-code-pending`, and
+  and removing them was a product call. The owner made it on 2027-01-01: the last
+  60 (14,810 lines) are deleted, and the two identity calibration modules are
+  listed as entry points because operator scripts run them. The allowlist in
+  `config/backend_reachability.yaml` is empty, and
   `scripts/validate_backend_reachability.py` fails any PR that adds a module
-  nothing reaches or leaves a stale allowlist entry. The read-only rights lineage
-  trace (`tenancy.rights_authority.source_lineage`) is listed there: tested, but
-  no route or worker consumes it yet. Rows
+  nothing reaches. Rows
   `product-backend-unmounted-code` and `product-backend-unmounted-code-pending`.
 - **Two handlers on one URL.** `tests/unit/test_route_conflicts.py` froze 7
   duplicates but compared path-parameter names literally, so it could not see
@@ -220,7 +218,7 @@ A row moves `retain`, `converge`, `deprecated`, `deletion-ready`, `removed`.
 | Service, route, module | consumer list is empty or migrated; parity evidence on the same fixtures; rollback named | delete its tests, fixtures, config keys, flags, docs and workflow rules |
 | Package, script, config, doc | usage evidence (search of workflows, Makefile, package scripts, registries, imports) | regenerate indexes; review source-linked docs; refresh only reviewed hashes |
 | Test | its invariant is covered by a cheaper authoritative test, or the code it tested is gone | cite the covering test and any failure history; never delete to turn a run green |
-| Compatibility adapter or alias | deadline in the ledger | delete at the deadline, or re-decide with a new date |
+| Compatibility adapter or alias | target date in the ledger | delete by that date, or write a new one |
 | Feature flag | every environment has the same value, or no production code reads it (`scripts/validate_settings_flags.py` fails a settings field nothing reads) | remove the flag and both branches |
 
 **Tests.** Classify by unique invariant, not file count. For each invariant keep

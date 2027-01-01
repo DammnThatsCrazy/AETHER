@@ -59,7 +59,7 @@
     "load:ingestion": "if command -v locust >/dev/null 2>&1; then locust -f tests/load/locustfile.py --host ${AETHER_HOST:-http://localhost:8000}; else echo 'locust not installed; see docs/operations/LOAD-TESTING.md'; fi",
     "load:all": "npm run load:smoke",
     "test:backend": "python -m pytest tests/ -n auto --tb=short",
-    "test:frontend": "npm run test --workspace=apps/aether-web && npm run test --workspace=apps/kyber-web && npm run test:component --workspace=apps/kyber-web && npm run test:integration --workspace=apps/kyber-web && npm run test --workspace=apps/demo && npm run test --workspace=apps/marketing-olympus && npm run test --workspace=apps/marketing-aether",
+    "test:frontend": "npm run test --workspace=apps/aether-web && npm run test --workspace=apps/kyber-web && npm run test --workspace=apps/demo && npm run test --workspace=apps/marketing-olympus && npm run test --workspace=apps/marketing-aether",
     "test:e2e": "npm run test:e2e --workspace=apps/kyber-web",
     "test:docs": "make docs-check",
     "docs:check": "make docs-check",

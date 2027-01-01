@@ -13,15 +13,17 @@ since_version: 0.1.0
 **Alert:** `CampaignSourceSyncFailed`  
 **Severity:** Warning
 
+> Nothing runs scheduled or queued campaign syncs yet. `POST /v1/campaign-sources/<source_id>/sync` only records the request, so this alert stays quiet until a sync worker exists.
+
 ## Symptoms
 
 - `campaign_source_sync_total{status="error"}` rate > 0 for 15+ minutes
-- Spend data freshness SLO violation (`CampaignSourceStale`)
+- `last_sync_at` on the source is past its [stale threshold](source-stale.md)
 - Tenant reports missing spend data in Campaign 360
 
 ## Triage
 
-1. Check Kyber → Measurement → Campaign Registry Health for the affected tenant.
+1. Read `GET /v1/kyber/measurement/campaign/tenant/{tenant_id}` for the affected tenant.
 2. Identify which platform is failing (`campaign_source_sync_total{platform=<X>}`).
 3. Check connector logs: `grep "sync_error" | grep "platform=<X>"`.
 
@@ -42,7 +44,5 @@ Tenant must revoke and re-grant the connector with full campaign read scope.
 ## Recovery verification
 
 After fix, confirm:
-```
-campaign_source_sync_total{status="success"} rate > 0
-campaign_source_freshness_seconds < 93600
-```
+- `campaign_source_sync_total{status="success"}` rate is above 0
+- `last_sync_at` on `GET /v1/campaign-sources/<source_id>/health` is recent

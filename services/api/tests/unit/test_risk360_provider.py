@@ -31,7 +31,6 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]  # .../aether-backend
 
@@ -92,7 +91,6 @@ from shared.intelligence_projections import (  # noqa: E402
     DuplicateProjection,
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
     ProjectionContext,
-    ProjectionNotFound,
     ProjectionRequest,
     ProjectionResult,
     ProjectionSubject,
@@ -914,20 +912,6 @@ def test_register_version_mismatch_raises() -> None:
     reg = ProviderRegistry()
     with pytest.raises(ContractVersionIncompatible):
         reg.register(_WrongVersion())
-
-
-def test_register_unknown_id_raises() -> None:
-    class _UnknownId:
-        projection_id = "no_such_projection"
-        contract_version = "1.0.0"
-
-        async def project(self, request: object, context: object) -> object:
-            return None
-
-    reg = ProviderRegistry()
-    with pytest.raises(ProjectionNotFound) as excinfo:
-        reg.register(_UnknownId())
-    assert excinfo.value.projection_id == "no_such_projection"
 
 
 def test_provider_contract_version_matches_registry() -> None:
@@ -3457,21 +3441,6 @@ async def test_tenant_a_never_surfaces_tenant_b_risk() -> None:
 # ---------------------------------------------------------------------------
 # extra="forbid" conformance + read-only posture
 # ---------------------------------------------------------------------------
-
-
-def test_projection_result_rejects_extra_fields() -> None:
-    with pytest.raises(ValidationError):
-        ProjectionResult(
-            projectionId="risk360",
-            tenantId="tenant-a",
-            contractVersion=INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
-            sections=[],
-            claims=[],
-            dependencyState=[],
-            generatedAt="2026-09-03T00:00:00Z",
-            degradedReasons=[],
-            unexpectedField="nope",
-        )
 
 
 @pytest.mark.asyncio

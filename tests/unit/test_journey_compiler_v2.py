@@ -46,14 +46,6 @@ def _make_activity(
 class TestJourneyCompilerV2:
 
     @pytest.mark.asyncio
-    async def test_compile_returns_journey_version(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        result = await compiler.compile_for_profile("tenant-a", "profile-001")
-        assert result is not None
-        assert isinstance(result, dict)
-
-    @pytest.mark.asyncio
     async def test_compiler_version_is_2_0(self):
         from journeys.measurement.engine.journey_compiler import JourneyCompiler
         compiler = JourneyCompiler()
@@ -76,9 +68,7 @@ class TestJourneyCompilerV2:
             await repo.upsert(_make_activity(family=family, activity_type=activity_type, profile_id=profile_id))
         compiler = JourneyCompiler()
         result = await compiler.compile_for_profile("tenant-a", profile_id)
-        assert result is not None
-        step_count = result.get("step_count", 0)
-        assert step_count >= 0
+        assert result["step_count"] == 5
 
     @pytest.mark.asyncio
     async def test_deterministic_sort_same_input_same_output(self):
@@ -217,21 +207,6 @@ class TestJourneyCompilerV2:
         assert [row["journey_id"] for row in current_anonymous] == [
             anonymous_version["journey_id"]
         ]
-
-    @pytest.mark.asyncio
-    async def test_rebuild_consent_change(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        results = await compiler.rebuild_affected_by_consent_change("tenant-a", "profile-001")
-        assert isinstance(results, list)
-
-    @pytest.mark.asyncio
-    async def test_rebuild_web3_status_change(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        tx_hash = f"0x{uuid4().hex}"
-        results = await compiler.rebuild_affected_by_web3_status_change("tenant-a", tx_hash, "confirmed")
-        assert isinstance(results, list)
 
     @pytest.mark.asyncio
     async def test_web3_does_not_break_session_boundary(self):

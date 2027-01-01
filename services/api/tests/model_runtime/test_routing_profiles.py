@@ -173,34 +173,3 @@ def test_routing_request_from_profile_unknown_profile_raises():
     registry = ProfileRegistry()
     with pytest.raises(ProfileNotFound):
         routing_request_from_profile(registry, "does_not_exist", tenant_id="t1")
-
-
-def test_routing_package_init_exports():
-    # The routing package re-exports the whole routing public API.
-    import intelligence.model_runtime.routing as routing
-
-    for name in (
-        "RoutingMode",
-        "RoutingRequest",
-        "RouteSelection",
-        "EntitlementDecision",
-        "RouteAuditEntry",
-        "RoutingNotEntitled",
-        "RoutingUnavailable",
-        "RoutingPolicyViolation",
-        "RoutingResolutionError",
-        "EntitlementResolver",
-        "AllowlistEntitlementResolver",
-        "CompositeEntitlementResolver",
-        "FallbackChain",
-        "StaticFallbackChain",
-        "RegistryFallbackChain",
-        "select_fallback",
-        "ModelRouter",
-        "TaskProfileView",
-        "ProfileRegistry",
-        "ProfileNotFound",
-        "apply_profile",
-        "routing_request_from_profile",
-    ):
-        assert hasattr(routing, name), f"routing package missing export {name!r}"

@@ -16,9 +16,7 @@ from shared.credentials.interface import (
 )
 from intelligence.model_runtime.credentials.interface import (
     CredentialCache,
-    CredentialSource,
     NoopCredentialSource,
-    ProviderCredentialResolver,
 )
 from intelligence.model_runtime.credentials.models import (
     CredentialNotResolved,
@@ -132,10 +130,6 @@ async def test_noop_source_health_true():
     assert await NoopCredentialSource().health() is True
 
 
-async def test_noop_source_conforms_to_credential_source_protocol():
-    assert isinstance(NoopCredentialSource(), CredentialSource)
-
-
 # ---------------------------------------------------------------------------
 # CredentialCache
 # ---------------------------------------------------------------------------
@@ -185,12 +179,6 @@ async def test_cache_ttl_expiry_with_sleep():
 # ---------------------------------------------------------------------------
 # ProviderCredentialResolver protocol
 # ---------------------------------------------------------------------------
-
-
-def test_resolver_protocol_accepts_structural_impl():
-    # A class with the right method shape satisfies the protocol structurally.
-    assert isinstance(_EnvGatedResolver(), ProviderCredentialResolver)
-    assert isinstance(ProviderCredentialResolver, type)
 
 
 async def test_resolver_returns_masked_resolution():

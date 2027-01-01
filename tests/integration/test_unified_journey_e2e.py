@@ -92,8 +92,9 @@ class TestScenarioB_AnonymousUserJourney:
             a["tenant_id"] = "tenant-a"
             await repo.upsert(a)
 
-        result = await compiler.compile_for_profile("tenant-a", anon_id)
+        result = await compiler.compile_for_profile("tenant-a", anon_id, identity_type="anonymous")
         assert result is not None
+        assert result["step_count"] == len(activities)
 
 
 class TestScenarioF_BlockchainReorg:
@@ -117,8 +118,9 @@ class TestScenarioF_BlockchainReorg:
         act["profile_id"] = profile_id
         await repo.upsert(act)
 
-        results = await compiler.rebuild_affected_by_web3_status_change("tenant-a", tx_hash, "reorged")
-        assert isinstance(results, list)
+        await compiler.rebuild_affected_by_web3_status_change("tenant-a", tx_hash, "reorged")
+        stored = await repo.list_by_profile("tenant-a", profile_id, limit=10)
+        assert [row["activity_status"] for row in stored] == ["reorged"]
 
 
 class TestScenarioG_MultiTenantCollision:

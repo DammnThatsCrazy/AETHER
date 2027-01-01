@@ -385,17 +385,6 @@ class TestS2CommerceBridgeParity:
     signature assumption, as soon as ``commerce_bridge.py`` is present.
     """
 
-    def test_bridge_exports_the_s2_contract_surface(self) -> None:
-        bridge = pytest.importorskip("shared.integration_contracts.commerce_bridge")
-        for name in (
-            "SDKCommerceSignal",
-            "BridgeResult",
-            "envelope_bridge",
-            "payload_bridge",
-            "confirm_interaction",
-        ):
-            assert hasattr(bridge, name), f"bridge missing {name}"
-
     def test_bridge_result_carries_every_canonical_family_as_str(self) -> None:
         bridge = pytest.importorskip("shared.integration_contracts.commerce_bridge")
         result = getattr(bridge, "BridgeResult", None)

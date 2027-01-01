@@ -82,7 +82,7 @@ class TestConversionDeduplication:
 
     @pytest.mark.asyncio
     async def test_same_authority_updates(self):
-        from journeys.measurement.repositories.conversion_repo import ConversionRepository
+        from journeys.measurement.repositories.conversion_repo import ConversionRepository, _local_store
         repo = ConversionRepository()
         first = _make_conversion(authority_rank=70)
         first["gross_value"] = "80.00"
@@ -90,8 +90,8 @@ class TestConversionDeduplication:
         second = _make_conversion(authority_rank=70)
         second["gross_value"] = "85.00"
         await repo.upsert(second)
-        # Same or higher authority can update — just verify no error
-        assert True
+        stored = next(r for r in _local_store.values() if r.get("deduplication_key") == "dedup-key-001")
+        assert stored["gross_value"] == "85.00", "At equal authority the later record wins"
 
     @pytest.mark.asyncio
     async def test_different_dedup_keys_are_independent(self):

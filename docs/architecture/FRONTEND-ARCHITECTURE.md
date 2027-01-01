@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:efac1f045d76cbe941475bb684d255b9a02aabea53fee220f8d4377ee14d0da1"
-  "apps/kyber-web/src/": "sha256:9fa7cd4b030e99cb593bbc35b4b541b46b4abce5cdc6ac71606103f375fe54df"
+  "apps/aether-web/src/": "sha256:540f0e2aaaaab2abf782ef9fbf50dde51a7024f52890b589bc0b7d25563bd307"
+  "apps/kyber-web/src/": "sha256:f1e67dd0de88307d8b79ef2d427f5190a17e6e761d388142993c707bfb0c2d86"
   "packages/ui/core/src/": "sha256:bab831f090c6ed0ff414cc8997237d702a476b4da9c9c25163c7ca89cfacc5ef"
 ---
 
@@ -1332,7 +1332,11 @@ reachable from the app entry and were deleted. They are recoverable from git
 history, and the design intent for these surfaces stays in
 `AGENTIC_COMMERCE_BUILD_SPEC.md`; rebuild any of them on the shared 360
 primitives and mount it in a route when it is productized. Tracked as ledger row
-`product-kyber-unmounted-code`.
+`product-kyber-unmounted-code`. The last files no route reached went in 2027-01:
+in Kyber the fraud decisions, campaign registry health and customer success
+pages, the agent profile, the path inspector and the graph health hook; in the
+Aether app the conflict detail, merge and split audit and SDK health panels.
+`config/frontend_reachability.yaml` now allows no unreachable file in either app.
 
 No Kyber commerce modules remain. Reusable synthetic records, when needed by unit/component tests, live only in
 test-only paths and cannot be imported by a production entrypoint.
@@ -1532,7 +1536,6 @@ The fraud workspace lives under `/fraud-networks` in Kyber and consists of:
 | `FraudNetworksPage` | `pages/fraud/fraud-networks-page.tsx` | List of fraud networks with status/risk filter and build modal |
 | `FraudNetworkDetailPage` | `pages/fraud/fraud-network-detail-page.tsx` | Network detail: graph canvas, members table, evidence tray, case panel |
 | `FlowTracePage` | `pages/fraud/flow-trace-page.tsx` | Trace builder + recent traces list + trace result with paths |
-| `FraudDecisionsPage` | `pages/fraud/fraud-decisions-page.tsx` | Durable fraud decision review queue: filter by risk tier / decision / review state; review (confirmed_fraud / dispute / review_clear) and suppress actions with reason capture; wired to `GET /v1/fraud/decisions`, `POST /v1/fraud/decisions/{id}/review`, `POST /v1/fraud/decisions/{id}/suppress` |
 
 Supporting components:
 

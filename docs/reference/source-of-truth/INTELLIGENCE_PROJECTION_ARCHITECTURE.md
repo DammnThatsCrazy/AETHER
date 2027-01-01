@@ -238,23 +238,14 @@ enforcement*:
   `EvidenceRef`, `PageRequest`, `PageInfo`, `TimeRangeFilter` from
   `services/api/graph/operational_intelligence/models.py`. **No redefinitions.**
 
-**Consumption seams (S6)** — projections surface OUT of the plane through two
-thin, read-only seams, neither of which registers here or re-declares a
-contract:
+**Consumption seams (S6)** — projections surface OUT of the plane through a
+thin, read-only seam that neither registers here nor re-declares a contract:
 - The **exploration surface seam**
   (`services/api/journeys/exploration/adapters/projection.py::ProjectionSurfaceAdapter`)
   backs the implemented 360 exploration surfaces by running each surface's
   projection through the S1 engine (`ProjectionRuntime` → `ProjectionExecutor`)
   — see the **Exploration Fabric** row in §4 and
   `EXPLORATION_FABRIC.md`.
-- The **Noesis read seam**
-  (`services/api/intelligence/noesis/adapters/projection_intelligence_adapter.py`) answers a
-  `projection_read` for one registered projection id behind the existing Noesis
-  tenant/permission gate, returning the projection digest + per-section state;
-  an unknown id / invalid subject kind / missing provider / engine error
-  degrades to a static content-free reason (`unknown_projection` /
-  `invalid_subject_kind` / `provider_unavailable` / `projection_failed`) and
-  answers `sufficient=False` — never a synthesized result.
 
 ## 6. Vertical-slice DoD + migration rules
 

@@ -84,8 +84,7 @@ REPORT_TOMBSTONE_STATUSES = frozenset({"failed", "expired", "deleted", "revoked"
 # The four ``REPORT_*`` members ARE registered on the live ``Topic`` enum
 # (``shared/events/events.py``) as ``aether.report.requested`` /
 # ``aether.report.available`` / ``aether.report.failed`` /
-# ``aether.report.downloaded`` — values stay in lockstep with the
-# ``services/api/ingestion/data_exchange/events.py`` catalog; ``REPORT_DOWNLOADED`` mirrors
+# ``aether.report.downloaded``; ``REPORT_DOWNLOADED`` mirrors
 # the canonical ``EXPORT_DOWNLOADED`` topic.  ``_emit`` publishes them for real;
 # it only skips silently when a member is absent (a guard against future drift).
 REPORT_REQUESTED_TOPIC = "REPORT_REQUESTED"

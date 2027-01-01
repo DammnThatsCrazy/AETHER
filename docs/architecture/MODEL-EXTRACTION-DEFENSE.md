@@ -11,7 +11,7 @@ canonical_owner: security@aether
 estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
-  "services/api/governance/model_extraction_defense/": "sha256:88a02a7688d8a85b81633abcc6550d143e0d35da661b6a8ba7ff85280d75c7da"
+  "services/api/governance/model_extraction_defense/": "sha256:03088e3ff6f64ac37cee4dca623d0691aaf47e807a23b5d6581b35999bb861bd"
 ---
 # Model Extraction Defense v0.1.0-alpha.0
 

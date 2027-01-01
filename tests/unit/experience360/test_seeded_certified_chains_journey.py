@@ -33,7 +33,7 @@ PROOF_CLASSES = {"DETERMINISTIC_BINDING", "CRYPTOGRAPHICALLY_ATTESTED"}
 def journey() -> dict:
     completed = subprocess.run(
         [sys.executable, "-W", "ignore", str(HERE / "seeded_certified_chains_journey.py")],
-        capture_output=True, text=True, timeout=600, check=False,
+        capture_output=True, text=True, timeout=240, check=False,
     )
     marker = "SEEDED_JOURNEY_RESULT "
     for line in completed.stdout.splitlines():

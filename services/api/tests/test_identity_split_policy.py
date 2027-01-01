@@ -45,11 +45,6 @@ def test_missing_reason_not_allowed():
     assert result.allowed is False
 
 
-def test_split_has_reason_codes():
-    result = evaluate_split(_ctx())
-    assert isinstance(result.reason_codes, list)
-
-
 def test_failed_split_has_error():
     result = evaluate_split(_ctx(actor_type="system"))
     assert result.error is not None

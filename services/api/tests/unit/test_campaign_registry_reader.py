@@ -142,7 +142,10 @@ def test_no_reader_imports_the_legacy_campaign_repository():
         }:
             continue
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            source = path.read_text(encoding="utf-8")
+            if "CampaignRepository" not in source:  # an import must name it, so most files need no parse
+                continue
+            tree = ast.parse(source)
         except (SyntaxError, UnicodeDecodeError):
             continue
         for node in ast.walk(tree):

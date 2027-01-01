@@ -37,7 +37,6 @@ can call with one line.
 | Evidence | `services/api/billing/metering_evidence/service.py` → `MeteringEvidenceService.record` / `.explain` | `metering_evidence` |
 | Metering + entitlement seam | `services/api/billing/metering_evidence/families.py` → `meter_capability_usage`, `MeterOutcome`, `enforce_entitlement` | (writes both tables above) |
 | Dimension families | `services/api/billing/metering_evidence/families.py` → `CAPABILITY_FAMILIES`, `meter_family_usage` | — |
-| Reconcile | `services/api/billing/metering_evidence/reconciliation.py` → `ReconciliationEngine` | (read-only over the three truths) |
 | Usage summary | `services/api/billing/billing/revops.py` → `UsageSummaryService.calculate` | `billable_usage_summaries` |
 | Invoice preview | `services/api/billing/billing/revops.py` → `InvoicePreviewService.generate` | `invoice_previews` |
 | Value created | `services/api/billing/billing/revops.py` → `ValueCreatedEventService` | `value_created_events` |
@@ -70,8 +69,7 @@ The commercial invariant the substrate enforces is:
 tenant entitled, capability executed, usage occurred exactly once, evidence durable
 ```
 
-Three truths run in parallel and `ReconciliationEngine`
-(`services/api/billing/metering_evidence/reconciliation.py`) compares them:
+Three truths run in parallel. Nothing compares them automatically:
 
 1. **Quota-engine counters** — `rl:quota` / `rl:overage` (Redis hot path) plus
    the `tenant_usage` snapshot (Postgres), counted per request by middleware.
@@ -79,11 +77,9 @@ Three truths run in parallel and `ReconciliationEngine`
 3. **`metering_evidence`** — durable, per-usage evidence, dedupe fail-closed for
    double billing (`excluded_reason="duplicate"`).
 
-The reconcile API is `POST /v1/metering/evidence/reconcile` (body-bounded by
-`period_start` / `period_end`; returns `RECONCILED` or `RECONCILIATION_CONFLICT`
-with typed discrepancies). **Reconcile before you invoice.** A conflict
-(`evidence_missing`, `evidence_double_count`, `entitled_no_entitlement`,
-`quota_not_incremented`, `overage_unmetered`) means the period is not ready to
+**Reconcile before you invoice.** Compare the three for the period by hand. Usage
+without evidence, evidence counted twice, usage without an entitlement, quota that
+did not move, or overage without a meter event means the period is not ready to
 price.
 
 ## 3. Attachment steps (in order, no domain changes)
@@ -220,14 +216,14 @@ triggered by the async `services/api/billing/billing/cron.py::run_monthly_overag
 gated by `STRIPE_OVERAGE_PRICE_ID` and returns a no-op summary when
 `overage_invoicing_enabled` is false. Note this cycle prices against the
 per-request quota counters (`tenant_usage`), which is the *legacy* overage
-path; the revops path in Steps 3–6 is dimension-based and is the one the
-reconciliation engine audits. Keep both reconciled or keep the legacy cycle
+path; the revops path in Steps 3–6 is dimension-based and is the one to
+reconcile. Keep both reconciled or keep the legacy cycle
 disabled while the dimension-based flow is the source of truth.
 
 ### Step 8 — Reconcile and watch revenue ops
 
-1. Re-run `POST /v1/metering/evidence/reconcile` for the period. Clean →
-   `RECONCILED`; any conflict blocks the period from being priced/exported.
+1. Compare the three truths (section 2) for the period. Do not price or export it
+   while they disagree.
 2. Watch leakage + expansion: `RevenueLeakageService.detect`
    (`revenue_leakage_signals`) surfaces `overage_not_priced`,
    `premium_module_unpriced`, `connector_unpriced`, `value_created_unmonetized`,

@@ -187,7 +187,6 @@ SDK terminal claims remain observational and cannot drive these graph writes.
 
 - `RewardRule` + `Campaign` + `EligibilityResult` in `services/api/value/rewards/eligibility.py` implement a full entitlement engine (predicates, tiers, cooldowns, per-user caps, fraud gates)
 - RWA policies (`services/api/graph/rwa/models.py`) enforce whitelist, accreditation, jurisdiction, lockup, AML/KYC policies
-- Privacy access control (`shared/privacy/access_control.py`) enforces role-based field masking and graph traversal restrictions
 - **However:** x402 does not currently use any of these to gate access. The x402 layer is purely observational — it captures payments that already happened. It does not enforce "pay before access" entitlements.
 
 ### 2.7 Can the graph represent Agent → Tool → Paid Resource?

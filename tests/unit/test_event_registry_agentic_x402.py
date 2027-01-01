@@ -86,14 +86,3 @@ def test_agent_lifecycle_events_require_agent_consent():
         assert re.search(pattern, content), (
             f"Event {ev!r} must map to 'agent' in CONSENT_MAP"
         )
-
-
-def test_legacy_x402_payment_still_present():
-    content = _read_consent_map()
-    assert "x402_payment" in content
-
-
-def test_legacy_agent_events_still_present():
-    content = _read_consent_map()
-    for ev in ("agent_task", "agent_decision", "a2h_interaction"):
-        assert ev in content, f"Legacy event {ev!r} missing from CONSENT_MAP"

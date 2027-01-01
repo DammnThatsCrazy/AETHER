@@ -102,7 +102,7 @@ def test_journey_cost_is_allocated_and_conserved_not_duplicated(ctx):
         assert res.currency == "EUR"
         assert res.allocation.get("basis") == "estimated"
     # Weighted split: j3 (weight 2) gets twice j1/j2.
-    assert Decimal(per_journey["j3"].value.__str__()) or True  # value present
+    assert Decimal(str(per_journey["j3"].value)) == 2 * Decimal(str(per_journey["j1"].value))
     assert per_journey["j3"].value == pytest.approx(500.0)
     assert per_journey["j1"].value == pytest.approx(250.0)
 

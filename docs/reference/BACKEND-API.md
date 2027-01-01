@@ -47,17 +47,17 @@ reviewed_source_commits:
 source_hashes:
   "services/api/actions/": "sha256:cf6c4e9199350f921683c3fc9e3399650511644c3c8a7ce00308a8e141ebfb98"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
-  "services/api/billing/": "sha256:ce643a08dbdd183a08b02d01da02dd39e211d10f2d999ea63abfffd586971265"
-  "services/api/connectors/": "sha256:ba303407257e373ce14f0d069494b0c92c930d579de1c37265fe165a5e166fae"
-  "services/api/governance/": "sha256:832b850b2153ffe28008a848dfa2f9fb25ad262a2308edf318c5cb404cecd2a0"
-  "services/api/graph/": "sha256:8dbac65435929231fa8724cc6a3390482d6453a4a7a792a0e7fad7c8a1e24484"
-  "services/api/identity/": "sha256:6c4f392b386a540e26e7bf272442e647bcc6bc6c20affbb1d9042ef64f902652"
-  "services/api/ingestion/": "sha256:5845e6c30ccf5eee98a53f749d58212037e4d00487d2178c9a2e70d229bc1658"
-  "services/api/intelligence/": "sha256:53e2d1fde97f72df6665f46f5bc1e97402527ceceb347119d92b723bf250eb32"
-  "services/api/journeys/": "sha256:37251b006ee20429004b4eb7eddd7e72a597219ccf8246dd585dfe8b5010b62b"
+  "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
+  "services/api/connectors/": "sha256:3dafb5c9623a77dcf0a166a33d9dac66ba266c5ef93bde8901063da2985980ef"
+  "services/api/governance/": "sha256:a855edb676c9882ec3a9f2fdf512d7114581dd2ffb3e8d667525152a8135edac"
+  "services/api/graph/": "sha256:09b8883e539f5b22691a45bcd177c6aba2247847518c9ced888f19fcffd69727"
+  "services/api/identity/": "sha256:83393243bd6b82ff0ebb3179c6fcab380048d53be5b68d556219d6ae428eceb3"
+  "services/api/ingestion/": "sha256:7775b2cc75626a0ff33026ece82bd2b7bed6d11a526c9871051dda6d19a21e3d"
+  "services/api/intelligence/": "sha256:67edece2470249ac64d8df0a580483d0ea23fc34fe20a159e4e4f4f92e2be044"
+  "services/api/journeys/": "sha256:732fcc1547ddc16388131852b0104f7aaf0767a2ae63be131976c5b024be4336"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:c9e6765a5b83ae9fdc882d8be52822a5efc929a6b6e9e5cbbe45f46c1647b4c9"
-  "services/api/value/": "sha256:9af556c1842bd2a389bd204ee74c2a40a8d0b7a82306a141425d38066cbcf061"
+  "services/api/value/": "sha256:6da0024527d5d9153e1fdade59b64349704930b0c33c9c7ff0ca965370832a3d"
   "services/api/workers/": "sha256:004558ec7d48579bf6381319a8628e4eda3c8be4e5108c89a3ddc93eeb830157"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
@@ -7667,8 +7667,7 @@ The Reconciled Control Plane converges managed integrations (SDKs, connectors,
 provider connections, webhooks, imports, curated feeds) toward an authorized,
 healthy, supportable desired state — *install once, continuously reconcile*.
 This section documents the operator **read surface**; the engines behind it
-(reconcile classification, ChangeSet planning/execution, admission +
-simulation, §40 rollout + §29 fleet controller) are flag-gated OFF and
+(reconcile classification, ChangeSet planning/execution, admission) are flag-gated OFF and
 exercised by tests only. Full architecture + boundaries:
 `docs/architecture/RECONCILED_CONTROL_PLANE.md`; close-out evidence in
 `docs/product/productization/reconciled-control-plane/EXECUTION_STATE.md`.

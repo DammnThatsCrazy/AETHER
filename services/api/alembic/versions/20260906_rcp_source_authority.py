@@ -26,9 +26,7 @@ NULL ``environment_id`` is an environment-agnostic rule. Repository reads match
 ``tenant_id = $X OR tenant_id IS NULL`` (CP-11) — no cross-tenant read is
 possible through the repository API.
 
-The SQL below is string-identical to ``SCHEMA_SQL`` in
-``services/api/connectors/managed_integrations/source_authority_repository.py`` (the repo
-executes it to self-ensure the tables under ``AETHER_ENV=local``).
+The repository that wrote these tables was never called and is deleted.
 
 Revision ID: 20260906_rcp_source_authority
 Revises: 20260906_rcp_schema_mapping
@@ -54,8 +52,6 @@ down_revision = "20260906_rcp_schema_mapping"
 branch_labels = None
 depends_on = None
 
-# Must stay string-identical to
-# services/api/connectors/managed_integrations/source_authority_repository.py ``SCHEMA_SQL``.
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS source_authority_rules (
     rule_id TEXT PRIMARY KEY,

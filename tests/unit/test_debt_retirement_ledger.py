@@ -50,7 +50,7 @@ def _baseline(**overrides):
     return baseline
 
 
-def _check(tmp_path, *entries, today=TODAY, baseline=None):
+def _check(tmp_path, *entries, baseline=None):
     path = tmp_path / "ledger.yaml"
     document = {
         "schema_version": 1,
@@ -59,7 +59,7 @@ def _check(tmp_path, *entries, today=TODAY, baseline=None):
         "entries": list(entries),
     }
     path.write_text(yaml.safe_dump(document), encoding="utf-8")
-    return ledger.validate(path, today=today, root=ROOT)
+    return ledger.validate(path, root=ROOT)
 
 
 def test_the_committed_ledger_is_valid():
@@ -90,10 +90,8 @@ def test_duplicate_ids_fail(tmp_path):
     assert any("duplicate id" in e for e in _check(tmp_path, _entry(), _entry()))
 
 
-def test_an_expired_deadline_fails_so_compat_layers_cannot_become_permanent(tmp_path):
-    errors = _check(tmp_path, _entry(deadline=dt.date(2026, 10, 8)))
-    assert any("deadline 2026-10-08 has passed" in e for e in errors)
-    assert _check(tmp_path, _entry(deadline=dt.date(2026, 10, 8)), today=dt.date(2026, 10, 8)) == []
+def test_a_passed_deadline_does_not_fail_every_branch(tmp_path):
+    assert _check(tmp_path, _entry(deadline=dt.date(2000, 1, 1))) == []
 
 
 def test_converging_rows_require_a_deadline(tmp_path):

@@ -4,8 +4,8 @@ Status: local validation for PR4 service primitives.
 
 Planned evidence commands:
 
-- `python -m pytest tests/unit/test_stablecoin_intelligence_pr4_operations.py -q`
-- `python -m pytest tests/unit/test_stablecoin_intelligence_foundation.py tests/unit/test_stablecoin_intelligence_pr2_pipeline.py tests/unit/test_stablecoin_intelligence_pr4_operations.py -q`
+- `python -m pytest services/api/tests/unit/test_stablecoin_intelligence_pr4_operations.py -q`
+- `python -m pytest services/api/tests/unit/test_stablecoin_intelligence_foundation.py services/api/tests/unit/test_stablecoin_intelligence_pr2_pipeline.py services/api/tests/unit/test_stablecoin_intelligence_pr4_operations.py -q`
 - `make repo-doctor-fix`
 - `make ci-check`
 

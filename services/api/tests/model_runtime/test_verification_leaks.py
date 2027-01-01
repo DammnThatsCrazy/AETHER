@@ -224,11 +224,3 @@ def test_markers_declaration_order():
     detector = _detector()
     for marker in LEAK_MARKERS:
         assert detector.detect(marker) == [LeakHit(marker=marker, position=0)]
-
-
-def test_leak_hit_is_plain_frozen_dataclass():
-    import dataclasses
-
-    assert dataclasses.is_dataclass(LeakHit)
-    hit = LeakHit(marker="sk-", position=0)
-    _raises(dataclasses.FrozenInstanceError, lambda: setattr(hit, "marker", "AKIA"))

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
+from shared.logger.logger import metrics
+
 
 @dataclass
 class SyncResult:
@@ -19,6 +21,14 @@ class SyncResult:
     cursor_state: dict[str, Any] = field(default_factory=dict)
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+
+    def __post_init__(self) -> None:
+        # Every sync ends in exactly one result, whether it failed at login, at
+        # the provider or while writing, so CampaignSourceSyncFailed sees them all.
+        metrics.increment(
+            "campaign_source_sync_total",
+            labels={"platform": self.connector_type, "status": "success" if self.success else "error"},
+        )
 
     @property
     def success(self) -> bool:

@@ -210,15 +210,6 @@ class TestFirstReleaseFlagsDefaultOff:
         assert cfg.command_center_enabled is False
         assert cfg.one_person_ops_enabled is False
 
-    def test_settings_singleton_carries_new_sections(self):
-        from config.settings import settings
-
-        assert hasattr(settings, "external_agent_telemetry")
-        assert hasattr(settings, "payment_rails")
-        assert hasattr(settings, "ai_economics")
-        assert hasattr(settings, "targeting_intelligence")
-        assert hasattr(settings, "one_person_ops")
-
     def test_env_example_documents_all_flags(self):
         env_example = _read("config/environments/.env.example")
         for flag in (

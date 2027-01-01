@@ -58,7 +58,7 @@ SHOWS = {
 @pytest.fixture(scope="module")
 def result() -> dict:
     completed = subprocess.run([sys.executable, "-W", "ignore", str(HERE / "seeded_full_profile_journey.py")],
-                               capture_output=True, text=True, timeout=600, check=False)
+                               capture_output=True, text=True, timeout=240, check=False)
     marker = "SEEDED_JOURNEY_RESULT "
     for line in completed.stdout.splitlines():
         if line.startswith(marker):

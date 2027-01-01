@@ -17,11 +17,6 @@ from shared.common.common import BadRequestError, NotFoundError  # noqa: E402
 from intelligence.targeting_intelligence import kyber_routes as t_kyber  # noqa: E402
 from intelligence.targeting_intelligence import routes as t_routes  # noqa: E402
 from intelligence.targeting_intelligence.export import build_export_package  # noqa: E402
-from intelligence.targeting_intelligence.journey_delta import (  # noqa: E402
-    compute_journey_delta,
-    is_overexposed,
-    overexposure_score,
-)
 from intelligence.targeting_intelligence.leakage import detect_leakage  # noqa: E402
 from intelligence.targeting_intelligence.models import (  # noqa: E402
     ClusterTargetingRule,
@@ -43,10 +38,6 @@ from intelligence.targeting_intelligence.recompute import recompute_snapshot  # 
 from intelligence.targeting_intelligence.release_readiness import release_readiness  # noqa: E402
 from intelligence.targeting_intelligence.repository import TargetingRepositories  # noqa: E402
 from intelligence.targeting_intelligence.service import TargetingIntentService  # noqa: E402
-from intelligence.targeting_intelligence.suggestion_adapter import (  # noqa: E402
-    leakage_suggestion,
-    overexposure_suggestion,
-)
 
 pytestmark = pytest.mark.asyncio(loop_scope="function")
 
@@ -356,27 +347,6 @@ class TestLeakage:
 
 # ── Journey deltas / overexposure ─────────────────────────────────────────
 
-class TestJourneyDelta:
-    def test_stage_delta_math(self):
-        delta = compute_journey_delta(
-            tenant_id="t", campaign_id="c", cluster_id="cl",
-            before_stage_counts={"reached": 10, "engaged": 4, "converted": 1},
-            after_stage_counts={"reached": 30, "engaged": 12, "converted": 5,
-                                "attributed": 4},
-            before_window={"start": "2026-06-01", "end": "2026-06-30"},
-            after_window={"start": "2026-07-01", "end": "2026-07-09"},
-        )
-        assert delta.populationStageDeltas["reached"] == 20.0
-        assert delta.convertedCount == 5
-        assert delta.nonProgressedCount == 18
-
-    def test_overexposure_score_bounds(self):
-        assert overexposure_score([]) == 0.0
-        assert overexposure_score([1, 2, 3]) == 0.0
-        heavy = overexposure_score([30, 40, 50])
-        assert 0.9 <= heavy <= 1.0 and is_overexposed(heavy)
-
-
 # ── Exports ───────────────────────────────────────────────────────────────
 
 class TestExports:
@@ -417,47 +387,6 @@ class TestExports:
 
 
 # ── Suggestions ───────────────────────────────────────────────────────────
-
-class TestSuggestions:
-    def _finding(self, severity: str = "high") -> ExclusionLeakageFinding:
-        return ExclusionLeakageFinding(
-            tenantId="t1", campaignId="camp1", clusterId="exc1",
-            reasonCode="manual_tenant_exclusion",
-            excludedEntityCount=20, reachedEntityCount=5,
-            leakageRate=0.25, severity=severity,  # type: ignore[arg-type]
-        )
-
-    def test_leakage_suggestion_has_evidence_chain(self):
-        suggestion = leakage_suggestion(self._finding())
-        assert suggestion is not None
-        assert suggestion.suggestion_class.value == "retargeting"
-        assert suggestion.evidence
-        assert "observed" in suggestion.summary.lower() or \
-               "observed" in suggestion.title.lower()
-
-    def test_low_severity_skipped(self):
-        assert leakage_suggestion(self._finding("info")) is None
-
-    def test_blocked_by_mapping_quality(self):
-        low_quality = compute_mapping_quality(mapping_rate=0.1,
-                                              touchpoint_resolution_rate=0.1,
-                                              identity_resolution_rate=0.1,
-                                              cluster_assignment_rate=0.1)
-        assert leakage_suggestion(self._finding(), low_quality) is None
-
-    def test_flag_off_produces_nothing(self, monkeypatch):
-        patched = dataclasses.replace(settings.targeting_intelligence,
-                                      enabled=True, ooda_suggestions_enabled=False)
-        monkeypatch.setattr(settings, "targeting_intelligence", patched)
-        assert leakage_suggestion(self._finding()) is None
-
-    def test_overexposure_suggestion(self):
-        suggestion = overexposure_suggestion(
-            "t1", "camp1", "cl1", 0.8,
-            evidence=[{"id": "obs1", "type": "event",
-                       "source": "targeting_observation"}],
-        )
-        assert suggestion is not None and suggestion.urgency_score == 0.8
 
 
 # ── Routes / isolation / kyber ────────────────────────────────────────────

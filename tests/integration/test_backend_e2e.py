@@ -532,15 +532,6 @@ class TestConcurrencySafety:
 class TestA2HRelationshipLayerE2E:
     """Full flow: A2H edge types, classification, graph traversal, events."""
 
-    def test_a2h_edge_types_exist(self):
-        """All four A2H edge types should be defined."""
-        from shared.graph.graph import EdgeType
-
-        assert EdgeType.NOTIFIES == "NOTIFIES"
-        assert EdgeType.RECOMMENDS == "RECOMMENDS"
-        assert EdgeType.DELIVERS_TO == "DELIVERS_TO"
-        assert EdgeType.ESCALATES_TO == "ESCALATES_TO"
-
     def test_a2h_relationship_layer_exists(self):
         """A2H should be a valid RelationshipLayer enum member."""
         from shared.graph.relationship_layers import RelationshipLayer
@@ -646,15 +637,6 @@ class TestA2HRelationshipLayerE2E:
         assert EdgeType.DELIVERS_TO in subgraph["edge_types"]
 
         await graph.close()
-
-    def test_a2h_event_topics_exist(self):
-        """A2H event topics should be defined."""
-        from shared.events.events import Topic
-
-        assert Topic.AGENT_NOTIFICATION_SENT.value == "aether.agent.notification.sent"
-        assert Topic.AGENT_RECOMMENDATION_MADE.value == "aether.agent.recommendation.made"
-        assert Topic.AGENT_RESULT_DELIVERED.value == "aether.agent.result.delivered"
-        assert Topic.AGENT_ESCALATION_RAISED.value == "aether.agent.escalation.raised"
 
     def test_a2h_valid_interaction_types(self):
         """Agent routes should expose valid A2H interaction types."""

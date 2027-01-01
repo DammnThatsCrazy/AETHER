@@ -10,11 +10,13 @@ since_version: 0.1.0
 
 # Runbook: Campaign Source Staleness SLO Violation
 
-**Trigger:** `CampaignSourceStale` alert fires (source freshness gauge crosses SLO threshold, typically 25 hours without a successful sync).
+**Trigger:** a tenant reports old spend data, or a source's `last_sync_at` is older than its threshold below. No alert covers this.
+
+> Nothing runs scheduled or queued campaign syncs yet. `POST /v1/campaign-sources/<source_id>/sync` only records the request.
 
 ## Symptoms
 
-- `campaign_source_freshness{platform="<platform>"}` gauge has not updated in 25+ hours.
+- `last_sync_at` on `GET /v1/campaign-sources/<source_id>/health` is older than the threshold.
 - `campaign_source_sync_total{status="success"}` has not incremented since the last successful sync.
 - Tenant reports spend data is out of date in Campaign 360.
 
@@ -84,7 +86,6 @@ Check the ad platform's status page. If the platform API is down, document the o
 
 ## Verification
 
-- `campaign_source_freshness` gauge advances past the stale threshold.
-- `CampaignSourceStale` alert auto-resolves.
+- `last_sync_at` is recent again.
 - `campaign_source_sync_total{status="success"}` increments for the affected platform.
 - `GET /v1/campaign-sources/<source_id>/health` returns `"status": "healthy"`.

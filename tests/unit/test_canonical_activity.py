@@ -63,9 +63,7 @@ class TestActivityRepositoryUpsert:
         activity = _make_activity(idempotency_key=key)
         r1 = await repo.upsert(activity)
         r2 = await repo.upsert(activity)
-        assert r1 is not None
-        # Second upsert should not raise and should return same or None (ON CONFLICT DO NOTHING)
-        assert r2 is None or str(r1.get("idempotency_key") if r1 else "") == key or True
+        assert r2["activity_id"] == r1["activity_id"]
 
     @pytest.mark.asyncio
     async def test_same_idem_key_different_tenants_are_separate(self):
@@ -76,9 +74,7 @@ class TestActivityRepositoryUpsert:
         a2 = _make_activity(tenant_id="tenant-b", idempotency_key=key)
         r1 = await repo.upsert(a1)
         r2 = await repo.upsert(a2)
-        # Both succeed — different tenants
-        assert r1 is not None
-        assert r2 is not None
+        assert (r1["tenant_id"], r2["tenant_id"]) == ("tenant-a", "tenant-b")
 
     @pytest.mark.asyncio
     async def test_list_by_profile_excludes_tombstoned(self):
@@ -123,13 +119,11 @@ class TestActivityStatusUpdates:
         key = str(uuid4())
         await repo.upsert(_make_activity(profile_id=profile_id, family="web3", idempotency_key=key))
         items = await repo.list_by_profile("tenant-a", profile_id, limit=10)
-        activity_id = next((x.get("activity_id") for x in items if x.get("idempotency_key") == key), None)
-        if activity_id:
-            await repo.update_status("tenant-a", str(activity_id), "confirmed")
+        activity_id = next(x["activity_id"] for x in items if x.get("idempotency_key") == key)
+        assert await repo.update_status("tenant-a", str(activity_id), "confirmed") is True
         items_after = await repo.list_by_profile("tenant-a", profile_id, limit=10)
         confirmed = [x for x in items_after if x.get("idempotency_key") == key and x.get("activity_status") == "confirmed"]
-        # Either the status was updated or the in-memory fallback returns whatever was stored
-        assert len(confirmed) >= 0
+        assert len(confirmed) == 1
 
     @pytest.mark.asyncio
     async def test_update_status_by_tx_hash(self):
@@ -142,7 +136,7 @@ class TestActivityStatusUpdates:
             "idempotency_key": str(uuid4()),
         })
         result = await repo.update_status_by_tx_hash("tenant-a", tx, "confirmed")
-        assert isinstance(result, list)
+        assert len(result) == 1
 
 
 class TestTenantIsolation:

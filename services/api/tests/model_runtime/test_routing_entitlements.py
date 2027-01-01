@@ -11,14 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
 from intelligence.model_runtime.routing.entitlements import (
     AllowlistEntitlementResolver,
     CompositeEntitlementResolver,
-    EntitlementResolver,
 )
-from intelligence.model_runtime.routing.models import EntitlementDecision, RoutingNotEntitled
+from intelligence.model_runtime.routing.models import RoutingNotEntitled
 
 # The module this security-invariant test asserts against.
 _ENTITLEMENTS_SOURCE = (
@@ -55,15 +53,6 @@ async def _assert_raises_async(exc_type, fn, *args, **kwargs) -> None:
 # ---------------------------------------------------------------------------
 # Protocol shape
 # ---------------------------------------------------------------------------
-
-
-def test_entitlement_resolver_is_a_protocol():
-    # typing.Protocol is structural; verify the members exist on instances.
-    res = AllowlistEntitlementResolver(entitlements={"t1": {"m1"}})
-    assert callable(res.assert_model_entitled)
-    assert callable(res.resolve)
-    # And that EntitlementResolver is importable as the named protocol type.
-    assert EntitlementResolver is not None
 
 
 # ---------------------------------------------------------------------------
@@ -246,19 +235,6 @@ async def test_composite_resolve_semantics():
 # ---------------------------------------------------------------------------
 # Immutability + security
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_decisions_are_frozen():
-    res = AllowlistEntitlementResolver(entitlements={"t1": {"m1"}})
-    dec = await res.assert_model_entitled("t1", "m1")
-    assert isinstance(dec, EntitlementDecision)
-    for attr in ("entitled", "reason", "model_id", "tenant_id"):
-        try:
-            setattr(dec, attr, "mutated")
-        except (AttributeError, ValidationError):
-            continue
-        raise AssertionError(f"frozen decision allowed mutation of {attr}")
 
 
 @pytest.mark.asyncio

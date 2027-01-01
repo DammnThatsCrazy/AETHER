@@ -199,11 +199,3 @@ def test_registered_providers_returns_snapshot() -> None:
     snapshot.clear()
     # The store is untouched by mutating the caller's copy.
     assert len(registered_providers()) == 1
-
-
-def test_plugin_is_structural_protocol() -> None:
-    """BaseProviderPlugin subclasses satisfy the runtime_checkable protocol."""
-    from shared.integration_contracts.plugin import ProviderPlugin
-
-    plugin = MinimalPlugin()
-    assert isinstance(plugin, ProviderPlugin)

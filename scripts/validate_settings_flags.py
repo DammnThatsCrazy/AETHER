@@ -140,6 +140,22 @@ def _production_python(root: Path) -> Iterable[tuple[str, str]]:
                 continue
 
 
+_EMPTY = (ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)  # nodes with nothing inside
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _children(node: ast.AST) -> list[ast.AST]:
+    """``ast.iter_child_nodes`` without the empty marker nodes; this scan visits millions of nodes."""
+    found: list[ast.AST] = []
+    for name in node._fields:
+        value = getattr(node, name, None)
+        if value.__class__ is list:
+            found.extend(item for item in value if isinstance(item, ast.AST) and not isinstance(item, _EMPTY))
+        elif isinstance(value, ast.AST) and not isinstance(value, _EMPTY):
+            found.append(value)
+    return found
+
+
 def _terminal(node: ast.AST | None) -> str | None:
     """The last identifier of ``a.b.c`` (``c``), a name, or the callee of a call."""
     if isinstance(node, ast.Name):
@@ -234,8 +250,23 @@ class _Scan:
         except SyntaxError:
             self.tree = None
             return
+        # Every node, a parent before its children (the order of ``ast.walk``), and the
+        # return statements inside each function, those of nested functions included.
+        self.nodes: list[ast.AST] = [self.tree]
+        self.returned: dict[int, list[ast.Return]] = {}
+        inside: list[tuple[int, ...]] = [()]
+        for node, functions in zip(self.nodes, inside):  # both lists grow while they are read
+            if isinstance(node, _FUNCTIONS):
+                self.returned[id(node)] = []
+                functions = (*functions, id(node))
+            elif isinstance(node, ast.Return):
+                for function in functions:
+                    self.returned[function].append(node)
+            children = _children(node)
+            self.nodes.extend(children)
+            inside.extend([functions] * len(children))
         consts: dict[str, str] = {}  # NAME = "LITERAL" anywhere in the module
-        for node in ast.walk(self.tree):
+        for node in self.nodes:
             if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
                 for alias in node.names:
                     self.imports[alias.asname or alias.name] = (node.module, alias.name)
@@ -258,9 +289,9 @@ class _Scan:
                     if isinstance(target, ast.Name):
                         self.collections[target.id] = {e.value for e in node.value.elts}
         bare: set[int] = set()
-        # ast.walk yields a parent before its children, so a bare string statement
+        # A parent comes before its children, so a bare string statement
         # (a docstring) is recorded before the constant inside it is reached.
-        for node in ast.walk(self.tree):
+        for node in self.nodes:
             if isinstance(node, ast.Expr):
                 if isinstance(node.value, ast.Constant):
                     bare.add(id(node.value))
@@ -293,17 +324,16 @@ class _Scan:
             return credited
         # Functions that only ever return a section or config class (``return settings.storage_plane``).
         returns: dict[str, str] = {}
-        for fn in ast.walk(self.tree):
-            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for fn in self.nodes:
+            if isinstance(fn, _FUNCTIONS):
                 params = {a.arg for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]}
                 # ``return cfg`` of a parameter hands back what the caller passed: it is not
                 # another owner, so ``cfg or settings.x`` and ``if cfg is not None: return cfg``
                 # both leave the function standing for the section it falls back to.
                 values = [
                     r.value
-                    for r in ast.walk(fn)
-                    if isinstance(r, ast.Return)
-                    and r.value is not None
+                    for r in self.returned[id(fn)]
+                    if r.value is not None
                     and not (isinstance(r.value, ast.Name) and r.value.id in params)
                 ]
                 owners = {
@@ -385,6 +415,8 @@ class _Scan:
                 visit(target.slice)
 
         def visit(node: ast.AST) -> None:
+            if isinstance(node, (ast.Name, ast.Constant)):
+                return
             if isinstance(node, ast.ClassDef):
                 scopes.append(("class", {}))
                 class_stack.append(node.name)
@@ -406,7 +438,7 @@ class _Scan:
                         if ann in classes:
                             scopes[-1][1][arg.arg] = (ann, node.lineno)
                 func_stack.append(fname)
-                for child in ast.iter_child_nodes(node):
+                for child in _children(node):
                     visit(child)
                 func_stack.pop()
                 scopes.pop()
@@ -478,7 +510,7 @@ class _Scan:
                         passed = lookup(_terminal(keyword.value), node.lineno, via_self=False)
                         if passed and keyword.arg:
                             call_owner.setdefault((callee, keyword.arg), set()).add(passed)
-            for child in ast.iter_child_nodes(node):
+            for child in _children(node):
                 visit(child)
 
         visit(self.tree)
@@ -537,6 +569,7 @@ def unread_flags(root: Path = ROOT) -> list[Flag]:
         scans[rel] = scan
         # A credit needs the file to name a section or class.
         absorb(scan, frozenset(), bool(tokens & owner_names))
+        scan.tree, scan.nodes = None, []  # only what the module names is read again
     # A module that reads ``getattr(<owner>, name)`` for a tuple of names it imports
     # (``for name in REQUIRED_FLAGS``) reads every field that tuple lists.
     for scan in scans.values():

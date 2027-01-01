@@ -2,9 +2,8 @@
 WP3, lane C3-GRAPH-PROJECTOR).
 
 Turns canonical rows in the universal asset registry (services/api/graph/assets) into
-GLOBAL reference vertices/edges on the graph's non-actor reference layer —
-mirroring the stablecoin-domain projection precedent in
-``services/api/value/stablecoin/graph_mutations.py``. Reference vertices/edges live on
+GLOBAL reference vertices/edges on the graph's non-actor reference layer.
+Reference vertices/edges live on
 RelationshipLayer.EXCLUDED (never H2H/H2A/A2H/A2A) and carry the platform
 tenant ("platform"): tenant-owned records reference them by id, but the
 reference layer itself is not tenant-mutable.
@@ -70,7 +69,7 @@ from shared.graph.graph import (
 )
 
 # The platform tenant is the canonical home of GLOBAL reference rows (mirrors
-# stablecoin graph_mutations' platform-tenant precedent and the registry's own
+# the platform-tenant precedent and the registry's own
 # _PLATFORM_TENANT sentinel). "platform" is never a consumer tenant.
 PLATFORM_TENANT = "platform"
 

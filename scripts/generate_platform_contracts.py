@@ -438,7 +438,7 @@ _INTERACTION_VOCAB_KEYS = (
     "actorKinds",
 )
 
-# TS twin of shared/product/models.py::InteractionPayload — parity-tested.
+# Fields of the TS InteractionPayload interface.
 _INTERACTION_PAYLOAD_FIELDS: tuple[tuple[str, str, bool], ...] = (
     ("tenant_id", "string", True),
     ("event_id", "string", True),
@@ -540,7 +540,7 @@ def gen_interaction_ts(reg: dict) -> str:
     lines += _ts_interface(
         "InteractionPayload",
         _INTERACTION_PAYLOAD_FIELDS,
-        "Canonical interaction payload (Python twin: shared/product/models.py).",
+        "Canonical interaction payload.",
     )
     return "\n".join(lines)
 

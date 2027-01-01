@@ -32,8 +32,7 @@ _RCP_FLAG_NAMES = (
 def _reset_rcp_stores():
     """Empty the module-local managed-integration / reconcile-run / change-set
     stores (managed_integrations.repository + change_sets_repository) and the
-    Phase-3 engine stores (admission / simulation / source-authority) plus the
-    Phase-4 rollout stores."""
+    Phase-3 admission store plus the Phase-4 rollout stores."""
     from connectors.managed_integrations.activation_repository import (
         reset_activation_stores,
     )
@@ -52,20 +51,12 @@ def _reset_rcp_stores():
     from connectors.managed_integrations.rollout_repository import (
         reset_rollout_stores,
     )
-    from connectors.managed_integrations.simulation_repository import (
-        reset_simulation_stores,
-    )
-    from connectors.managed_integrations.source_authority_repository import (
-        reset_source_authority_stores,
-    )
 
     reset_activation_stores()
     reset_managed_integration_in_memory_store()
     reset_change_set_in_memory_store()
     reset_execution_record_stores()
     reset_admission_record_stores()
-    reset_simulation_stores()
-    reset_source_authority_stores()
     reset_rollout_stores()
     yield
     reset_activation_stores()
@@ -73,8 +64,6 @@ def _reset_rcp_stores():
     reset_change_set_in_memory_store()
     reset_execution_record_stores()
     reset_admission_record_stores()
-    reset_simulation_stores()
-    reset_source_authority_stores()
     reset_rollout_stores()
 
 

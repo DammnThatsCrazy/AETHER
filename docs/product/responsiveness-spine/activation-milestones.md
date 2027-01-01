@@ -379,6 +379,5 @@ Frontend consumers can subscribe to this topic to refresh milestone displays in 
 ## Related
 
 - [README.md](./README.md) — spine overview
-- [endpoints.md](./endpoints.md) — `GET /v1/responsiveness/activation-milestones`
 - [surface-readiness.md](./surface-readiness.md) — how milestones feed into surface readiness
 - [integration-guide.md](./integration-guide.md) — instrumentation code references

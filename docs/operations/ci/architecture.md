@@ -48,7 +48,8 @@ The jobs, in order:
    `always: true`) and whether it needs npm, pnpm, a Python profile, or full git
    history. The always-on `control-gates` check runs the router's `fast` lane
    validators (`scripts/ci_control_gates.py`); `build-selected` builds only the
-   workspaces and backend image that Build Selection v2 derives from the diff
+   workspaces and backend image that Build Selection v2 derives from the diff,
+   starting with the longest chain of dependent builds
    (`scripts/ci_build_selected.py`).
 4. **`verdict`** (`ci / verdict`) — runs `if: always()` and fails on a failed,
    cancelled or unexpectedly skipped required job. The only valid no-op is an

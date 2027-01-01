@@ -152,7 +152,8 @@ def _result(mode, paths, selected, reasons, suites, checks=None, rules=None) -> 
     }
 
 
-SHARD_TARGET_SECONDS = 95  # registry `expected_runtime_seconds` budget per worker
+SHARD_TARGET_SECONDS = 130  # registry `expected_runtime_seconds` per worker, extra Node setup included
+FOLD_SECONDS = 20  # a group this short costs more to set up than to run
 NODE_SETUP_SECONDS = 45  # how much longer npm ci and the shared builds take than a Python install
 
 
@@ -183,30 +184,49 @@ def _shard(ids: list[str], suites: dict, target: int, split: dict[str, int]) -> 
 
 def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS,
             split: dict[str, int] | None = None) -> list[dict]:
-    """Group selected suites by (dependency_profile, runtime_class), sharded for parallelism.
+    """Group selected suites by what their dependency profile installs, sharded for parallelism.
 
-    suite_worker.py requires every suite in a worker to share its profile and
-    runtime class, so shards never mix them. The longest worker, setup included, comes first: jobs
-    beyond the account's concurrency limit wait in this order.
+    More jobs than the account runs at once only wait, so profiles that install the
+    same thing share workers, and a group too short to be worth a setup of its own
+    joins the least loaded group whose install covers it. suite_worker.py checks that
+    cover again. The longest worker, setup included, comes first: jobs beyond the
+    account's concurrency limit wait in this order.
     """
     sys.path.insert(0, str(ROOT))
-    from scripts.lib.test_suites import load_dependency_profiles  # noqa: E402
+    from scripts.lib.test_suites import RUNTIME_CLASSES, load_dependency_profiles, profile_covers  # noqa: E402
 
     profiles = load_dependency_profiles(ROOT)
-    groups: dict[tuple, list[str]] = {}
+
+    def seconds_of(ids: list[str]) -> int:
+        return sum(int(suites[i].get("expected_runtime_seconds") or 0) for i in ids)
+
+    same_install: dict[tuple, str] = {}
+    groups: dict[str, list[str]] = {}
     for sid in result["suites"]:
-        s = suites[sid]
-        groups.setdefault((s["dependency_profile"], s["runtime_class"]), []).append(sid)
-    out = []
-    for (profile, rc), ids in sorted(groups.items()):
+        profile = suites[sid]["dependency_profile"]
         p = profiles[profile]
-        shards = _shard(ids, suites, target, split or {})
+        lead = same_install.setdefault((p.get("python_extra"), bool(p.get("node")), bool(p.get("docker"))), profile)
+        groups.setdefault(lead, []).append(sid)
+    for profile in sorted(groups, key=lambda g: (seconds_of(groups[g]), g)):
+        if seconds_of(groups[profile]) >= FOLD_SECONDS:
+            break
+        hosts = [h for h in groups if h != profile and profile_covers(profiles[h], profiles[profile])]
+        if hosts:
+            host = min(hosts, key=lambda h: (seconds_of(groups[h]), h))
+            groups[host] += groups.pop(profile)
+    out = []
+    for profile, ids in sorted(groups.items()):
+        p = profiles[profile]
+        setup = NODE_SETUP_SECONDS if p.get("node") else 0
+        shards = _shard(ids, suites, max(1, target - setup), split or {})
         for n, (seconds, units) in enumerate(shards, 1):
             out.append({
-                "id": f"{profile}-{rc}" + (f"-{n}" if len(shards) > 1 else ""),
+                "id": profile + (f"-{n}" if len(shards) > 1 else ""),
                 "suite_ids": [sid for sid, _, _ in units],
                 "shards": {sid: f"{part}/{parts}" for sid, part, parts in units if parts > 1},
-                "expected_seconds": seconds + (NODE_SETUP_SECONDS if profile.startswith("node-") else 0), "dependency_profile": profile, "runtime_class": rc,
+                "expected_seconds": seconds + setup,
+                "dependency_profile": profile,
+                "runtime_class": max((suites[sid]["runtime_class"] for sid, _, _ in units), key=RUNTIME_CLASSES.index),
                 "node_required": bool(p.get("node")),
                 "python_extra": p.get("python_extra") if profile != "ci-control" else None,
             })

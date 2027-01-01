@@ -24,7 +24,7 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:6cc8cadbdaa2f98c12b17e0cdd730e599381b5d16429e7bba7287dc5ba971856"
+  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
   "services/api/main.py": "sha256:d1c618e87d4f90656d9b5f5d8e909afe092a8be32591603c173bbd82de9ab08e"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
   "services/api/workers/runtime/roles.py": "sha256:49f1703a7aed75b2e3d4baa35c258c30937707666b2b109af110f465effd380e"
@@ -401,10 +401,8 @@ loop or consumer; it executes on the request path, and the mounted surface is
 the control plane under `/v1/model-runtime` (registry, health, entitlements,
 usage, traces, model list, tenant default).
 
-Inside the package it executes as a cross-plane pipeline behind a single facade
-— `HarnessPipeline.run()`: routing → context → grounded synthesis →
-verification, with evaluation as the regression gate and observability
-throughout. Every stage is tenant-scoped (server-authoritative — the tenant
+The package holds the stages (routing, context, grounded synthesis,
+verification, evaluation), but nothing chains them into one run yet. Every stage is tenant-scoped (server-authoritative — the tenant
 comes from the authenticated request state, never from client-supplied
 headers) and evidence-backed; see `docs/architecture/PLATFORM-ARCHITECTURE.md` → "Intelligence
 planes".
@@ -422,7 +420,3 @@ Fail-closed settings (`services/api/intelligence/model_runtime/config.py`, `MODE
   — the process refuses to serve.
 - `credential_backend=aws_secrets` requires a non-empty
   `MODEL_RUNTIME_CREDENTIAL_AWS_REGION` in every environment.
-
-The pipeline normalizes every stage failure into a content-free
-`HarnessPipelineError` (stage name + exception class only), so evidence content
-and credentials never appear in errors or logs.

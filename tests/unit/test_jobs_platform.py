@@ -40,7 +40,7 @@ from workers.jobs import handlers as handlers_mod  # noqa: E402
 from workers.jobs.handlers import JobOutcome, register_handler  # noqa: E402
 from workers.jobs.models import JobStatus  # noqa: E402
 from workers.jobs.service import JobsService  # noqa: E402
-from workers.jobs.worker import JobCancelled, JobWorker, LeaseSweeper  # noqa: E402
+from workers.jobs.worker import JobWorker, LeaseSweeper  # noqa: E402
 
 TENANT_A = "tenant-a"
 TENANT_B = "tenant-b"
@@ -430,7 +430,3 @@ def test_register_handler_rejects_duplicates(registry):
         @register_handler("t.unique")
         async def two(payload, ctx):  # pragma: no cover
             return JobOutcome(status="succeeded", result={})
-
-
-def test_job_cancelled_is_an_exception():
-    assert issubclass(JobCancelled, Exception)

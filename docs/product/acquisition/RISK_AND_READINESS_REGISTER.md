@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 12
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:d6d4edc5255bf198b1de93cbd07124a2865cc13151e792cfd89fff6d25019914"
+  "scripts/production_status.py": "sha256:fb8cd198e330fa84ae6d51e21672acfb881a91ba337378b89d000a9098fe1468"
 ---
 
 # Risk & Readiness Register

@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConnectorsPage } from '@aether-app/pages/connectors';
+import { ConnectorsPage } from '@aether-app/pages/settings/integrations/connectors-page';
 
 // ConnectorsPage serves /settings/integrations/connectors (rehomed under the
 // Settings shell) as well as the legacy /integrations compat path. The route-state

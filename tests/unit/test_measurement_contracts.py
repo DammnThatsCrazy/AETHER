@@ -228,12 +228,6 @@ def test_context_hash_is_deterministic():
     assert len(_ctx().context_hash()) == 32
 
 
-def test_context_is_frozen():
-    ctx = _ctx()
-    with pytest.raises(Exception):
-        ctx.tenant_id = "other"
-
-
 @pytest.mark.parametrize(
     "field,value",
     [

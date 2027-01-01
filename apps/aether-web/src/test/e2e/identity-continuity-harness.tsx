@@ -8,11 +8,9 @@ import { StrictMode, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider, RequireAuth, useAuth } from '@aether-app/features/auth';
-import {
-  IdentityReviewQueue,
-  Profile360IdentityPanel,
-  TenantActivationDashboard,
-} from '@aether-app/features/identity';
+import { IdentityReviewQueue } from '@aether-app/features/identity/IdentityReviewQueue';
+import { Profile360IdentityPanel } from '@aether-app/features/identity/Profile360IdentityPanel';
+import { TenantActivationDashboard } from '@aether-app/features/identity/TenantActivationDashboard';
 import { CapabilityProvider, ThemeProvider } from '@aether/ui';
 import { GraphContextProvider } from '@aether/ui/exploration';
 import { fetchTenantCapabilities } from '@aether-app/lib/api/capabilities';

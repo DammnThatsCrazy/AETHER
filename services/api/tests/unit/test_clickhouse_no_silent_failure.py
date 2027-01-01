@@ -60,11 +60,6 @@ class TestQueryFailureIsLoud:
         with pytest.raises(ClickHouseUnavailableError):
             await client.query("SELECT 1")
 
-    async def test_query_never_returns_bare_list_on_failure(self):
-        client = _client_with(_FailingBackend())
-        with pytest.raises(ClickHouseUnavailableError):
-            await client.query("SELECT 1")
-
     async def test_query_error_wraps_original_exception(self):
         client = _client_with(_FailingBackend())
         with pytest.raises(ClickHouseUnavailableError) as exc_info:

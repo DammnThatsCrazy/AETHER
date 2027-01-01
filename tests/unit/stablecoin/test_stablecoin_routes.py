@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -138,32 +137,6 @@ def test_support_requires_manage_permission(monkeypatch):
         "evidence_type": "observed_settlement",
     })
     assert response.status_code == 403
-
-
-def test_graph_mutations_are_tenant_scoped_and_deterministic():
-    from value.stablecoin.graph_mutations import build_observation_mutations
-
-    observation = {
-        "tenant_id": TENANT,
-        "observation_id": "scobs_x",
-        "from_wallet_id": "w1",
-        "to_wallet_id": "w2",
-        "amount_decimal": "1",
-        "deployment_id": "usdc:eip155:8453",
-        "observed_at": "2026-07-08T12:00:00Z",
-    }
-    vertices, edges = build_observation_mutations(observation)
-    assert all(v.properties.get("tenant_id") == TENANT for v in vertices)
-    assert len(edges) == 1
-    key_one = edges[0].properties["idempotency_key"]
-    _, edges_again = build_observation_mutations(observation)
-    assert edges_again[0].properties["idempotency_key"] == key_one
-
-    # Cross-tenant entity refs never produce an H2H edge.
-    observation["from_entity_ref"] = {"kind": "human", "id": "h1", "tenant_id": TENANT}
-    observation["to_entity_ref"] = {"kind": "human", "id": "h2", "tenant_id": OTHER_TENANT}
-    _, edges_mixed = build_observation_mutations(observation)
-    assert all(e.edge_type != "SENT_STABLECOIN_TO" for e in edges_mixed)
 
 
 def _ingest(client, index: int = 1) -> str:

@@ -89,3 +89,14 @@ def test_the_preloading_parent_holds_no_repository_module() -> None:
             "       and 'site-packages' not in str(m.__file__) and n not in ('scripts', 'scripts.run_pytest_files')])")
     out = subprocess.run([sys.executable, "-c", code], cwd=run_pytest_files.ROOT, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_a_file_that_hangs_fails_with_its_stack(suite: Path) -> None:
+    bad = suite / "test_stuck.py"
+    bad.write_text("import threading\ndef test_stuck():\n    threading.Event().wait()\n")
+    code = ("from pathlib import Path\nfrom scripts.run_pytest_files import run_forked\n"
+            f"((path, code, output),) = run_forked([Path({str(bad)!r})], 1, timeout=4)\n"
+            "print(path.name, code, output)")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
+    assert out.stdout.startswith("test_stuck.py 1 ")
+    assert "Timeout" in out.stdout and "in test_stuck" in out.stdout

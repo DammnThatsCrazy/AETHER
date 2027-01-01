@@ -161,27 +161,6 @@ class TestCacheKeyHashQuery:
 class TestTTLPresets:
     """Verify TTL enum values are sensible durations in seconds."""
 
-    def test_ttl_short(self, cache_module):
-        assert cache_module.TTL.SHORT == 60
-
-    def test_ttl_medium(self, cache_module):
-        assert cache_module.TTL.MEDIUM == 300
-
-    def test_ttl_long(self, cache_module):
-        assert cache_module.TTL.LONG == 3600
-
-    def test_ttl_session(self, cache_module):
-        assert cache_module.TTL.SESSION == 1800
-
-    def test_ttl_prediction(self, cache_module):
-        assert cache_module.TTL.PREDICTION == 900
-
-    def test_ttl_profile(self, cache_module):
-        assert cache_module.TTL.PROFILE == 600
-
-    def test_ttl_day(self, cache_module):
-        assert cache_module.TTL.DAY == 86400
-
     def test_ttl_values_are_positive_integers(self, cache_module):
         for member in cache_module.TTL:
             assert isinstance(int(member), int)

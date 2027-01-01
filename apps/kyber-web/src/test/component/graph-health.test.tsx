@@ -1,14 +1,5 @@
-/**
- * Tests for the Kyber graph health hook and four-layer observability contracts.
- *
- * Validates that:
- * - GRAPH_LAYERS constant includes all four layers
- * - useGraphHealth returns correct types
- * - useGraphFourLayerPresence correctly identifies missing layers
- * - No placeholder strings appear in layer names or descriptions
- */
+/** The four-layer relationship contract Kyber reads from the shared package. */
 import { describe, it, expect } from 'vitest';
-import { GRAPH_LAYERS, useGraphFourLayerPresence } from '@kyber/features/graph/use-graph-health';
 import {
   RELATIONSHIP_LAYERS,
   LAYER_COUNT,
@@ -17,28 +8,6 @@ import {
   classifyEdgeType,
   countEdgesByLayer,
 } from '@olympuslabs/aether-shared';
-
-describe('GRAPH_LAYERS constant', () => {
-  it('has exactly four layers', () => {
-    expect(GRAPH_LAYERS).toHaveLength(4);
-  });
-
-  it('includes H2H', () => {
-    expect(GRAPH_LAYERS).toContain('H2H');
-  });
-
-  it('includes H2A', () => {
-    expect(GRAPH_LAYERS).toContain('H2A');
-  });
-
-  it('includes A2H — must not be omitted', () => {
-    expect(GRAPH_LAYERS).toContain('A2H');
-  });
-
-  it('includes A2A', () => {
-    expect(GRAPH_LAYERS).toContain('A2A');
-  });
-});
 
 describe('RELATIONSHIP_LAYERS from shared contract', () => {
   it('has exactly four entries', () => {

@@ -69,12 +69,6 @@ def _report(**overrides):
     return EvaluationReport(**kwargs)
 
 
-def test_models_are_frozen():
-    _raises(ValidationError, lambda: setattr(_case(), "case_id", "case-002"))
-    _raises(ValidationError, lambda: setattr(_score(), "value", 1.0))
-    _raises(ValidationError, lambda: setattr(_report(), "passed", False))
-
-
 def test_models_reject_extra_fields():
     _raises(ValidationError, lambda: _case(extra_field="x"))
     _raises(ValidationError, lambda: _score(extra_field="x"))

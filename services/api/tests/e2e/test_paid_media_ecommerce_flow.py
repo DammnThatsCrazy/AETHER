@@ -235,6 +235,4 @@ class TestPaidMediaEcommerceFlow:
         }
         r1 = _run(repo.upsert(tp_base))
         r2 = _run(repo.upsert({**tp_base, "touchpoint_id": str(uuid4())}))
-        # Both calls should succeed; a durable store returns the canonical row
-        assert r1 is not None
-        assert r2 is not None
+        assert r2["touchpoint_id"] == r1["touchpoint_id"]

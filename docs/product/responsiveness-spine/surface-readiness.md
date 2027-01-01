@@ -380,7 +380,6 @@ The milestone field names are the Python attribute names on `ActivationMilestone
 ## Related
 
 - [README.md](./README.md) — spine overview
-- [endpoints.md](./endpoints.md) — `GET /v1/responsiveness/surface-readiness` and `GET /v1/responsiveness/surface-readiness/{surface}`
 - [activation-milestones.md](./activation-milestones.md) — the milestones that feed readiness
 - [performance-budget.md](./performance-budget.md) — the budgets that feed performance state
 - [integration-guide.md](./integration-guide.md) — how milestones and states are recorded
