@@ -25,6 +25,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from ingestion.ingestion.adapters.server import attach_server_envelope
 from ingestion.ingestion.bronze_bulk import BronzeSDKEvent, OutboxEvent, ingest_many
 from ingestion.ingestion.generated_registry import CANONICAL_EVENT_TYPES
 from ingestion.ingestion.validation import (
@@ -184,6 +185,16 @@ async def ingest_observation(
         normalized["agentic_provenance"] = provenance.model_dump(
             mode="json", by_alias=True, exclude_none=False
         )
+
+    feed = scrubbed_props.get("mcpFeed") if isinstance(scrubbed_props.get("mcpFeed"), dict) else {}
+    rights = scrubbed_props.get("sourceRights") if isinstance(scrubbed_props.get("sourceRights"), dict) else {}
+    attach_server_envelope(
+        normalized, ingress_path="agentic_observability",
+        # An account Aether reads itself is its connector. Everything else was sent by the tenant.
+        source_type="connector" if str(rights.get("source_id") or "").startswith("financial_account:") else "feed",
+        source_provider=feed.get("provider") or provider_id,
+        source_instance=rights.get("source_id") or integration_id,
+        source_native_id=feed.get("record_id") or provider_event_id, rights=rights)
 
     entity_id = agent_id or actor_id or user_id or anonymous_id or session_id or tenant_id
 

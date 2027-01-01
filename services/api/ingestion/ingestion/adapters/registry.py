@@ -98,11 +98,13 @@ class IngressAdapterFamilySpec:
 from ingestion.ingestion.adapters.sdk import SdkIngressAdapter  # noqa: E402
 from ingestion.ingestion.adapters.replay import ReplayIngressAdapter  # noqa: E402
 from ingestion.ingestion.adapters.provider import ProviderIngressAdapter  # noqa: E402
+from ingestion.ingestion.adapters.server import ServerIngressAdapter  # noqa: E402
 
 REGISTERED_ADAPTERS: dict[str, Type[UniversalIngressAdapter]] = {
     "sdk": SdkIngressAdapter,
     "replay": ReplayIngressAdapter,
     "connector": ProviderIngressAdapter,
+    "feed": ServerIngressAdapter,
 }
 
 _IMPLEMENTED_STATUS = {
@@ -112,6 +114,9 @@ _IMPLEMENTED_STATUS = {
     "credential, original-time preservation (Invariant #15)",
     "connector": "implemented — ProviderIngressAdapter; MANAGED_CONNECTOR credential, "
     "source relationship/instance and rights refs from the admitting grant",
+    "feed": "implemented — ServerIngressAdapter; agent and financial reports, payment rails, "
+    "messaging connectors and social imports. /v1/ingest/feed stores raw rows only and puts "
+    "nothing on the validated topic",
 }
 
 # Family specs in canonical Envelope-B SOURCE_TYPES order.

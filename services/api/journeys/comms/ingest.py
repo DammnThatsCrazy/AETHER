@@ -326,8 +326,12 @@ async def _ingest_communication(
             "authentication_method": "tenant_webhook_hmac",
         }
 
+    from ingestion.ingestion.adapters.server import attach_server_envelope
     from repositories.lake import BronzeRepository
 
+    attach_server_envelope(
+        normalized, ingress_path="comms", source_type="connector", source_provider=str(provider),
+        source_native_id=event_id)
     bronze = BronzeRepository("sdk_events")
     await bronze.ingest(
         source="connector",
