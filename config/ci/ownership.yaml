@@ -138,11 +138,13 @@ checks:
       - "pnpm -r --if-present --filter '@aether/proof-contracts' --filter '@aether/aether-marketing' --filter '@olympus/olympus-marketing' --filter '@aether/demo' run lint"
       - "pnpm -r --if-present --filter '@aether/proof-contracts' --filter '@aether/aether-marketing' --filter '@olympus/olympus-marketing' --filter '@aether/demo' run typecheck"
       - "pnpm --filter '@aether/proof-contracts' run test"
-      - "pnpm --filter '@aether/proof-fixtures' run test"
-      - "pnpm --filter '@aether/proof-runner' run test"
-      # Gate 7 of the legacy identity-continuity-gates.yml: the proof packages build in
-      # dependency order, and @aether/proof-reporting is tested nowhere else.
-      - "pnpm --filter '@aether/proof-contracts' --filter '@aether/proof-fixtures' --filter '@aether/proof-runner' --filter '@aether/proof-reporting' run build"
+      # Gate 7 of the legacy identity-continuity-gates.yml: one build at a time, because
+      # pnpm does not order packages that name each other as "*". @aether/proof-reporting
+      # is tested nowhere else; the fixtures and runner packages have no test files.
+      - "pnpm --filter '@aether/proof-contracts' run build"
+      - "pnpm --filter '@aether/proof-fixtures' run build"
+      - "pnpm --filter '@aether/proof-runner' run build"
+      - "pnpm --filter '@aether/proof-reporting' run build"
       - "pnpm --filter '@aether/proof-reporting' run test"
       # demo/ui import @olympuslabs/aether-shared without declaring it, so pnpm's topological order
       # does not build it first; build it explicitly.
