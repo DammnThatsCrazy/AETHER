@@ -275,6 +275,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return run_attribution_repair_loop()
 
+    def _campaign_source_sync() -> Coroutine[Any, Any, None]:
+        from journeys.measurement.source_sync import run_source_sync_loop
+
+        return run_source_sync_loop()
+
     def _observed_model_refresh() -> Coroutine[Any, Any, None]:
         from intelligence.model_governance.observed_models import run_observed_model_refresh_loop
 
@@ -676,6 +681,12 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="attribution_run_repair",
             factory=_attribution_run_repair,
             enabled=lambda: bool(settings.measurement_attribution.auto_on_conversion_enabled),
+        ),
+        # Pulls spend from connected ad accounts when due or requested.
+        WorkerSpec(
+            name="campaign_source_sync",
+            factory=_campaign_source_sync,
+            enabled=lambda: bool(settings.campaign_source_sync.enabled),
         ),
         # Reads public descriptions of the named models once a day; no named models, no requests.
         WorkerSpec(

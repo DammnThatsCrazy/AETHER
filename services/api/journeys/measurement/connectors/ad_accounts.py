@@ -30,6 +30,8 @@ from __future__ import annotations
 import importlib
 from typing import Any, Mapping, Optional
 
+from journeys.measurement.connectors.base import BaseConnector
+
 # Canonical ad families that have a measurement runtime behind them. Mirrors
 # ``catalog.AD_FAMILIES`` order for a stable surface; a family named by the
 # public vocabulary but with NO runtime (snapchat_ads / pinterest_ads) is
@@ -122,6 +124,12 @@ def account_value_for(family: Optional[str], config: Optional[Mapping[str, Any]]
     return str(value)
 
 
+def load_connector_class(family: str) -> type[BaseConnector]:
+    """The connector class behind ``family``, imported on first use."""
+    module = importlib.import_module(f"journeys.measurement.connectors.{_AD_FAMILY_MODULE[family]}")
+    return getattr(module, _AD_FAMILY_CLASS[family])
+
+
 async def run_credential_test(family: str, config: Mapping[str, Any]) -> dict[str, Any]:
     """Run the family's own connector credential probe against ``config``.
 
@@ -143,12 +151,7 @@ async def run_credential_test(family: str, config: Mapping[str, Any]) -> dict[st
             "cannot run a credential probe"
         )
 
-    module_name = _AD_FAMILY_MODULE[family]
-    class_name = _AD_FAMILY_CLASS[family]
-    module = importlib.import_module(f"journeys.measurement.connectors.{module_name}")
-    connector_cls = getattr(module, class_name)
-
-    connector = connector_cls(
+    connector = load_connector_class(family)(
         connector_id=_PROBE_CONNECTOR_ID,
         tenant_id=_PROBE_TENANT_ID,
         config=dict(config or {}),
@@ -179,5 +182,6 @@ __all__ = [
     "account_field_for",
     "account_value_for",
     "is_ad_account_family",
+    "load_connector_class",
     "run_credential_test",
 ]

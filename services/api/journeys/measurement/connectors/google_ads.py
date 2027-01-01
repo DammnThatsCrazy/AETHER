@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
@@ -15,9 +16,12 @@ logger = logging.getLogger("aether.measurement.connectors.google_ads")
 
 _CONNECTOR_TYPE = "google_ads"
 
+#: The SDK's own default lets one search call wait for hours.
+_SEARCH_TIMEOUT_SECONDS = 120.0
+
 
 class GoogleAdsConnector(BaseConnector):
-    """Google Ads spend connector using the Google Ads API v18.
+    """Google Ads spend connector using the API version the installed SDK defaults to.
 
     Required config keys (stored encrypted in measurement_connectors.config):
       - customer_id: Google Ads customer/account ID (without hyphens)
@@ -164,7 +168,8 @@ class GoogleAdsConnector(BaseConnector):
                 "refresh_token": self._config.get("refresh_token"),
                 "use_proto_plus": True,
             }
-            return _GAC.load_from_dict(credentials)
+            # Building the client exchanges the refresh token over the network.
+            return await asyncio.to_thread(_GAC.load_from_dict, credentials)
         except ImportError:
             logger.warning("google-ads package not installed")
             return None
@@ -192,7 +197,10 @@ class GoogleAdsConnector(BaseConnector):
         """
         # No status filter: paused and removed campaigns keep their historical
         # spend for the requested dates.
-        response = ga_service.search(customer_id=customer_id, query=query)
+        # The SDK blocks, and iterating the response fetches further pages.
+        response = await asyncio.to_thread(
+            lambda: list(ga_service.search(customer_id=customer_id, query=query, timeout=_SEARCH_TIMEOUT_SECONDS))
+        )
         rows = []
         for row in response:
             rows.append({

@@ -28,7 +28,7 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
+  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
   "services/api/connectors/provider_runtime/": "sha256:342a2f2e226e53101231cb018ecc0a15e2f8b503b4b9f61ef029c93f62f4e522"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"

@@ -43,7 +43,7 @@ class _GoogleClient:
         client = self
 
         class _Service:
-            def search(self, customer_id, query):
+            def search(self, customer_id, query, timeout):
                 client.queries.append(query)
                 return list(client._rows)
 

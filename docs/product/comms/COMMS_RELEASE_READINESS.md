@@ -10,7 +10,7 @@ source_files: [services/api/config/settings.py, tests/integration/test_comms_gol
 reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:d50e7b5b4159cef90baa88c5e55a3dc09c80e347561ed54adde1de9897afb428"
+  "services/api/config/settings.py": "sha256:bdf2a8e315df73777952b956f89067b91f11a721a2ff35eab55b499c8a14c56f"
   "tests/integration/test_comms_golden_scenario.py": "sha256:d24e527260d0b19a433190ba4c0b492a505942a9f54443448b7543a6a4fc92ba"
 ---
 

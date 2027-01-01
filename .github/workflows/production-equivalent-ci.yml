@@ -234,6 +234,7 @@ jobs:
           tests/social/test_content_evidence.py
           tests/agent_correlation/test_batched_reads_postgres.py
           tests/agent_correlation/test_work_lookup_postgres.py
+          tests/measurement/test_source_sync.py
           tests/agent_correlation/test_path_evidence_postgres.py
 
       - name: Diagnostics on failure

@@ -717,6 +717,8 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   for, trace paths by transfer, and posts and interactions by post, so a dispute leads to its transfer and a
   view to its post. It creates `transfers` and `flow_trace_paths` where their first use has not. The indexes
   are built without blocking writes.
+- `20270101_connector_sync_lease` adds `measurement_connectors.sync_lease_until`, which lets one worker at a
+  time sync an ad account.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;
