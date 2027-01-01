@@ -106,3 +106,30 @@ def test_the_longest_chain_of_builds_starts_first() -> None:
     needs = {"small": set(), "shared": set(), "sdk": {"shared"}, "app": {"shared", "sdk"}, "site": set()}
     cost = {"small": 1, "shared": 1, "sdk": 5, "app": 40, "site": 30}
     assert ci_build_selected.longest_chain_first(needs, cost) == ["shared", "sdk", "app", "site", "small"]
+
+
+def _gate_registry(**commands: str):
+    from types import SimpleNamespace
+
+    checks = {name: SimpleNamespace(command=("python", "-c", code), runtime_budget_seconds=2) for name, code in commands.items()}
+    return SimpleNamespace(lanes={"fast": list(commands)}, checks=checks)
+
+
+def test_control_gates_report_in_order_and_fail_on_any_failure_or_timeout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry = _gate_registry(
+        slow_ok="import time; time.sleep(0.3)",
+        broken="print('why it broke'); raise SystemExit(3)",
+        hangs="import time; time.sleep(60)",
+        quick_ok="pass",
+    )
+    monkeypatch.setattr(ci_control_gates, "load_router_registry", lambda _: registry)
+    monkeypatch.setattr(ci_control_gates, "EXTRA_GATES", ())
+
+    assert ci_control_gates.main([]) == 1
+    captured = capsys.readouterr()
+    verdicts = [line.split(" (")[0] for line in captured.out.splitlines() if line.startswith(("PASS", "FAIL"))]
+    assert verdicts == ["PASS slow_ok", "FAIL broken", "FAIL hangs", "PASS quick_ok"]
+    assert "why it broke" in captured.out
+    assert "control gates failed: broken, hangs" in captured.err

@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
+
+from scripts.lib.forked import forked_map
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
@@ -181,3 +185,33 @@ def test_a_script_naming_a_module_path_in_a_checklist_is_not_a_caller(tmp_path):
     assert _unreachable(tmp_path, TREE, outside=outside) == ["services.alpha.orphan"]
     outside = {"scripts/run.py": 'import importlib\nimportlib.import_module("services.alpha.orphan")\n'}
     assert _unreachable(tmp_path / "b", TREE, outside=outside) == []
+
+
+@pytest.mark.parametrize("count", [0, 1, 3, 4, 5, 101])
+def test_results_keep_item_order(count: int) -> None:
+    offset = 7  # inherited by the workers, never pickled
+    assert forked_map(lambda n: n * n + offset, range(count), workers=4, min_items=0) == [
+        n * n + offset for n in range(count)
+    ]
+
+
+def test_work_runs_in_other_processes_only_above_the_threshold() -> None:
+    assert os.getpid() not in forked_map(lambda _: os.getpid(), range(8), workers=2, min_items=0)
+    assert set(forked_map(lambda _: os.getpid(), range(8), workers=2, min_items=9)) == {os.getpid()}
+
+
+def test_a_failing_or_dying_worker_fails_the_scan() -> None:
+    def fail(n: int) -> int:
+        if n == 5:
+            raise ValueError("bad item")
+        return n
+
+    with pytest.raises(RuntimeError, match="ValueError: bad item"):
+        forked_map(fail, range(8), workers=2, min_items=0)
+    with pytest.raises(RuntimeError, match="without a result"):
+        forked_map(lambda n: os._exit(3) if n == 5 else n, range(8), workers=2, min_items=0)
+
+
+def test_a_result_that_cannot_be_sent_back_names_the_reason() -> None:
+    with pytest.raises(RuntimeError, match="[Pp]ickle"):
+        forked_map(lambda n: (lambda: n), range(8), workers=2, min_items=0)
