@@ -188,3 +188,57 @@ def test_failed_check_is_named_last_on_stderr_and_stdout_stays_json(
 def test_summary_reports_blocked_reason_without_checks() -> None:
     text = disposition_module.render_summary({"status": "BLOCKED", "reason": "unresolved path"})
     assert text == "verification disposition: BLOCKED\n  reason: unresolved path\n"
+
+
+def test_validators_overlap_and_suites_run_alone_afterwards(monkeypatch) -> None:
+    import threading
+    import time
+
+    from scripts.verification_disposition import PlannedCheck
+
+    monkeypatch.setattr(disposition_module.os, "cpu_count", lambda: 4)
+    lock = threading.Lock()
+    both_running = threading.Barrier(2, timeout=10)
+    running: set[str] = set()
+    beside: dict[str, set[str]] = {}
+    order: list[str] = []
+
+    def fake_run_one(check, *, execute):
+        with lock:
+            running.add(check.check_id)
+            beside[check.check_id] = set(running)
+            order.append(check.check_id)
+        if check.validator:
+            both_running.wait()  # passes only if two validators are in flight together
+        else:
+            time.sleep(0.02)
+        with lock:
+            running.discard(check.check_id)
+        return CommandResult(check.check_id, check.lane, check.command, "PASS", 0, 0.0, "")
+
+    monkeypatch.setattr(disposition_module, "_run_one", fake_run_one)
+    checks = [
+        PlannedCheck("a_suite", ("pytest",), 60, "pr"),
+        PlannedCheck("m_validator", ("python", "x.py"), 60, "fast", validator=True),
+        PlannedCheck("n_validator", ("python", "y.py"), 60, "fast", validator=True),
+        PlannedCheck("z_suite", ("pytest",), 60, "pr"),
+    ]
+    results = disposition_module._run_parallel(checks, execute=True)
+
+    assert [r.check_id for r in results] == ["a_suite", "m_validator", "n_validator", "z_suite"]
+    assert set(order[:2]) == {"m_validator", "n_validator"}
+    assert beside["a_suite"] == {"a_suite"} and beside["z_suite"] == {"z_suite"}
+
+
+def test_only_python_router_checks_are_planned_as_validators() -> None:
+    from scripts.lib.test_suites import load_suites
+    from scripts.lib.verification_router import load_router_registry
+    from scripts.verification_disposition import ROOT, _planned_checks
+
+    router = load_router_registry(ROOT / "config/verification_router.yaml")
+    suites = {suite.id: suite for suite in load_suites(ROOT / "config/test_suites.yaml")}
+    planned, _ = _planned_checks(router, suites, router.checks, "release")
+    validators = {check.check_id for check in planned if check.validator}
+
+    assert {"settings_flags", "backend_reachability", "secret_scan"} <= validators
+    assert not validators & (set(suites) | {"docs", "integration", "regression", "release"})

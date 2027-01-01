@@ -82,7 +82,8 @@ rules in `ownership.yaml`: critical invariants (tenant isolation, identity, auth
 and security) always run, text-only changes run only the docs suite and the
 control gates, and anything unclassified is treated as broad rather than
 silently dropped. `make verification-disposition BASE=<base> EXECUTE=1` is the
-local equivalent used before opening a PR.
+local equivalent used before opening a PR. It runs the read-only Python
+validators up to four at a time, then the suites and `make` targets one by one.
 
 Every bounded control-plane command runs in its own process group through
 `scripts/lib/processes.py`. When a hard runtime budget expires, the runner
