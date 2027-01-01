@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from config.settings import settings
 from shared.common.common import APIResponse, BadRequestError, ForbiddenError
 from shared.logger.logger import get_logger
+from tenancy.rights_authority.projection_shadow import govern_export
 
 from intelligence.targeting_intelligence.export import build_export_package
 from intelligence.targeting_intelligence.leakage import detect_leakage
@@ -231,6 +232,7 @@ class ExportRequest(BaseModel):
 async def create_export(body: ExportRequest, request: Request):
     _require_enabled()
     tenant_id = _tenant_id(request, "write")
+    await govern_export(request, "targeting_package", tenant_id=tenant_id)
     record = await build_export_package(
         tenant_id,
         targeting_intent_id=body.targetingIntentId,
@@ -244,6 +246,7 @@ async def create_export(body: ExportRequest, request: Request):
 async def list_exports(request: Request, limit: int = 100):
     _require_enabled()
     tenant_id = _tenant_id(request)
+    await govern_export(request, "targeting_package", tenant_id=tenant_id)
     records = await get_targeting_repositories().exports.list_for_tenant(
         tenant_id, limit=limit
     )

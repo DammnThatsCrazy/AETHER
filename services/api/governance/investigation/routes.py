@@ -21,6 +21,7 @@ from shared.common.common import APIResponse, ForbiddenError, NotFoundError
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
 from dependencies.providers import get_producer
+from tenancy.rights_authority.projection_shadow import govern_export
 from graph.operational_intelligence.models import (
     EntityRef,
     EvidenceRef,
@@ -485,6 +486,7 @@ async def export_case(
     """Return a complete JSON bundle of the investigation case for export."""
     _require(request, tenantId, "read")
     row = await _get_case(case_id, tenantId)
+    await govern_export(request, "investigation_case", tenant_id=tenantId, artifact_id=f"case:{case_id}")
 
     network_data: dict | None = None
     graph_state_id = row.get("graphStateId")

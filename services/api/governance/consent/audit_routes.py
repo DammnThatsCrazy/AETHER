@@ -40,6 +40,7 @@ from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.logger.logger import get_logger, metrics
 from shared.store import get_store
 from shared.privacy.ip_hmac import audit_ip_token
+from tenancy.rights_authority.projection_shadow import govern_export
 
 logger = get_logger("aether.service.audit")
 router = APIRouter(prefix="/v1/audit", tags=["Audit"])
@@ -216,6 +217,7 @@ async def request_export(body: ExportRequest, request: Request):
         if s not in AUDIT_SOURCES:
             raise BadRequestError(f"Unknown source '{s}'. Valid: {AUDIT_SOURCES}")
 
+    await govern_export(request, "audit_log")
     rows: list[dict] = []
     per_source: dict[str, int] = {}
     for s in sources:

@@ -13,9 +13,11 @@ gate, no global flip):
   frame read, per source the tenant holds or held a grant for, ``render_insights`` to
   ``tenant_internal`` for that subject. Scheduled off the request path
   (:func:`shadow_frame_read`) so the read gains no latency or failure.
-* **exports** (``RIGHTS_EXPORT_ROLLOUT``): every generated export artifact, per
-  source the exporter reports (``ExportPayload.per_source``), else per granted
-  source, ``export`` to ``tenant_export``. Evaluated inside the export job.
+* **exports** (``RIGHTS_EXPORT_ROLLOUT``): every generated export artifact and
+  every route that hands data out (:func:`govern_export`), per source the tenant
+  holds or held a grant for, ``export`` to ``tenant_export``. An exporter's
+  ``per_source`` breakdown counts rows under its own labels (``rows``,
+  ``consent``); those are not rights sources and are never decided on.
 
 Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
 ``shadow``. In ``enforce`` the same decisions are taken before the data leaves:
@@ -28,9 +30,12 @@ Gates are ``off`` (default), ``shadow`` or ``enforce``; ``warn`` runs as
   naming the sources and reason codes. Every source is decided in
   ``enforce`` (up to :data:`MAX_ENFORCED_SOURCES`; a larger set is refused);
   ``shadow`` evaluates the first :data:`MAX_SOURCES` and reports ``truncated``;
-* an export is decided after the artifact is generated and before it is
+* an export job is decided after the artifact is generated and before it is
   written (:func:`enforce_export`); a restricted export fails the job and no
-  artifact is stored.
+  artifact is stored;
+* a route that hands data out is decided before it answers
+  (:func:`govern_export`), downloads included: an artifact made while a grant
+  was active is refused once the grant no longer allows the use.
 
 A tenant that never held a grant has nothing to restrict and is allowed. A decision for the same tenant, use,
 scope, source, grant and subject is reused for :data:`DECISION_TTL_SECONDS`, so
@@ -51,7 +56,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Iterable, Optional
+from typing import Any, Awaitable, Callable, Coroutine, Iterable, Optional
 
 from repositories.repos import BaseRepository
 
@@ -277,17 +282,23 @@ async def evaluate_projection_read(
         source_ids=source_ids, repo=repo, clock=clock)
 
 
+def _schedule(evaluation: Coroutine[Any, Any, Any]) -> Optional[asyncio.Task]:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        evaluation.close()
+        return None
+    task = loop.create_task(evaluation)
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+    return task
+
+
 def schedule_projection_read_shadow(**kwargs: Any) -> Optional[asyncio.Task]:
     """Run :func:`evaluate_projection_read` off the request path."""
     if rollout_mode(PROJECTION_READ) == "off":
         return None
-    try:
-        task = asyncio.get_running_loop().create_task(evaluate_projection_read(**kwargs))
-    except RuntimeError:
-        return None
-    _pending.add(task)
-    task.add_done_callback(_pending.discard)
-    return task
+    return _schedule(evaluate_projection_read(**kwargs))
 
 
 def _frame_read_args(request: Any, frame_request: Any) -> dict[str, Any]:
@@ -347,45 +358,76 @@ async def shadow_export(
     export_type: str,
     artifact_id: str,
     actor: Optional[str],
-    per_source: Optional[dict[str, Any]] = None,
     resolver: Any = None,
+    source_ids: Optional[Callable[[str], Awaitable[Iterable[str]]]] = None,
     repo: Any = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
-    """Decide ``export`` for each source behind one export artifact; never raises.
-
-    The exporter's own per-source breakdown names the sources when it has one;
-    otherwise every source the tenant holds or held a grant for is evaluated.
-    """
-    declared = sorted(str(s) for s in (per_source or {}) if s)
-    source_ids = None
-    if declared:
-        async def source_ids(_tenant: str) -> list[str]:
-            return declared
+    """Decide ``export`` for each source the tenant holds or held; never raises."""
     return await evaluate_shadow(
         EXPORT, tenant_id=tenant_id, scope_id=f"export:{export_type}",
         artifact_ref=f"export:{artifact_id}", actor=actor or EXPORT.actor_role,
         resolver=resolver, source_ids=source_ids, repo=repo, clock=clock)
 
 
-async def enforce_export(
-    *,
-    tenant_id: str,
-    export_type: str,
-    job_id: str,
-    actor: Optional[str],
-    per_source: Optional[dict[str, Any]] = None,
-    resolver: Any = None,
-    repo: Any = None,
-    clock: Callable[[], float] = time.monotonic,
-) -> None:
+async def enforce_export(*, job_id: str, **kwargs: Any) -> None:
     """In ``enforce``, decide an export before its artifact is written; else no-op."""
     if rollout_mode(EXPORT) != "enforce":
         return
-    result = await shadow_export(tenant_id=tenant_id, export_type=export_type,
-                                 artifact_id=f"job:{job_id}", actor=actor, per_source=per_source,
-                                 resolver=resolver, repo=repo, clock=clock)
-    _raise_if_restricted(EXPORT, result)
+    _raise_if_restricted(EXPORT, await shadow_export(artifact_id=f"job:{job_id}", **kwargs))
+
+
+async def govern_export(request: Any, export_type: str, *, tenant_id: Optional[str] = None,
+                        artifact_id: Optional[str] = None, **kwargs: Any) -> None:
+    """The export decision for a route that hands data out.
+
+    Call it after the route's own permission check and before any data is read.
+    ``off`` does nothing, ``shadow`` schedules the decision off the request path,
+    ``enforce`` decides first and answers 403 ``rights_restricted``.
+    """
+    mode = rollout_mode(EXPORT)
+    if mode == "off":
+        return
+    state = getattr(request, "state", None)
+    tenant = getattr(state, "tenant", None)
+    args = {"tenant_id": str(tenant_id or getattr(tenant, "tenant_id", "") or ""),
+            "export_type": export_type,
+            "artifact_id": str(artifact_id or f"request:{getattr(state, 'request_id', None) or 'unidentified'}"),
+            "actor": getattr(tenant, "user_id", None) or getattr(tenant, "credential_class", None)}
+    if mode == "shadow":
+        _schedule(shadow_export(**args, **kwargs))
+        return
+    try:
+        _raise_if_restricted(EXPORT, await shadow_export(**args, **kwargs))
+    except RightsRestricted as exc:
+        from fastapi import HTTPException
+
+        logger.info("export refused tenant=%s type=%s sources=%d", args["tenant_id"], export_type,
+                    len(exc.restricted))
+        raise HTTPException(status_code=403, detail=exc.detail()) from exc
+
+
+async def may_release(tenant_id: str, export_type: str, artifact_id: str) -> bool:
+    """Whether ``tenant_id`` may hand this to someone outside its workspace.
+
+    For a reader who is not the owner: the caller answers as if the item were
+    not there, because the restricted sources are the owner's business.
+    """
+    mode = rollout_mode(EXPORT)
+    if mode == "off":
+        return True
+    evaluation = shadow_export(tenant_id=tenant_id, export_type=export_type,
+                               artifact_id=artifact_id, actor=None)
+    if mode == "shadow":
+        _schedule(evaluation)
+        return True
+    try:
+        _raise_if_restricted(EXPORT, await evaluation)
+    except RightsRestricted as exc:
+        logger.info("release refused tenant=%s type=%s sources=%d", tenant_id, export_type,
+                    len(exc.restricted))
+        return False
+    return True
 
 
 # ── Review ─────────────────────────────────────────────────────────────────────
@@ -435,7 +477,9 @@ __all__ = [
     "enforce_export",
     "enforce_frame_read",
     "evaluate_shadow",
+    "govern_export",
     "govern_read",
+    "may_release",
     "projection_shadow_summary",
     "reset_cache",
     "rollout_mode",

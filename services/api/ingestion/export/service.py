@@ -254,7 +254,7 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
 
     try:
         await enforce_export(tenant_id=ctx.tenant_id, export_type=export_type,
-                             job_id=str(ctx.job_id), actor=None, per_source=result.per_source)
+                             job_id=str(ctx.job_id), actor=None)
     except RightsRestricted as exc:
         metrics.increment("export_rights_restricted_total", labels={"export_type": export_type})
         return JobOutcome(status="failed", result=exc.detail(), error="rights_restricted")
@@ -307,7 +307,7 @@ async def generate_export_artifact(payload: dict, ctx: Any) -> Any:
     if rollout_mode(EXPORT) == "shadow":
         await shadow_export(
             tenant_id=ctx.tenant_id, export_type=export_type, artifact_id=artifact["id"],
-            actor=None, per_source=result.per_source,
+            actor=None,
         )
 
     # Data Exchange Plane M4 egress bridge (coordinator delta): when this

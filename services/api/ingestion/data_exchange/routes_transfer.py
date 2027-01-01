@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from ingestion.data_exchange.authz import require_data_exchange
 from ingestion.data_exchange.transfers import get_object_transfer_service
 from shared.privacy.ip_hmac import audit_ip_token
+from tenancy.rights_authority.projection_shadow import govern_export
 
 router = APIRouter(prefix="/v1/data-exchange/transfers", tags=["Data Exchange Transfers"])
 
@@ -102,6 +103,7 @@ async def download_url(artifact_id: str, request: Request) -> dict:
     EXPORT_DOWNLOADED emission) for a download-URL issuance.
     """
     tenant = _require_tenant(request, *DOWNLOAD_REQUIRED_GRANTS)
+    await govern_export(request, "data_exchange_download", artifact_id=artifact_id)
     actor_id = getattr(tenant, "user_id", None) or tenant.tenant_id
     ip_token = audit_ip_token(
         request.client.host if request.client else None, tenant.tenant_id

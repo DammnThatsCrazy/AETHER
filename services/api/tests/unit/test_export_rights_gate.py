@@ -1,0 +1,123 @@
+"""WO-01: every route that hands data out asks the export rights gate first."""
+from __future__ import annotations
+
+import ast
+import asyncio
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from tenancy.rights_authority import projection_shadow as S
+
+ROOT = Path(__file__).resolve().parents[2]
+_PATH = re.compile(r"export|download|\.csv|\.pdf|evidence-pack|disclosures|/shared/|/shares'|/shares/(answer|\{)")
+
+#: Routes that match the pattern and hand out no tenant data of their own.
+NO_DATA = {
+    "list_export_types": "names the export types", "list_audit_export_types": "names the export types",
+    "ingestion/export/routes.py:create_export": "enqueues the export job, which decides before it writes",
+    "create_export_route": "enqueues the export job, which decides before it writes",
+    "principal_export": "enqueues the export job, which decides before it writes",
+    "export_status": "job status", "get_export_status": "job status", "graph_export_status": "job status",
+    "graph_export_download": "answers with a message, never data",
+    "governance/consent/audit_routes.py:list_exports": "export metadata",
+    "list_artifacts": "export metadata", "get_artifact_meta": "export metadata",
+    "get_export_artifact_route": "export metadata", "get_audit_export": "export metadata without its payload",
+    "get_export": "export metadata without its rows",
+    "kyber_audit_export_health": "fleet counts for an operator",
+    "list_evidence_packs": "Aether's own control evidence", "generate_evidence_pack": "Aether's own control evidence",
+    "list_shares": "the caller's own offers", "read_offer": "the offer's terms",
+    "shared_orders": "decided for the other workspace in the service (may_release)",
+    "read_shared_case_file": "decided for the owning workspace (may_release)",
+}
+
+
+def _export_routes():
+    for path in sorted(ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT)
+        if rel.parts[0] in {"tests", ".venv"}:
+            continue
+        source = path.read_text()
+        if "APIRouter" not in source and "router" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                continue
+            for deco in node.decorator_list:
+                if (isinstance(deco, ast.Call) and isinstance(deco.func, ast.Attribute)
+                        and deco.func.attr in {"get", "post", "put"} and deco.args
+                        and _PATH.search(ast.unparse(deco.args[0]))):
+                    yield str(rel), node.name, ast.unparse(node)
+
+
+def test_every_export_route_asks_the_gate_or_says_why_not():
+    found = list(_export_routes())
+    assert len(found) > 30  # the scan itself still finds them
+    missing = [(f, n) for f, n, body in found
+               if "govern_export(" not in body and "may_release(" not in body
+               and n not in NO_DATA and f"{f}:{n}" not in NO_DATA]
+    assert missing == []
+
+
+def _request(**tenant):
+    return SimpleNamespace(state=SimpleNamespace(request_id="r1", tenant=SimpleNamespace(tenant_id="t1", **tenant)))
+
+
+@pytest.fixture
+def decided(monkeypatch):
+    seen, outcome = [], {"decisions": [], "would_restrict": []}
+
+    async def evaluate(use, **kwargs):
+        seen.append((use.name, kwargs["tenant_id"], kwargs["scope_id"], kwargs["artifact_ref"], kwargs["actor"]))
+        return outcome
+
+    monkeypatch.setattr(S, "evaluate_shadow", evaluate)
+    return seen, outcome
+
+
+DENIED = [{"source_id": "src-b", "allowed": False, "reason_codes": ["grant_revoked"]}]
+
+
+async def test_off_asks_nothing(monkeypatch, decided):
+    monkeypatch.setenv(S.EXPORT.env_var, "off")
+    await S.govern_export(_request(), "graph")
+    assert await S.may_release("t1", "graph", "a") and decided[0] == []
+
+
+async def test_shadow_records_off_the_request_and_never_refuses(monkeypatch, decided):
+    monkeypatch.setenv(S.EXPORT.env_var, "shadow")
+    decided[1]["decisions"] = DENIED
+    await S.govern_export(_request(user_id="u1"), "graph")
+    assert await S.may_release("t2", "case", "f1")
+    await asyncio.gather(*list(S._pending))
+    assert decided[0] == [("export", "t1", "export:graph", "export:request:r1", "u1"),
+                          ("export", "t2", "export:case", "export:f1", "tenant_exporter")]
+
+
+async def test_enforce_refuses_with_the_reason_or_silently_to_outsiders(monkeypatch, decided):
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+    await S.govern_export(_request(), "graph")
+    decided[1]["decisions"] = DENIED
+    with pytest.raises(HTTPException) as err:
+        await S.govern_export(_request(), "graph", tenant_id="t1")
+    assert err.value.status_code == 403
+    assert err.value.detail == {"code": "rights_restricted", "use": "export", "restricted_sources": ["src-b"],
+                                "reason_codes": ["grant_revoked"]}
+    assert await S.may_release("t1", "case", "f1") is False
+
+
+async def test_a_row_breakdown_is_never_mistaken_for_a_source(monkeypatch):
+    """A tenant that never held a grant has nothing to restrict."""
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+
+    async def none(_tenant):
+        return []
+
+    monkeypatch.setattr(S, "_active_source_ids", none)
+    await S.enforce_export(tenant_id="t-none", export_type="consent", job_id="j", actor=None)
+    with pytest.raises(TypeError):
+        await S.enforce_export(tenant_id="t-none", export_type="consent", job_id="j", actor=None,
+                               per_source={"rows": 3})

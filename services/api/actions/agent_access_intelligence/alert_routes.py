@@ -25,6 +25,7 @@ from fastapi import APIRouter, Query, Request
 
 from shared.common.common import APIResponse
 from shared.logger.logger import get_logger, metrics
+from tenancy.rights_authority.projection_shadow import govern_export
 
 from actions.agent_access_intelligence.alerts import (
     EXPORT_DATASETS,
@@ -90,6 +91,7 @@ async def export_access_intelligence(
     consumer treats a short file as the whole inventory."""
     tenant = request.state.tenant
     tenant.require_permission("read")
+    await govern_export(request, f"agent_access:{dataset}")
     data = await capability_alert_service.export(
         tenant.tenant_id, dataset=dataset, limit=limit
     )

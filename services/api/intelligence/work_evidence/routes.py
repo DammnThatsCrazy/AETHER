@@ -51,6 +51,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
+from tenancy.rights_authority.projection_shadow import govern_export
 
 from . import agenc, interfaces, projection
 from .contracts import CONTRACT_VERSION, ContractError, vocabulary
@@ -181,6 +182,7 @@ async def case_evidence(request: Request, case_id: str) -> dict[str, Any]:
 async def export_case(request: Request, case_id: str) -> dict[str, Any]:
     _enabled()
     require_permission(request, "analytics")
+    await govern_export(request, "work_evidence_case", tenant_id=active_tenant_id(request), artifact_id=f"case:{case_id}")
     return await _call(service().export_json(active_tenant_id(request), case_id))
 
 
@@ -188,6 +190,7 @@ async def export_case(request: Request, case_id: str) -> dict[str, Any]:
 async def report_csv(request: Request) -> PlainTextResponse:
     _enabled()
     require_permission(request, "analytics")
+    await govern_export(request, "work_evidence_report", tenant_id=active_tenant_id(request))
     body = await service().export_csv(active_tenant_id(request))
     return PlainTextResponse(body, media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="work-evidence-cases.csv"'})
@@ -360,6 +363,8 @@ async def disclose(request: Request, case_id: str, body: DisclosureBody) -> dict
     _enabled()
     require_permission(request, "admin")
     user = _named_user(request)
+    await govern_export(request, "work_evidence_disclosure", tenant_id=active_tenant_id(request),
+                        artifact_id=f"case:{case_id}")
     return await _call(service().authorize_disclosure(active_tenant_id(request), case_id,
                                                       authorized_by=f"user:{user}", audience=body.audience,
                                                       purpose=body.purpose))

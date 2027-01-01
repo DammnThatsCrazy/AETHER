@@ -41,6 +41,7 @@ from governance.security.audit_ledger import audit_ledger
 from shared.common.common import ForbiddenError
 from shared.logger.logger import get_logger, metrics
 from shared.privacy.ip_hmac import audit_ip_token
+from tenancy.rights_authority.projection_shadow import govern_export
 
 logger = get_logger("aether.data_exchange.reports.routes")
 
@@ -136,6 +137,7 @@ async def report_detail(report_id: str, request: Request):
 @router.get("/{report_id}/download", summary="Download report PDF bytes")
 async def download_report_bytes(report_id: str, request: Request):
     tenant = _require_tenant(request, *REPORT_DOWNLOAD_REQUIRED_GRANTS)
+    await govern_export(request, "report", artifact_id=report_id)
     # Re-check authorization at download time (permission may have changed since
     # generation); the service refuses deleted/expired/failed/not-ready reports.
     meta, content = await download_report(tenant.tenant_id, report_id)

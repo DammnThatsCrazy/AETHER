@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from actions.agentic_observability.foundation import active_tenant_id, require_permission
 from config.settings import settings
+from tenancy.rights_authority.projection_shadow import govern_export
 
 from ..contracts import ContractError
 from ..projection import agent_refs
@@ -334,13 +335,15 @@ async def list_records(tenant: Reader, kind: Annotated[Optional[str], Query(max_
 
 
 @router.get("/export")
-async def export(tenant: Reader, window: W) -> dict[str, Any]:
+async def export(request: Request, tenant: Reader, window: W) -> dict[str, Any]:
     """The whole result with the digests that let someone else check it."""
+    await govern_export(request, "agent_economics", tenant_id=tenant)
     return await _answer(service().overview(tenant, window))
 
 
 @router.get("/export.csv", response_class=PlainTextResponse)
-async def export_csv(tenant: Reader, window: W) -> PlainTextResponse:
+async def export_csv(request: Request, tenant: Reader, window: W) -> PlainTextResponse:
+    await govern_export(request, "agent_economics", tenant_id=tenant)
     body = await _answer(service().export_csv(tenant, window))
     return PlainTextResponse(body, media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="agent-economics.csv"'})
@@ -448,6 +451,7 @@ async def close_review(request: Request, tenant: Writer, body: CloseReviewBody) 
 
 @router.post("/shares")
 async def offer_share(request: Request, tenant: Administrator, body: OfferBody) -> dict[str, Any]:
+    await govern_export(request, "agent_economics_share", tenant_id=tenant)
     return await _answer(service().offer_share(tenant, **body.model_dump(), by=f"user:{_named_user(request)}"))
 
 
@@ -459,6 +463,7 @@ async def read_offer(tenant: Administrator, body: CodeBody) -> dict[str, Any]:
 
 @router.post("/shares/answer")
 async def answer_share(request: Request, tenant: Administrator, body: AnswerBody) -> dict[str, Any]:
+    await govern_export(request, "agent_economics_share", tenant_id=tenant)
     return await _answer(service().answer_share(tenant, **body.model_dump(), by=f"user:{_named_user(request)}"))
 
 
@@ -480,6 +485,7 @@ async def keep(tenant: Writer, body: SnapshotBody) -> dict[str, Any]:
 
 @router.post("/export/signed")
 async def signed(request: Request, tenant: Administrator, body: SignedBody) -> dict[str, Any]:
+    await govern_export(request, "agent_economics", tenant_id=tenant)
     return await _answer(service().signed_export(
         tenant, body.window(), scope=body.scope, audience=body.audience, purpose=body.purpose,
         authorized_by=f"user:{_named_user(request)}"))

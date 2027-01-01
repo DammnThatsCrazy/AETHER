@@ -25,6 +25,7 @@ from shared.graph.traversal import GraphTraversalEngine, TraversalResult, _build
 from shared.graph.path_scoring import classify_path, compute_evidence_coverage, make_path_id, score_path
 from shared.logger.logger import metrics
 from governance.data_quality.service import drift_service, intelligence_quality_service
+from tenancy.rights_authority.projection_shadow import govern_export
 from graph.operational_intelligence.models import (
     DeepTraversalJob,
     ExplainabilityMetadata,
@@ -1386,6 +1387,7 @@ async def graph_export(
 ) -> GraphExportJob:
     """Initiate a graph data export job. Returns immediately with job_id."""
     _require_read(request, body.tenant_id)
+    await govern_export(request, "graph", tenant_id=body.tenant_id)
     metrics.increment("graph_export")
 
     # In local/in-memory mode we complete synchronously and return inline.
