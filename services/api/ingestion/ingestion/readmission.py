@@ -12,7 +12,8 @@ The checks, in order:
   (``governance.consent.erasure_fence``).
 * **source_rights**: a provider event needs its raw record, the decision that
   admitted it, and a grant that still allows the same use
-  (``ProviderRawRightsAdmission.authorize_replay``).
+  (``ProviderRawRightsAdmission.authorize_replay``). A financial report needs
+  its account or collector to be usable still (``current_source_rights``).
 * **consent**: each purpose the event needs is still allowed by the ingress
   decision (``evaluate_ingress_decision``), which applies the same enforcement
   settings as live ingestion, and the tenant's data policy still allows it.
@@ -67,9 +68,25 @@ async def _refusal(tenant_id: str, payload: Mapping[str, Any], rights: Any) -> O
         return ERASED
     if provider and not await _source_rights_current(tenant_id, payload, rights):
         return SOURCE_RIGHTS
+    if not provider and not await _financial_source_current(tenant_id, payload):
+        return SOURCE_RIGHTS
     if not await _consent_current(tenant_id, payload, provider=provider):
         return CONSENT
     return None
+
+
+async def _financial_source_current(tenant_id: str, payload: Mapping[str, Any]) -> bool:
+    """A financial report is used again only while its account or collector may still be used."""
+    from actions.agentic_observability.mcp_feed import stored_rights_source
+    from ingestion.ingestion.feed_rights import current_source_rights
+
+    source = stored_rights_source(dict(payload))
+    if source is None:
+        return True
+    try:
+        return (await current_source_rights(tenant_id, source)).allowed
+    except Exception as exc:  # noqa: BLE001 - not knowing is not a refusal
+        raise ReadmissionUnavailable("source rights authority is unavailable") from exc
 
 
 async def _source_rights_current(tenant_id: str, payload: Mapping[str, Any], rights: Any) -> bool:

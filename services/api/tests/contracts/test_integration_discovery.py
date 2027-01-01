@@ -316,13 +316,16 @@ async def test_provider_metadata_recommends_once_and_never_overwrites_review(dis
             "tenant_id": tenant, "provider_identity": identity, "state": state,
             "credential_ref": "private-token", "config": {"password": "hidden"},
         })
-    assert await discovery.discover_for_tenant("other") == []
+    # A verified product without a policy of its own is reported, and gets no draft.
+    other, = await discovery.discover_for_tenant("other")
+    assert other["connector_type"] == "stripe.payment_rails.observe" and other["status"] == "manifest_required"
+    assert "private-token" not in str(other) and "hidden" not in str(other)
     first = await discovery.discover_for_tenant("t")
     assert len(first) == 2 and all(x["source"] == "provider_connection" for x in first)
     assert "private-token" not in str(first) and "hidden" not in str(first)
     draft, = await discovery.list_manifests("t")
     assert draft["status"] == "draft" and draft["processing_basis"] == "contract"
-    assert await discovery.discover_on_schedule() == (2, 0)
+    assert await discovery.discover_on_schedule() == (3, 0)
     assert await discovery.list_manifests("t") == [draft]
     assert await discovery.list_manifests("other") == []
     approved = await discovery.approve_manifest(
@@ -330,7 +333,7 @@ async def test_provider_metadata_recommends_once_and_never_overwrites_review(dis
         allowed_fields=["event_id"], provider_admin_installed=True, actor_id="reviewer",
     )
     await connector_service.repo.insert("t:stripe", _stripe_config("t"))
-    assert await discovery.discover_on_schedule() == (2, 0)
+    assert await discovery.discover_on_schedule() == (3, 0)
     assert all(x["source"] == "connector_config" for x in await discovery.list_detections("t"))
     assert await discovery.create_draft_manifest("t", "stripe", actor_id="admin") == approved
     assert await discovery.list_manifests("t") == [approved]

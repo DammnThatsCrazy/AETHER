@@ -94,8 +94,8 @@ def reports(monkeypatch):
     from actions.agentic_observability import routes as intake
     real = intake.accept_observation
 
-    async def accept(tenant, report):
-        result = await real(tenant, report)
+    async def accept(tenant, report, **options):
+        result = await real(tenant, report, **options)
         sent.append(report)
         return result
 
@@ -656,3 +656,53 @@ async def test_the_values_a_person_enters_are_all_a_reader_needs(monkeypatch, na
 
 async def test_the_subject_kind_is_part_of_the_check():
     assert await accounts._allowed("t1", FeedSubject(kind="wallet", id="bot")) == "subject_missing"
+
+
+async def _grant(source, **changes):
+    from connectors.integrations.data_rights.models import DataRightsGrantCreate
+    from connectors.integrations.data_rights.service import data_rights_service
+
+    return await data_rights_service.create_grant(DataRightsGrantCreate(**{**dict(
+        tenant_id="t1", source_id=source, connector_id="bridge", connector_class="tenant_byod_data",
+        data_category="financial", data_sensitivity="confidential", raw_data_owner="tenant",
+        source_relationship="organization_system", tenant_lake_allowed=True), **changes}), "admin")
+
+
+async def test_a_grant_governs_an_account_and_its_withdrawal_stops_reading_and_replay(bridge, reports):
+    from actions.agentic_observability.mcp_feed import account_rights_source
+    from connectors.integrations.data_rights.models import DataRightsGrantRevoke
+    from connectors.integrations.data_rights.service import data_rights_service
+    from ingestion.ingestion.readmission import SOURCE_RIGHTS, replay_refusal
+    from repositories.lake import BronzeRepository
+
+    row = await connected()
+    source = account_rights_source(row["id"])
+    grant = await _grant(source)
+    assert (await accounts.sync("t1", row["id"], now=NOW))["state"] == "current"
+    stored, = [item for item in await BronzeRepository("sdk_events").find_many(filters={"tenant_id": "t1"}, limit=500)
+               if (item["payload"]["properties"].get("sourceRights") or {}).get("source_id") == source]
+    assert stored["payload"]["properties"]["sourceRights"] == {
+        "source_id": source, "source_relationship": "organization_system", "rights_outcome": "granted",
+        "source_grant_refs": [grant.data_rights_grant_id]}
+    assert await replay_refusal("t1", stored["payload"]) is None
+
+    await data_rights_service.revoke_grant(grant.data_rights_grant_id, DataRightsGrantRevoke(
+        revoked_by_user_id="admin", revocation_reason="left"))
+    asked = len(bridge.calls)
+    refused = await accounts.sync("t1", row["id"], now=NOW + timedelta(hours=2))
+    # The provider is not asked either, and another account is not affected.
+    assert refused["state"] == "rights_missing" and len(bridge.calls) == asked and len(reports) == 1
+    assert await replay_refusal("t1", stored["payload"]) == SOURCE_RIGHTS
+    other = await connected()
+    assert (await accounts.sync("t1", other["id"], now=NOW))["state"] == "current"
+
+
+async def test_rights_withdrawn_during_a_pass_are_not_reported_as_missing_consent(bridge, monkeypatch):
+    from actions.agentic_observability import routes as intake
+
+    async def refuse(*_args, **_options):
+        raise intake.SourceRightsRefused
+
+    row = await connected()
+    monkeypatch.setattr(intake, "accept_observation", refuse)
+    assert (await accounts.sync("t1", row["id"], now=NOW))["state"] == "rights_missing"

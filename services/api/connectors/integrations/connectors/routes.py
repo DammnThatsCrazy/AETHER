@@ -626,6 +626,16 @@ async def feeders_health(request: Request, tenant_id: Optional[str] = None, limi
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
+@admin_router.get("/sources")
+async def connector_sources(request: Request, tenant_id: Optional[str] = None):
+    """Sources of one tenant, or Aether's own (the ``olympus`` scope) without ``tenant_id``."""
+    _require_operator(request)
+    from connectors.integrations.source_inventory import source_inventory
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    return APIResponse(data=await source_inventory(tenant_id or OLYMPUS_SOURCE_TENANT_ID)).to_dict()
+
+
 @admin_router.get("/tenants/{tenant_id}")
 async def connectors_health_for_tenant(tenant_id: str, request: Request):
     """Per-connector health drill-down for a single tenant (Kyber operator view).

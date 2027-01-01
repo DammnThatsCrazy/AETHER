@@ -24,7 +24,9 @@ from actions.agentic_observability.intelligence import EvidenceQuery, InvalidHis
 from actions.agentic_observability.pipeline import ingest_observation
 from actions.agentic_observability.provenance import AgentEvidenceReference
 from ingestion.ingestion.validation import SCHEMA_VERSION
-from actions.agentic_observability.mcp_feed import MCPFeedObservation, delegation_context, evidence_summary, read_report
+from actions.agentic_observability.mcp_feed import (
+    MCPFeedObservation, delegation_context, evidence_summary, feed_rights_source, read_report,
+)
 from actions.agentic_observability.models import (
     AgenticObservationRecord, MCPConnectionObserved,
     AgentToolInvocationObserved, AgentRiskSignalRecord,
@@ -350,7 +352,16 @@ async def query_financial_evidence(query: EvidenceQuery, request: Request, respo
         raise HTTPException(status_code=422, detail="Expired or mismatched history cursor") from None
 
 
-async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> ObservationResponse:
+class SourceRightsRefused(HTTPException):
+    """The tenant had granted rights to this source and no grant allows its use any more."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=403, detail="No active data-rights grant allows this source")
+
+
+async def accept_observation(
+    tenant_id: str, req: MCPFeedObservation, *, rights_source: str | None = None,
+) -> ObservationResponse:
     """The one way a financial report enters Aether, from the API or from an account Aether reads itself."""
     if not settings.agentic_observability.mcp_enabled:
         raise HTTPException(status_code=403, detail="MCP observability is disabled")
@@ -359,6 +370,11 @@ async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> Observa
             raise HTTPException(status_code=422, detail="Unknown subject for this tenant and kind")
         if not await subject.permits_link(tenant_id):
             raise HTTPException(status_code=403, detail="Financial activity consent required")
+    from ingestion.ingestion.feed_rights import current_source_rights
+
+    rights = await current_source_rights(tenant_id, rights_source or feed_rights_source(req.integration_id))
+    if not rights.allowed:
+        raise SourceRightsRefused
     if req.prior_observation_id:
         previous = await read_report(tenant_id, req.prior_observation_id)
         if not previous or not req.subjects().keys() & previous[0].subjects().keys():
@@ -376,6 +392,7 @@ async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> Observa
             "serverName": req.server_name if req.channel == "mcp" else None,
             "toolName": req.tool_name if req.channel == "mcp" else None,
             "mcpFeed": req.model_dump(mode="json", exclude_none=True),
+            "sourceRights": rights.stamp(),
         },
     )
     if result.graph_mutations_queued == 0:

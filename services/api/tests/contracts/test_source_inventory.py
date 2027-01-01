@@ -1,0 +1,140 @@
+"""One list of sources over every system that connects them."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from connectors.integrations import source_inventory as inventory
+from repositories.repos import reset_in_memory_stores
+from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+SECRET = "must-not-appear"
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    reset_in_memory_stores()
+    yield
+    reset_in_memory_stores()
+
+
+async def _seed():
+    from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
+    from connectors.integrations.connectors.service import connector_service
+    from connectors.provider_runtime.connection import ProviderConnectionRepository
+    from journeys.comms.sync_runs import SyncRunRepository
+    from repositories.lake import BronzeRepository
+
+    await connector_service.repo.insert("t:stripe", {
+        "tenant_id": "t", "connector_type": "stripe", "enabled": True, "secret_ref": SECRET, "config": {"k": SECRET}})
+    connections = ProviderConnectionRepository()
+    for key, tenant, accounts in (("c1", "t", ["a", "b"]), ("c2", "t", ["a"]), ("c3", OLYMPUS_SOURCE_TENANT_ID, [])):
+        await connections.insert(key, {
+            "connection_id": key, "tenant_id": tenant, "provider_identity": "google_ads.ads.metrics",
+            "state": "connected", "selected_accounts": accounts, "credential_ref": SECRET, "config": {"k": SECRET}})
+    await SyncRunRepository().insert("r1", {
+        "tenant_id": "t", "connector_instance_id": "c1", "provider_account_id": "b", "status": "failed",
+        "safe_error_code": "rate_limited"})
+    for key in ("f1", "f2"):
+        await FinancialConnectionRepository().insert(key, {
+            "tenant_id": "t", "provider": "kraken", "label": key, "status": "active", "state": "gaps",
+            "subject": {"kind": "human", "id": SECRET}, "access": "read_only",
+            "sources": {"balances": {"state": "current", "through": "2027-01-01T00:00:00+00:00", "reports": 2}}})
+    bronze = BronzeRepository("sdk_events")
+    for key, feed, stamp in (
+        ("e1", "laptop", None), ("e2", "laptop", None),
+        ("e3", "account-f1-balances", {"source_id": "financial_account:f1"}),
+    ):
+        await bronze.insert(key, {
+            "tenant_id": "t", "source": "agentic_observability", "source_tag": "mcp", "received_at": "2027-01-01",
+            "payload": {"properties": {"sourceRights": stamp, "mcpFeed": {
+                "integration_id": feed, "provider": "okx", "server_name": "okx", "tool_name": "fills",
+                "channel": "sdk"}}}})
+    await BronzeRepository("feeds").insert("x", {"tenant_id": "t", "source": "weather"})
+
+
+async def test_every_connection_account_and_stream_keeps_its_own_identity():
+    await _seed()
+    result = await inventory.source_inventory("t")
+    by_id = {item["source_id"]: item for item in result["items"]}
+    assert set(by_id) == {"native_connector:stripe", "provider_connection:c1", "provider_connection:c2",
+                          "financial_account:f1", "financial_account:f2", "tenant_collector:laptop",
+                          "server_feed:weather"}
+    assert result["complete"] and SECRET not in str(result)
+    accounts = {row["account_id"]: row["last_run"] for row in by_id["provider_connection:c1"]["accounts"]}
+    assert accounts["a"] is None and accounts["b"]["safe_error_code"] == "rate_limited"
+    assert len(by_id["provider_connection:c1"]["rights"]) >= 2
+    assert by_id["financial_account:f1"]["streams"][0]["reports"] == 2
+    collector = by_id["tenant_collector:laptop"]
+    assert collector["hosting"] == "tenant" and collector["streams"][0]["recent_reports"] == 2
+    assert by_id["financial_account:f1"]["hosting"] == "aether"
+
+
+async def test_olympus_and_tenant_sources_never_mix():
+    await _seed()
+    own = await inventory.source_inventory(OLYMPUS_SOURCE_TENANT_ID)
+    assert [item["source_id"] for item in own["items"]] == ["provider_connection:c3"]
+    assert (await inventory.source_inventory("somebody-else"))["items"] == []
+    with pytest.raises(ValueError):
+        await inventory.source_inventory("")
+
+
+async def test_a_store_that_does_not_answer_is_named_and_hides_nothing_else(monkeypatch):
+    await _seed()
+
+    async def down(_tenant):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setitem(inventory.SYSTEMS, "financial_account", down)
+    result = await inventory.source_inventory("t")
+    assert result["systems"]["financial_account"] == {"status": "unavailable", "count": None, "complete": False}
+    assert result["complete"] is False and result["systems"]["provider_connection"]["count"] == 2
+    assert SECRET not in str(result)
+
+
+async def test_rights_show_the_ledger_and_unknown_is_not_none(monkeypatch):
+    from connectors.integrations.data_rights.service import data_rights_service
+
+    await _seed()
+    grant = {"source_relationship": "personal_account", "revoked_at": None}
+
+    async def grants(*, tenant_id):
+        assert tenant_id == "t"
+        return [SimpleNamespace(source_id="financial_account:f1", status="active", **grant),
+                SimpleNamespace(source_id="financial_account:f2", status="revoked", **grant)]
+
+    def shown(result):
+        return {item["connection_id"]: item["rights"][0]["grant"] for item in result["items"]
+                if item["system"] == "financial_account"}
+
+    monkeypatch.setattr(data_rights_service, "list_grants", grants)
+    assert shown(await inventory.source_inventory("t")) == {"f1": "recorded", "f2": "withdrawn"}
+
+    async def down(**_):
+        raise RuntimeError
+
+    monkeypatch.setattr(data_rights_service, "list_grants", down)
+    result = await inventory.source_inventory("t")
+    assert shown(result) == {"f1": "unknown", "f2": "unknown"} and result["complete"] is False
+
+
+async def test_the_tenant_route_is_scoped_and_not_taken_for_an_integration_id():
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from connectors.integrations.connectors.catalog_endpoints import catalog_router
+
+    await _seed()
+    app = FastAPI()
+    app.include_router(catalog_router)
+
+    @app.middleware("http")
+    async def scoped(request, call_next):
+        request.state.tenant = SimpleNamespace(tenant_id="t", require_permission=lambda _permission: None)
+        return await call_next(request)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        answer = await client.get("/v1/tenant-integrations/sources", params={"tenant_id": OLYMPUS_SOURCE_TENANT_ID})
+    assert answer.status_code == 200 and answer.json()["data"]["scope"] == "t"

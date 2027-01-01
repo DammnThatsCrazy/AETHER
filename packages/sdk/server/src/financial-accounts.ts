@@ -5,7 +5,7 @@
 import type { FinancialActor } from './financial-feed';
 
 export interface FinancialSourceState {
-  /** `current`, `continues`, `gaps`, `busy`, `refused`, `unavailable`, `unreadable` or `consent_missing`. */
+  /** `current`, `continues`, `gaps`, `busy`, `refused`, `unavailable`, `unreadable`, `rights_missing` or `consent_missing`. */
   state?: string;
   through: string | null;
   reports: number;

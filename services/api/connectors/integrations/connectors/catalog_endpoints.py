@@ -216,6 +216,18 @@ async def list_tenant_integrations(request: Request):
     ).to_dict()
 
 
+@catalog_router.get("/tenant-integrations/sources")
+async def list_tenant_sources(request: Request):
+    """Every source of this workspace, whichever system connected it.
+
+    One entry per connection, with its accounts and streams. ``systems`` says
+    which stores were read, so a store that did not answer is not an empty one.
+    """
+    from connectors.integrations.source_inventory import source_inventory
+
+    return APIResponse(data=await source_inventory(_tenant_id(request))).to_dict()
+
+
 @catalog_router.get("/tenant-integrations/{integration_id}")
 async def get_tenant_integration(integration_id: str, request: Request):
     """One tenant integration (404 unless the tenant has a record for it)."""

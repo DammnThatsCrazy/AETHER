@@ -24,6 +24,7 @@ const STATES: Readonly<Record<string, [string, 'success' | 'warning' | 'danger' 
   refused: ['Provider refused the request', 'danger'],
   unavailable: ['Provider did not answer', 'warning'],
   unreadable: ['Provider sent an unexpected answer', 'danger'],
+  rights_missing: ['Permission to use this source was withdrawn', 'danger'],
   consent_missing: ['Consent for financial activity is missing', 'danger'],
   subject_missing: ['Owner no longer exists', 'danger'],
   key_missing: ['Key is missing, add it again', 'danger'],

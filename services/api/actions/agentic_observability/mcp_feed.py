@@ -112,6 +112,28 @@ class MCPFeedObservation(BaseModel):
         return self
 
 
+def feed_rights_source(integration_id: str) -> str:
+    """The data-rights source of a collector that runs at the tenant and sends its reports here."""
+    return f"financial_feed:{integration_id}"
+
+
+def account_rights_source(connection: str) -> str:
+    """The data-rights source of an account that Aether reads itself."""
+    return f"financial_account:{connection}"
+
+
+def stored_rights_source(payload: dict) -> str | None:
+    """Which source governs a stored financial report, or None when the event is no such report."""
+    properties = payload.get("properties")
+    feed = properties.get("mcpFeed") if isinstance(properties, dict) else None
+    if not isinstance(feed, dict):
+        return None
+    stamp = properties.get("sourceRights")
+    named = stamp.get("source_id") if isinstance(stamp, dict) else None
+    # Reports from before the stamp are governed by the feed they name.
+    return str(named or feed_rights_source(str(feed.get("integration_id") or "")))
+
+
 def payload_intact(row: dict) -> bool:
     """Verify the persisted receipt content only. A matching digest grants no source authority."""
     from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash

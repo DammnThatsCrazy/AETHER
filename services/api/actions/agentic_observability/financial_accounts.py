@@ -33,8 +33,9 @@ from aether_agentic.venue_reads import VENUES
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation
+from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation, account_rights_source
 from graph.onchain.rpc_gateway import RPCGateway
+from ingestion.ingestion.feed_rights import current_source_rights
 from repositories.lake import BronzeRepository
 from repositories.repos import AdminRepository, TenantOwnedRepository
 from shared.credentials.service import credential_service
@@ -441,13 +442,14 @@ async def _submit(row: dict, source: str, found: list[dict]) -> None:
 
     # Two connected accounts can hold both sides of one trade, so each connection is its own series.
     feed = f"account-{row['id'][:16]}-{source}"
+    governed_by = account_rights_source(row["id"])
     corrected = await _corrected(row["tenant_id"], feed, sorted({item["record_id"] for item in found}))
     for item in found:
         report = {**item, "integration_id": feed, "subject": row["subject"]}
         last = corrected.get(report["record_id"])
         if last is None:
             try:
-                await accept_observation(row["tenant_id"], MCPFeedObservation(**report))
+                await accept_observation(row["tenant_id"], MCPFeedObservation(**report), rights_source=governed_by)
                 continue
             except HTTPException as error:
                 if error.status_code != 409:
@@ -459,15 +461,19 @@ async def _submit(row: dict, source: str, found: list[dict]) -> None:
             **report, "record_id": hashlib.sha256(content.encode()).hexdigest(),
             "supersedes_record_id": report["record_id"]})
         if last is None or changed.model_copy(update={"record_id": last.record_id}) != last:
-            await accept_observation(row["tenant_id"], changed)
+            await accept_observation(row["tenant_id"], changed, rights_source=governed_by)
 
 
 def _state(error: Exception) -> str:
+    from actions.agentic_observability.routes import SourceRightsRefused
+
     if isinstance(error, RateLimited):
         return "busy"
     if isinstance(error, httpx.HTTPStatusError):
         code = error.response.status_code
         return "refused" if code in {401, 403} else "busy" if code == 429 else "unavailable"
+    if isinstance(error, SourceRightsRefused):
+        return "rights_missing"
     if isinstance(error, HTTPException):
         return "consent_missing" if error.status_code == 403 else "not_accepted"
     if isinstance(error, (httpx.HTTPError, RuntimeError, OSError)):
@@ -532,6 +538,8 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
     refusal = await _allowed(tenant, FeedSubject(**row["subject"]))
     if refusal:
         return [refusal]
+    if not (await current_source_rights(tenant, account_rights_source(row["id"]))).allowed:
+        return ["rights_missing"]  # Nothing is read from the provider either.
     secret = await credential_service.reveal(tenant, credential_ref(row["id"]))
     if secret is None:
         return ["key_missing"]
