@@ -290,8 +290,8 @@ async def prepared(monkeypatch, **given):
         assert (tenant, chain) == ("tenant", "1")
         return client
 
-    def build(tenant, policy, revision):
-        return ReceiptWorker(tenant, policy, gateway=gateway, valuations=Unpriced(), revision=revision)
+    def build(tenant, policy):
+        return ReceiptWorker(tenant, policy, gateway=gateway, valuations=Unpriced())
 
     repository = Web3PolicyRepository()
     saved = await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule()]), **given), "admin")
@@ -337,6 +337,39 @@ async def test_schedule_stops_rereading_decided_transactions_until_the_policy_ch
     assert not client.calls
     await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule(contract=GATEWAY)])), "admin")
     assert (await check_tenant("tenant", now + timedelta(hours=2), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_policy_made_again_does_not_reuse_what_the_deleted_one_decided(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import PolicyInput, check_tenant
+
+    client, repository, build = await prepared(monkeypatch)
+    client.to = GATEWAY  # not the approved router
+    now = NOW + timedelta(hours=2)
+    assert (await check_tenant("tenant", now, worker=build))["counts"] == {"unsupported": 1}
+    await repository.forget("tenant")
+    made = await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule(contract=GATEWAY)])), "admin")
+    assert made["revision"] == 1
+    assert (await check_tenant("tenant", now + timedelta(hours=1), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_two_workers_cannot_both_take_the_first_check(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import check_tenant
+
+    _, repository, build = await prepared(monkeypatch)
+    now, early = NOW + timedelta(hours=2), await repository.read("tenant")
+    assert await check_tenant("tenant", now, worker=build)
+
+    class ReadBefore(type(repository)):
+        async def read(self, tenant):
+            return dict(early)
+
+    assert await check_tenant("tenant", now + timedelta(seconds=1), repository=ReadBefore(), worker=build) is None
 
 
 @pytest.mark.asyncio

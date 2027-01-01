@@ -306,6 +306,31 @@ async def test_a_long_history_continues_at_the_next_check(bridge, monkeypatch):
     assert await accounts.sync_due(NOW + timedelta(hours=1)) == 1
 
 
+async def test_a_pass_cut_short_inside_the_overlap_goes_on_from_there(bridge, monkeypatch):
+    provider = accounts.PROVIDERS["bridge"]
+    monkeypatch.setitem(accounts.PROVIDERS, "bridge", replace(
+        provider, overlap=timedelta(hours=24), step=timedelta(hours=1)))
+    row, asked = await connected(), []
+    await accounts.sync("t1", row["id"], now=NOW)
+
+    async def slow(row, values, case, window):
+        # Two windows fit in one pass.
+        if len(asked) and len(asked) % 2 == 0 and asked[-1] is not None:
+            asked.append(None)
+            raise TimeoutError
+        asked[:] = [w for w in asked if w is not None] + [window[0]]
+        return []
+
+    monkeypatch.setattr(accounts, "_read", slow)
+    for passes in range(1, 30):
+        done = await accounts.sync("t1", row["id"], now=NOW + timedelta(minutes=passes))
+        if done["state"] == "current":
+            break
+    read = [w for w in asked if w is not None]
+    assert done["state"] == "current" and passes < 20 and read == sorted(set(read))
+    assert "resume" not in done["sources"]["transfers"]
+
+
 async def test_a_new_key_is_checked_and_replaces_the_old_one(bridge):
     row = await connected()
     changed = await accounts.change("t1", row["id"], accounts.ChangeInput(values={"BRIDGE_API_KEY": "second"}), "admin")

@@ -7,6 +7,8 @@ disappears. No client amount, destination, fee or confirmation is trusted.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
@@ -203,11 +205,12 @@ class ReceiptWorker:
         messages=None,
         valuations=None,
         observations=None,
-        revision: int | None = None,
     ):
         self.tenant = tenant
-        self.revision = revision
         self.policy = Policy(routes=[policy]) if isinstance(policy, Route) else policy
+        # Evidence belongs to these exact rules, also when a policy is deleted and made again.
+        rules = json.dumps(self.policy.model_dump(mode="json"), sort_keys=True)
+        self.rules = hashlib.sha256(rules.encode()).hexdigest()
         self.gateway = gateway
         self.messages = messages or InteropMessageRepo()
         self.valuations = valuations or ValuationService()
@@ -302,7 +305,7 @@ class ReceiptWorker:
         done = set()
         for row in await self.observations.for_tenant(self.tenant).find_by_ids(ids):
             proof, chain_tx = row.get("observation") or {}, ids.get(row.get("observation_id"))
-            if (chain_tx and proof.get("policy") == self.revision
+            if (chain_tx and proof.get("policy") == self.rules
                     and (proof["status"] in {"failed", "unsupported"} or "usd" in proof)
                     and datetime.fromisoformat(row["observed_at"]) - found[chain_tx] >= _SETTLED):
                 done.add(chain_tx)
@@ -312,7 +315,7 @@ class ReceiptWorker:
         chain = chain or self.policy.chains[0]
         tx = tx_key(tx, chain) or tx
         key = evidence_id(self.tenant, chain, tx)
-        proof = {"tx": tx, "chain": chain, "policy": self.revision}
+        proof = {"tx": tx, "chain": chain, "policy": self.rules}
         try:
             native = any(rule.chain == chain and rule.asset.token is None for rule in self.policy.actions)
             leg = await self._leg(chain, self.policy.confirmations(chain), tx, native)

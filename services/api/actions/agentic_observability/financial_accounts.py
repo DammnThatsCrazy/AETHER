@@ -488,6 +488,8 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                 else:
                     through = datetime.fromisoformat(known["through"]) if known["through"] else None
                     start = max(first, through - provider.overlap) if through else first
+                    if known.get("resume"):  # The last pass stopped here, maybe inside the overlap.
+                        start = max(start, datetime.fromisoformat(known["resume"]))
                     kept = now - provider.keeps
                     if start < kept:
                         _gap(known, through or first, kept)
@@ -504,11 +506,13 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                             known["reports"] += sum(through is None or datetime.fromisoformat(item["observed_at"]) >= through
                                                     for item in found or ())
                             through = until
+                        known["resume"] = until.isoformat()
                         row["sources"] = {**row["sources"], name: known}
                         if not await save():
                             return ["changed"]
                         if until < now - provider.lag and asyncio.get_running_loop().time() >= deadline:
                             raise TimeoutError
+                    known.pop("resume", None)
             known["state"] = "gaps" if known.get("gaps") else "current"
         except TimeoutError:
             known["state"] = "continues"

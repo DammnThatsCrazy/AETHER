@@ -120,6 +120,22 @@ async def test_a_report_of_the_campaign_transfer_confirms_it_and_is_not_later_sp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind,different", [("transfer", 1), ("swap", 0), ("mint", 0)])
+async def test_an_amount_net_of_refunds_is_not_compared_with_one_of_its_transfers(campaign, kind, different):
+    from graph.web3.registries import Web3ObservationRepository
+    from journeys.measurement.web3_receipts import evidence_id
+
+    repository, key = Web3ObservationRepository().for_tenant("tenant"), evidence_id("tenant", "1", TX)
+    row = await repository.find_by_id(key)
+    await repository.upsert(key, {**row, "observation": {**row["observation"], "kind": kind}}, "tenant")
+    await report(1, provider="evm_rpc", activity="transfer", category="blockchain", channel="rpc", stage="confirmed",
+                 at=NOW, participants={}, subject=SPENDING, metrics={"net_flow": "-120"}, metric_units={"net_flow": "USDC"},
+                 correlation_id=event_reference({"chain": "1", "tx": TX, "index": 1}))
+    found = (await read())["verified_actions"]
+    assert found["also_reported"] == 1 and found["different_amounts"] == different
+
+
+@pytest.mark.asyncio
 async def test_wallets_are_found_through_the_person_who_linked_them(campaign):
     await WalletRepository().delete("treasury-wallet")
     await report(1)

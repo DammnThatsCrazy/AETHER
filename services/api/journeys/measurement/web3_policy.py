@@ -45,7 +45,7 @@ class Web3PolicyRepository(TenantOwnedRepository):
         row = await self.read(tenant)
         values = {**given.model_dump(mode="json"), "tenant_id": tenant, "updated_by": actor}
         if row is None:
-            values["revision"] = 1
+            values |= {"revision": 1, "checked_at": None}
             return values if await self.insert_if_absent(tenant, values, tenant) else None
         # A changed policy is checked at the next pass, and evidence from the old one is read again.
         values = {**row, **values, "revision": row["revision"] + 1, "checked_at": None}
@@ -74,14 +74,12 @@ async def check_tenant(tenant: str, now: datetime, *, repository=None, worker=Re
     row = await repository.read(tenant)
     if not row or not _due(row, now):
         return None
-    before = {"revision": row["revision"], "checked_at": row.get("checked_at")}
+    before = {"revision": row["revision"], "checked_at": row["checked_at"]}
     mine = {**row, "checked_at": now.isoformat()}
-    if "checked_at" not in row:
-        before.pop("checked_at")
     if not await repository.replace_if_matches(tenant, mine, tenant, before):
         return None
     result: dict = {"started_at": now.isoformat()}
-    job = worker(tenant, Policy.model_validate(row["policy"]), revision=row["revision"])
+    job = worker(tenant, Policy.model_validate(row["policy"]))
     try:
         async with asyncio.timeout(PASS_S):
             result["counts"] = await refresh_window(

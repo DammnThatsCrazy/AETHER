@@ -160,7 +160,9 @@ async def campaign_finance(tenant: str, campaign: str, start, end, *, followup_d
         if action:
             matched.setdefault(feed.correlation_id, []).append(receipt)
             moved = feed.metrics.get("net_flow", feed.metrics.get("amount"))
-            if moved is not None and feed.provider == "evm_rpc" and abs(Decimal(moved)) != Decimal(action["amount"]):
+            # Other actions are net of refunds, and this report is about one of their transfers.
+            whole = action_kind(action) in {"bridge", "transfer"}
+            if whole and moved is not None and feed.provider == "evm_rpc" and abs(Decimal(moved)) != Decimal(action["amount"]):
                 conflicts.add(feed.correlation_id)
         elif any(consented[a]["first_at"] <= feed.observed_at < until for a in addresses(feed)):
             later.append(item)

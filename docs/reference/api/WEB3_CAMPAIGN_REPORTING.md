@@ -33,12 +33,12 @@ source_hashes:
   "services/api/ingestion/silver/dispatcher.py": "sha256:5199e9b530f90db3ddaee5ddcd3c56a63a0f76ddf3a8ebae2a18adf4b818e7e9"
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
-  "services/api/journeys/campaign/web3_finance.py": "sha256:eede29ab22e27f027b1908beaf492caf53ebe53547b4386bf95007b560b5decf"
+  "services/api/journeys/campaign/web3_finance.py": "sha256:8eebccb6368f93e23cb42dd6dadb824171c1454de59da72e37389e604447413d"
   "services/api/journeys/measurement/refresh_web3.py": "sha256:6f27045562d18289a943614944d0c35618c9482a38386662becae2947d718747"
   "services/api/journeys/measurement/web3_actions.py": "sha256:268c960e5b9feb9bdf060fa0c4d9b0cd459cfee04f6c3ac50b749ec7da978239"
   "services/api/journeys/measurement/web3_campaign.py": "sha256:b8e66ff50b604f464eadc96de433c97bfd3e80312c0affb2f671cb8f85605a1c"
-  "services/api/journeys/measurement/web3_policy.py": "sha256:364fe487dcb5b5502f4e4c985e83ed0e74e754ff458b3a74680efb376378c377"
-  "services/api/journeys/measurement/web3_receipts.py": "sha256:05bb2bcedd2d28933696ffec1f3d86c5a55e41949adf61c1562235ae096658af"
+  "services/api/journeys/measurement/web3_policy.py": "sha256:f485e8c5b1db9b98593dafb84aba0ac809fb6f5ddefcb5f6ea09d771323f1f15"
+  "services/api/journeys/measurement/web3_receipts.py": "sha256:5f532b3ecabd230607ece4706c65b7ac4780d7f878a8827ab77480804c5f3ab1"
   "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:25cb6d0075fe91fb31e8461b21a87fcd55ef4b5952b6b6752aefc50b74eabe47"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
 ---
@@ -152,6 +152,8 @@ same two campaign reads for the CLI and MCP.
 The `web3_campaign_refresh` worker rechecks each enabled policy at its
 interval. It runs only where `AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED` is set.
 It is off by default. Without it, use the command below.
+A transaction decided at least an hour after it was reported is not read again
+until the rules change. An action still without a price is.
 
 ## Follow the money after the campaign
 
@@ -162,6 +164,10 @@ default 30). It needs `read` as well as `campaign:read`, and the person's
 consent to `financial_activity`. Wallets without consent are counted and
 nothing else about them is shown. The result is a sequence in time. It never
 says that the campaign caused the activity.
+
+`different_amounts` counts bridges and transfers whose blockchain report gives
+another amount. Swaps, mints and stakes are left out: their amount is net of
+refunds, and the report is about one transfer.
 
 ## Refresh procedure
 
