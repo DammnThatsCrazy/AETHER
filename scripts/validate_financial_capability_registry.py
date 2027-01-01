@@ -25,12 +25,16 @@ def _load(path: Path) -> dict[str, Any]:
 
 
 def main() -> int:
-    if str(BACKEND_ROOT) not in sys.path:
-        sys.path.insert(0, str(BACKEND_ROOT))
+    for folder in (BACKEND_ROOT, ROOT / "packages" / "sdk" / "python"):
+        if str(folder) not in sys.path:
+            sys.path.append(str(folder))
 
+    from aether_agentic.catalog import reader_catalog
     from connectors.integrations.data_rights.models import SourceUseAuthority
     from shared.certification.capability_records import (
+        build_collector_records,
         build_financial_capability_matrix,
+        validate_collector_records,
         validate_financial_capability_matrix,
     )
     from shared.certification.registry import import_errors, iter_financial_descriptors
@@ -48,6 +52,9 @@ def main() -> int:
         data_rights_fields=SourceUseAuthority.model_fields,
         root=ROOT,
     )
+    collectors = build_collector_records(reader_catalog())
+    errors += validate_collector_records(
+        collectors, route_registry=_load(ROOT / "config" / "route_registry.yaml"))
     errors.extend(f"adapter import error: {key}: {value}" for key, value in import_errors().items())
 
     if errors:
@@ -60,7 +67,8 @@ def main() -> int:
     print(
         "financial capability registry OK: "
         f"{summary['total']} records across {summary['domains']} domains; "
-        f"production_eligible={summary['production_eligible']}"
+        f"production_eligible={summary['production_eligible']}; "
+        f"{collectors['summary']['total']} tenant-run readers"
     )
     return 0
 

@@ -1,4 +1,471 @@
 {
+  "collectors": {
+    "governance": {
+      "credential_custody": "tenant",
+      "hosting": "tenant",
+      "ingress": "/v1/observability/mcp/observations",
+      "rights_source": "financial_feed:{integration_id}"
+    },
+    "records": {
+      "account_history:alpaca": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "alpaca",
+        "validation": "simulated"
+      },
+      "account_history:binance": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "binance",
+        "validation": "simulated"
+      },
+      "account_history:bitget": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "bitget",
+        "validation": "simulated"
+      },
+      "account_history:bybit": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "bybit",
+        "validation": "simulated"
+      },
+      "account_history:coinbase": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "coinbase",
+        "validation": "simulated"
+      },
+      "account_history:deribit": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "deribit",
+        "validation": "simulated"
+      },
+      "account_history:dydx": {
+        "access": "address",
+        "kind": "account_history",
+        "provider": "dydx",
+        "validation": "simulated"
+      },
+      "account_history:gateio": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "gateio",
+        "validation": "simulated"
+      },
+      "account_history:gemini": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "gemini",
+        "validation": "simulated"
+      },
+      "account_history:gmx": {
+        "access": "address",
+        "kind": "account_history",
+        "provider": "gmx",
+        "validation": "simulated"
+      },
+      "account_history:hyperliquid": {
+        "access": "address",
+        "kind": "account_history",
+        "provider": "hyperliquid",
+        "validation": "simulated"
+      },
+      "account_history:kraken": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "kraken",
+        "validation": "simulated"
+      },
+      "account_history:kucoin": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "kucoin",
+        "validation": "simulated"
+      },
+      "account_history:lighter": {
+        "access": "address",
+        "kind": "account_history",
+        "provider": "lighter",
+        "validation": "simulated"
+      },
+      "account_history:okx": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "okx",
+        "validation": "simulated"
+      },
+      "account_history:robinhood": {
+        "access": "credential",
+        "kind": "account_history",
+        "provider": "robinhood",
+        "validation": "simulated"
+      },
+      "balances:alpaca": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "alpaca",
+        "validation": "simulated"
+      },
+      "balances:binance": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "binance",
+        "validation": "simulated"
+      },
+      "balances:bybit": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "bybit",
+        "validation": "simulated"
+      },
+      "balances:coinbase": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "coinbase",
+        "validation": "simulated"
+      },
+      "balances:kraken": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "kraken",
+        "validation": "simulated"
+      },
+      "balances:okx": {
+        "access": "credential",
+        "kind": "balances",
+        "provider": "okx",
+        "validation": "simulated"
+      },
+      "chain_history:arbitrum": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "arbitrum",
+        "validation": "simulated"
+      },
+      "chain_history:base": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "base",
+        "validation": "simulated"
+      },
+      "chain_history:bitcoin": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "bitcoin",
+        "validation": "simulated"
+      },
+      "chain_history:ethereum": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "ethereum",
+        "validation": "simulated"
+      },
+      "chain_history:optimism": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "optimism",
+        "validation": "simulated"
+      },
+      "chain_history:polygon": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "polygon",
+        "validation": "simulated"
+      },
+      "chain_history:solana": {
+        "access": "address",
+        "kind": "chain_history",
+        "provider": "solana",
+        "validation": "simulated"
+      },
+      "payment_history:stripe": {
+        "access": "credential",
+        "kind": "payment_history",
+        "provider": "stripe",
+        "validation": "simulated"
+      },
+      "positions:alpaca": {
+        "access": "credential",
+        "kind": "positions",
+        "provider": "alpaca",
+        "validation": "simulated"
+      },
+      "positions:binance": {
+        "access": "credential",
+        "kind": "positions",
+        "provider": "binance",
+        "validation": "simulated"
+      },
+      "positions:bybit": {
+        "access": "credential",
+        "kind": "positions",
+        "provider": "bybit",
+        "validation": "simulated"
+      },
+      "positions:deribit": {
+        "access": "credential",
+        "kind": "positions",
+        "provider": "deribit",
+        "validation": "simulated"
+      },
+      "positions:dydx": {
+        "access": "address",
+        "kind": "positions",
+        "provider": "dydx",
+        "validation": "simulated"
+      },
+      "positions:hyperliquid": {
+        "access": "address",
+        "kind": "positions",
+        "provider": "hyperliquid",
+        "validation": "simulated"
+      },
+      "positions:lighter": {
+        "access": "address",
+        "kind": "positions",
+        "provider": "lighter",
+        "validation": "simulated"
+      },
+      "positions:okx": {
+        "access": "credential",
+        "kind": "positions",
+        "provider": "okx",
+        "validation": "simulated"
+      },
+      "public_snapshot:aave": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:advisories": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "github",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:binance": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "binance",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:bitget": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "bitget",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:bitstamp": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "bitstamp",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:blocks": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "mempool",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:cryptocom": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "crypto_com",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:dydx": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "dydx",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:funding": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "hyperliquid",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:fx": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "frankfurter",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:gate": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "gateio",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:gemini": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "gemini",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:kalshi": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "kalshi",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:kraken": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "kraken",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:kucoin": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "kucoin",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:liquidity": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:markets": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "coingecko",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:morpho": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:okx": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "okx",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:okx_funding": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "okx",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:pendle": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:perpetual": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "deribit",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:polymarket": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "polymarket",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:sentiment": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "alternative_me",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:solana": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:spot": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "coinbase",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:stablecoins": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_snapshot:uniswap": {
+        "access": "public",
+        "kind": "public_snapshot",
+        "provider": "defillama",
+        "validation": "live_check_scheduled"
+      },
+      "public_stream:bybit_liquidations": {
+        "access": "public",
+        "kind": "public_stream",
+        "provider": "bybit",
+        "validation": "live_check_scheduled"
+      },
+      "public_stream:coinbase": {
+        "access": "public",
+        "kind": "public_stream",
+        "provider": "coinbase",
+        "validation": "live_check_scheduled"
+      },
+      "public_stream:hyperliquid": {
+        "access": "public",
+        "kind": "public_stream",
+        "provider": "hyperliquid",
+        "validation": "live_check_scheduled"
+      },
+      "public_stream:kraken": {
+        "access": "public",
+        "kind": "public_stream",
+        "provider": "kraken",
+        "validation": "live_check_scheduled"
+      },
+      "transfer_history:bridge": {
+        "access": "credential",
+        "kind": "transfer_history",
+        "provider": "bridge",
+        "validation": "simulated"
+      },
+      "transfer_history:circle": {
+        "access": "credential",
+        "kind": "transfer_history",
+        "provider": "circle",
+        "validation": "simulated"
+      },
+      "transfer_history:fireblocks": {
+        "access": "credential",
+        "kind": "transfer_history",
+        "provider": "fireblocks",
+        "validation": "simulated"
+      },
+      "transfer_history:privy": {
+        "access": "credential",
+        "kind": "transfer_history",
+        "provider": "privy",
+        "validation": "simulated"
+      }
+    },
+    "summary": {
+      "by_kind": {
+        "account_history": 16,
+        "balances": 6,
+        "chain_history": 7,
+        "payment_history": 1,
+        "positions": 8,
+        "public_snapshot": 28,
+        "public_stream": 4,
+        "transfer_history": 4
+      },
+      "total": 74
+    }
+  },
   "domain_surfaces": {
     "derivatives": {
       "adapter_domain": "derivatives",

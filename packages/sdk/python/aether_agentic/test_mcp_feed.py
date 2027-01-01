@@ -179,3 +179,81 @@ def test_mapping_matches_the_node_sdk(case):
     else:
         with pytest.raises(ValueError):
             mapped()
+
+
+def _refusal(code, **headers):
+    from email.message import Message
+    from io import BytesIO
+    from urllib.error import HTTPError
+
+    message = Message()
+    for name, value in headers.items():
+        message[name.replace("_", "-")] = value
+    return HTTPError("https://x", code, "refused", message, BytesIO(b""))
+
+
+@pytest.mark.parametrize(("answers", "waits", "reads"), [
+    ([_refusal(429, Retry_After="2"), None], [2.0], 2),
+    ([_refusal(503), _refusal(429), None], [1.0, 2.0], 3),
+    ([_refusal(429, Retry_After="3600")], [], None),
+    ([_refusal(403)], [], None),
+    ([_refusal(429, Retry_After="1")] * 3, [1.0, 1.0], None),
+])
+def test_a_public_reader_waits_out_a_short_limit_and_reports_a_long_one(monkeypatch, answers, waits, reads):
+    from io import BytesIO
+    from urllib.error import HTTPError
+
+    from aether_agentic import public_feeds
+
+    left, slept = list(answers), []
+    page = {"markets": [{"ticker": "KX-1", "updated_time": "2026-01-01T00:00:00Z", "volume_fp": "5.00",
+                         "open_interest_fp": "2.00", "last_price_dollars": "0.5"}]}
+
+    def answer(_request, timeout):
+        error = left.pop(0)
+        if error:
+            raise error
+        return BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(public_feeds, "urlopen", answer)
+    monkeypatch.setattr(public_feeds.time, "sleep", slept.append)
+    if reads:
+        event, = public_feeds.pull_public("kalshi", tenant_id="x")
+        assert event["metrics"]["contracts"] == "5.00" and not left
+    else:
+        with pytest.raises(HTTPError):
+            public_feeds.pull_public("kalshi", tenant_id="x")
+    assert slept == waits
+
+
+def test_only_the_advisory_reader_sends_its_own_token_and_never_after_a_redirect(monkeypatch):
+    from io import BytesIO
+
+    from aether_agentic import public_feeds
+    from aether_agentic.settings import use_settings
+
+    sent = []
+    monkeypatch.setattr(public_feeds, "urlopen", lambda request, timeout: sent.append(request) or BytesIO(
+        b'{"markets": []}' if "kalshi" in request.full_url else b"[]"))
+    with use_settings({"GITHUB_ADVISORIES_TOKEN": "secret"}):
+        public_feeds.pull_public("advisories", tenant_id="x")
+        public_feeds.pull_public("kalshi", tenant_id="x")
+    with use_settings({}):
+        public_feeds.pull_public("advisories", tenant_id="x")
+    assert [request.get_header("Authorization") for request in sent] == ["Bearer secret", None, None]
+    assert "Authorization" not in sent[0].headers  # the part that a redirect carries on
+
+
+def test_every_reader_is_in_the_catalog_once():
+    from aether_agentic.catalog import reader_catalog
+    from aether_agentic.feed_workflows import SNAPSHOT_READERS
+    from aether_agentic.public_feeds import PUBLIC_SOURCES
+
+    catalog = reader_catalog()
+    names = [item["reader"] for item in catalog]
+    assert len(names) == len(set(names)) and names == sorted(names)
+    assert {name for name in names if name.startswith("public_snapshot:")} == {
+        f"public_snapshot:{name}" for name in PUBLIC_SOURCES}
+    access = {item["reader"]: item["access"] for item in catalog}
+    assert access["account_history:kraken"] == "credential" and access["account_history:gmx"] == "address"
+    assert access["public_stream:bybit_liquidations"] == "public" and SNAPSHOT_READERS

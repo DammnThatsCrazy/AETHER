@@ -20,6 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 BACKEND_ROOT = ROOT / "services" / "api"
+SDK_ROOT = ROOT / "packages" / "sdk" / "python"
 OUTPUT = ROOT / "docs" / "_generated" / "financial-capability-matrix.json"
 
 
@@ -30,10 +31,13 @@ def read_version() -> str:
 
 
 def main() -> int:
-    if str(BACKEND_ROOT) not in sys.path:
-        sys.path.insert(0, str(BACKEND_ROOT))
+    for folder in (BACKEND_ROOT, SDK_ROOT):
+        if str(folder) not in sys.path:
+            sys.path.append(str(folder))
     try:
+        from aether_agentic.catalog import reader_catalog
         from shared.certification.capability_records import (
+            build_collector_records,
             build_financial_capability_matrix,
         )
         from shared.certification.registry import import_errors, iter_financial_descriptors
@@ -52,6 +56,7 @@ def main() -> int:
         "version": read_version(),
         "generated_from": "services/api/shared/certification/capability_records.py",
         **matrix,
+        "collectors": build_collector_records(reader_catalog()),
     }
     payload["summary"]["import_errors"] = import_errors()
 

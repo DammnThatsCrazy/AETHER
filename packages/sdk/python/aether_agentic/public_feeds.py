@@ -1,4 +1,4 @@
-"""Small, credential-free public reads that exercise the same mapper as MCP.
+"""Small public reads that exercise the same mapper as MCP. None needs a credential.
 
 These are explicitly bounded snapshots or recent windows, never historical
 completeness claims. Endpoints and read arguments are fixed by the reader.
@@ -12,9 +12,12 @@ from datetime import datetime, timezone
 import re
 from decimal import Decimal
 from typing import Any
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from aether_agentic.http_reads import ATTEMPTS, MAX_WAIT, _pause
 from aether_agentic.mcp_feed import MCPFeed
+from aether_agentic.settings import settings
 
 
 @dataclass(frozen=True)
@@ -173,6 +176,25 @@ PUBLIC_SOURCES = {
 }
 
 
+def _read(build) -> bytes:
+    """One bounded read. A short pause the provider asks for is waited out, a long one is reported."""
+    limit = 16 * 1024 * 1024
+    for attempt in range(ATTEMPTS):
+        try:
+            with urlopen(build(), timeout=20) as response:
+                raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError("public response exceeds size limit")
+            return raw
+        except HTTPError as error:
+            error.close()
+            wait = _pause(error, attempt)
+            if error.code not in {429, 503} or attempt + 1 == ATTEMPTS or wait > MAX_WAIT:
+                raise
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def pull_public(name: str, *, tenant_id: str) -> list[dict[str, Any]]:
     """One snapshot, the returned Bitcoin blocks, 24 hours of funding or seven daily samples."""
     source = PUBLIC_SOURCES[name]
@@ -180,15 +202,17 @@ def pull_public(name: str, *, tenant_id: str) -> list[dict[str, Any]]:
     if name == "funding":
         body = json.dumps({"type": "fundingHistory", "coin": "ETH",
                            "startTime": int(time.time() - 86400) * 1000}).encode()
-    request = Request(source.url, data=body, headers={
-        "User-Agent": "Aether-observer/1.0", "Content-Type": "application/json",
-    })
-    limit = 16 * 1024 * 1024
-    with urlopen(request, timeout=20) as response:
-        raw = response.read(limit + 1)
-    if len(raw) > limit:
-        raise ValueError("public response exceeds size limit")
-    data = json.loads(raw, parse_float=Decimal)
+
+    def build() -> Request:
+        request = Request(source.url, data=body, headers={
+            "User-Agent": "Aether-observer/1.0", "Content-Type": "application/json",
+        })
+        if name == "advisories" and (token := settings.get("GITHUB_ADVISORIES_TOKEN")):
+            # GitHub refuses or limits anonymous reads from shared addresses. Never sent after a redirect.
+            request.add_unredirected_header("Authorization", "Bearer " + token)
+        return request
+
+    data = json.loads(_read(build), parse_float=Decimal)
     if name == "kraken":
         if data.get("error"):
             raise ValueError("Kraken returned an error")
