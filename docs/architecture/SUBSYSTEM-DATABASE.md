@@ -731,6 +731,8 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20270104_source_operations` creates `source_inventory_snapshots`, gives equivalence keys a start and an
   end, and indexes the graph mutation ledger by source event.
 - `20270105_collector_health` creates `collector_health`, what a collector at the tenant says about itself.
+- `20270106_kyber_agent_grants` creates `kyber_agent_grants`, the types of change the owner lets the platform
+  agent make without asking: who gave each, on what record, and when and why it ended (`legal`, preserve).
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

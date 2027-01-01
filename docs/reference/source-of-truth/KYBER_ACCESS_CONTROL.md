@@ -326,7 +326,7 @@ re-authentication) guards the high-impact action classes.
 ## 9. The platform agent
 
 Olympus runs one agent for the owner. It can see the whole system and change
-nothing on its own. It has no Google account, session, passkey or step-up.
+nothing the owner has not approved, one change or one type of change at a time. It has no Google account, session, passkey or step-up.
 
 **One key.** A founder with a fresh step-up connects it at `/platform-agent`
 (`POST /v1/kyber/agent/keys`). The key is shown once, stored as a hash and sent
@@ -362,13 +362,40 @@ Aether cannot carry out an outside operation. The agent's host claims the
 approval, does the work with its own credentials and reports the result, so
 those records are the host's word.
 
+**Standing permissions.** The owner may let the agent make one type of change
+without asking, once it has made at least one that worked. There is no score and
+no set number: `GET /v1/kyber/agent/record` counts how each type went and says
+who confirmed it (Aether's own checks, only Aether's reply, or the agent's host),
+and the owner judges.
+
+- The type comes from Aether, not the agent: the route, the command type, or for
+  an outside change everything that sets its reach. A merge into `development`
+  and one into `main` are different types, and so is each deployment environment.
+  Other outside operations, raw customer reads and routes that take any path have
+  no type, so they are asked for every time.
+- Giving one needs a founder's fresh step-up (`POST /v1/kyber/agent/permissions`).
+  Withdrawing needs none (`.../permissions/{grant_id}/withdraw`). It covers every
+  customer, belongs to one key, and ends when that key is revoked or the founder
+  who gave it stops being one.
+- Aether then approves a matching change as it is filed. The approval is the same
+  as any other: that exact change, once, within 24 hours.
+- Aether messages the operator tenant's notification channels as each one starts,
+  without going through the agent. With no channel set up, the alert is only
+  stored and the change shows at `/platform-agent`.
+- One change that ends `failed` or `unknown`, or whose command fails its checks,
+  withdraws the permission and sends an urgent message. While one is `unverified`, or has run for over an hour, the
+  permission rests and the owner is asked.
+- A change approved under a permission that has since ended goes back to the
+  owner instead of running.
+
 **Never, even with an approval** (`never_allowed`): sign-in, workforce, devices,
 emergency access, the agent's own keys and approvals, API and proof keys, break-glass,
 credentials, webhooks, roles and members. Changes outside `/v1/kyber/**` and
 `/v1/admin/**` are refused too. An agent that could reach these could stop
 needing the owner.
 
-Keys and actions are kept in `kyber_agent_keys` and `kyber_agent_actions`
+Keys, actions and permissions are kept in `kyber_agent_keys`,
+`kyber_agent_actions` and `kyber_agent_grants`
 (`retention_class: legal`), and every transition is written to the audit ledger.
 `KYBER_WORKFORCE_IDENTITY_ENABLED=false` turns the agent off with the rest of
 Kyber sign-in; the pilot lane deploys that way.

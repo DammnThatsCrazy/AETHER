@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
@@ -64,6 +64,10 @@ class AgentAction(BaseModel):
     evidence: dict[str, Any] = Field(default_factory=dict)
     digest: str
     idempotency_key: str
+    #: What kind of change this is, in Aether's words. None can never be granted.
+    change_type: Optional[str] = None
+    #: The standing permission that approved it, when the owner was not asked.
+    grant_id: Optional[str] = None
     action_class: int = 0
     #: True when the owner must confirm with a fresh sign-in, not only a session.
     needs_confirmation: bool = False
@@ -78,6 +82,25 @@ class AgentAction(BaseModel):
     outcome: dict[str, Any] = Field(default_factory=dict)
 
 
+class AgentGrant(BaseModel):
+    """The owner's standing yes to one type of change, for one key, until withdrawn."""
+
+    grant_id: str = Field(default_factory=lambda: _id("kag"))
+    tenant_id: str = PLATFORM_TENANT
+    key_id: str
+    change_type: str
+    environment: str
+    granted_by: str
+    note: str = ""
+    #: The record the owner saw when they decided.
+    record: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = Field(default_factory=now_iso)
+    revoked_at: Optional[str] = None
+    #: An owner, or "aether" when a change made under it went wrong.
+    revoked_by: Optional[str] = None
+    revoke_reason: Optional[str] = None
+
+
 @dataclass
 class AgentCaller:
     """The authenticated agent on one request. Set only by the admission gate."""
@@ -90,3 +113,4 @@ class AgentCaller:
     preparing: bool = False
     #: Where the approved command ended, when the request ran one.
     command_status: Optional[str] = None
+    failed_checks: list[str] = field(default_factory=list)

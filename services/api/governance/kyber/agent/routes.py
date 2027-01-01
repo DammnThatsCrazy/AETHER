@@ -19,7 +19,7 @@ from ..access.dependencies import KyberAccessContext, require_kyber_access
 from ..access.disclosure import DisclosureLevel
 from .contracts import OWNER_ROLE_TEMPLATE, AgentAction, AgentCaller, AgentKey
 from .gate import describe_request
-from .service import agent_service, external_digest, request_digest
+from .service import agent_service, external_change_type, external_digest, request_digest
 
 router = APIRouter(prefix="/v1/kyber/agent", tags=["Kyber Agent"])
 
@@ -67,6 +67,12 @@ class SubmitAction(BaseModel):
 class Decision(BaseModel):
     digest: str = Field(min_length=64, max_length=64)
     note: Optional[str] = Field(default=None, max_length=2000)
+
+
+class GivePermission(BaseModel):
+    key_id: str = Field(min_length=1, max_length=64)
+    change_type: str = Field(min_length=3, max_length=2000)
+    note: str = Field(default="", max_length=2000)
 
 
 class ExternalResult(BaseModel):
@@ -130,6 +136,43 @@ async def revoke_key(
         await agent_service.revoke_key(key_id, revoked_by=_owner(request, context)))).to_dict()
 
 
+# ── Standing permissions: what the agent has earned ─────────────────────────
+
+
+@router.get("/record")
+async def read_record(
+    request: Request,
+    context: KyberAccessContext = Depends(
+        require_kyber_access(APPROVE, disclosure=_D1, action_class=ACTION_CLASS_READ)),
+) -> dict:
+    """How each type of change has gone, and which the agent may make without asking."""
+    _owner(request, context)
+    return APIResponse(data=await agent_service.record()).to_dict()
+
+
+@router.post("/permissions")
+async def give_permission(
+    request: Request, body: GivePermission,
+    context: KyberAccessContext = Depends(
+        require_kyber_access(MANAGE, disclosure=_D1, action_class=ACTION_CLASS_HIGH_IMPACT)),
+) -> dict:
+    """Let the agent make one type of change without asking, until it is withdrawn."""
+    grant = await agent_service.give_grant(
+        key_id=body.key_id, change_type=body.change_type, owner_id=_owner(request, context), note=body.note)
+    return APIResponse(data=grant.model_dump(exclude={"tenant_id"})).to_dict()
+
+
+@router.post("/permissions/{grant_id}/withdraw")
+async def withdraw_permission(
+    request: Request, grant_id: str,
+    context: KyberAccessContext = Depends(
+        require_kyber_access(APPROVE, disclosure=_D1, action_class=ACTION_CLASS_RECOMPUTE)),
+) -> dict:
+    """Make the agent ask again, now. Needs no fresh sign-in: stopping must be easy."""
+    grant = await agent_service.revoke_grant(grant_id, owner_id=_owner(request, context))
+    return APIResponse(data=grant.model_dump(exclude={"tenant_id"})).to_dict()
+
+
 # ── Actions: the agent asks, the owner answers ──────────────────────────────
 
 
@@ -152,6 +195,7 @@ async def submit_action(
         x = body.external
         fields |= {"kind": "external", "external": x.model_dump(),
                    "digest": external_digest(x.operation, x.target, x.params),
+                   "change_type": external_change_type(x.operation, x.target, x.params),
                    # A merge can be reverted. Anything else, such as a deploy,
                    # is confirmed with a fresh sign-in.
                    "needs_confirmation": x.operation != "github.merge"}

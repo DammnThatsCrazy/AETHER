@@ -7720,6 +7720,24 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: true
 
+  # The owner's standing permissions for the agent: given, why, and withdrawn.
+  - resource_type: kyber_agent_grants
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: legal
+    delete_behavior: preserve
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: true
+
   # Every allow/deny on a Kyber route, linked to a security_policy_decisions
     # row. This is the evidence a scope-leak investigation reads first.
   - resource_type: kyber_access_decisions
