@@ -32,14 +32,15 @@ async def refresh_window(worker: ReceiptWorker, start, end, *, scheduled: bool =
         and (chain := chain_id(r.get("chain_id")))
     }
     found = {key: at for key, at in reported.items() if key[0] in worker.policy.chains}
-    counts = Counter()
+    counts, read = Counter(), {}
     if scheduled:
         # The stored policy is all a tenant approves, so a network it left no longer counts.
         counts["unsupported"] = await worker.retire(reported.keys() - found.keys())
-        settled = await worker.settled(found)
+        settled, read = await worker.settled(found)
         counts["settled"] = len(settled)
         found = found.keys() - settled
-    for chain, tx in sorted(found):
+    # The longest unread comes first, so a pass that runs out of time never starves the rest.
+    for chain, tx in sorted(found, key=lambda key: (read.get(key, ""), key)):
         proof = await worker.refresh(tx, chain)
         counts[proof["status"]] += 1
         if proof["status"] == "finalized" and "usd" not in proof:

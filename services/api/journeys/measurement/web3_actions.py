@@ -7,6 +7,8 @@ not clearly match stays ``unsupported``; nothing is estimated from the client.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -195,7 +197,46 @@ def check_evm(rule: Rule, leg: dict) -> dict:
 
 # ── Solana ───────────────────────────────────────────────────────────────────
 
-async def solana_leg(rpc, signature: str) -> dict:
+_METADATA = "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"  # Metaplex Token Metadata
+_DIGITS = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def _key_bytes(address: str) -> bytes:
+    number = 0
+    for character in address:
+        number = number * 58 + _DIGITS.index(character)
+    return number.to_bytes(32, "big")
+
+
+def _metadata_account(mint: str, keys: list[str]) -> str | None:
+    """The account of this transaction that holds the token's metadata. Its address is derived from the mint."""
+    known, program = {_key_bytes(key): key for key in keys}, _key_bytes(_METADATA)
+    for bump in range(255, -1, -1):
+        seeds = b"metadata" + program + _key_bytes(mint) + bytes([bump]) + program + b"ProgramDerivedAddress"
+        if found := known.get(hashlib.sha256(seeds).digest()):
+            return found
+    return None
+
+
+def verified_collection(account: dict | None, mint: str) -> bytes | None:
+    """The collection that a token's metadata proves. Anybody can claim one, so only a verified one counts."""
+    if not account or account["owner"] != _METADATA:
+        return None
+    data = base64.b64decode(account["data"][0])
+    require(data[0] == 4 and data[33:65] == _key_bytes(mint))  # MetadataV1 of this token
+    at = 65
+    for _ in range(3):  # name, symbol and address of the description
+        at += 4 + int.from_bytes(data[at:at + 4], "little")
+    at += 2  # seller fee
+    at += 1 + (4 + 34 * int.from_bytes(data[at + 1:at + 5], "little") if data[at:at + 1] == b"\1" else 0)  # creators
+    at += 2  # primary sale, mutable
+    for _ in range(2):  # edition nonce, token standard
+        at += 1 + (data[at:at + 1] == b"\1")
+    # Older tokens end here, cut short or padded with zeros.
+    return data[at + 2:at + 34] if data[at:at + 2] == b"\1\1" else None
+
+
+async def solana_leg(rpc, signature: str, mints: bool = False) -> dict:
     """One finalized transaction. The fee payer is the wallet that acted."""
     async def read(method, *args):
         response = await rpc.execute(SOLANA, method, list(args), vm_type="solana")
@@ -214,44 +255,36 @@ async def solana_leg(rpc, signature: str) -> dict:
     keys = [a["pubkey"] for a in message["accountKeys"]]
     require(bool(message["accountKeys"][0]["signer"]) and type(tx["blockTime"]) is int)
 
-    named: set[str] = set()
-
-    def names(value):
-        if isinstance(value, str):
-            named.add(value)
-        elif isinstance(value, dict):
-            for child in value.values():
-                names(child)
-        elif isinstance(value, list):
-            for child in value:
-                names(child)
-
     inner = [i for group in meta.get("innerInstructions") or [] for i in group["instructions"]]
     steps = [*message["instructions"], *inner]
-    for step in steps:
-        names([step.get("programId"), step.get("accounts"), (step.get("parsed") or {}).get("info")
-               if isinstance(step.get("parsed"), dict) else None])
-
+    programs: dict[str, set[str]] = {}
+    for step in message["instructions"]:
+        programs.setdefault(step["programId"], set()).update(step.get("accounts") or ())
+    stakes = [(info["stakeAccount"], info["voteAccount"], info["stakeAuthority"]) for step in steps
+              if step.get("program") == "stake" and isinstance(step.get("parsed"), dict)
+              and step["parsed"].get("type") == "delegate" and (info := step["parsed"]["info"])]
     # Who holds each token account of this transaction.
     accounts = {keys[row["accountIndex"]]: (row.get("owner"), row["mint"])
                 for side in ("preTokenBalances", "postTokenBalances") for row in meta.get(side) or []
                 if "accountIndex" in row}
-    transfers: list[tuple[str | None, str | None, str | None, int]] = []
-    for step in steps:
+    # Payer, payee, token, units and, for a payment outside any program, the account it went to.
+    transfers: list[tuple[str | None, str | None, str | None, int, str | None]] = []
+    for at, step in enumerate(steps):
         parsed = step.get("parsed")
         if not isinstance(parsed, dict) or not str(parsed.get("type")).startswith("transfer"):
             continue
         info = parsed.get("info") or {}
         if "source" not in info or "destination" not in info:
             continue
+        target = info["destination"] if at < len(message["instructions"]) else None
         if step.get("program") == "system":
-            transfers.append((info["source"], info["destination"], None, int(info["lamports"])))
+            transfers.append((info["source"], info["destination"], None, int(info["lamports"]), target))
         elif step.get("program") in {"spl-token", "spl-token-2022"}:
             payer, mint = accounts.get(info["source"], (None, None))
             payee, paid = accounts.get(info["destination"], (None, None))
             if mint is not None and mint == paid:
                 units = info["amount"] if "amount" in info else info["tokenAmount"]["amount"]
-                transfers.append((payer, payee, mint, int(units)))
+                transfers.append((payer, payee, mint, int(units), target))
 
     def holdings(side) -> dict[tuple[str, str], int]:
         totals: dict[tuple[str, str], int] = {}
@@ -263,16 +296,25 @@ async def solana_leg(rpc, signature: str) -> dict:
     before, after = holdings("preTokenBalances"), holdings("postTokenBalances")
     lamports = {key: post - pre for key, pre, post in zip(keys, meta["preBalances"], meta["postBalances"])}
     lamports[keys[0]] += meta["fee"]  # The network fee is not part of the action.
+    # Tokens that cannot be split and that nobody held before this transaction.
+    created = {row["mint"] for row in meta.get("postTokenBalances") or []
+               if row["uiTokenAmount"]["decimals"] == 0} - {mint for _, mint in before}
+    collections = {}
+    for mint in sorted(created) if mints else ():
+        if after.get((keys[0], mint), 0) > 0 and (described := _metadata_account(mint, keys)):
+            account = (await read("sol_getAccountInfo", described, {
+                "encoding": "base64", "commitment": "finalized"}))["value"]
+            if found := verified_collection(account, mint):
+                collections[mint] = found
     return {
-        "tx": signature, "sender": keys[0], "named": named & set(keys), "lamports": lamports,
+        "tx": signature, "sender": keys[0], "lamports": lamports,
         "transfers": transfers,
-        "programs": {step.get("programId") for step in message["instructions"]},
+        # What each program was given when the transaction called it.
+        "programs": programs, "stakes": stakes,
         "tokens": {key: after.get(key, 0) - before.get(key, 0) for key in before.keys() | after.keys()},
         "decimals": {row["mint"]: row["uiTokenAmount"]["decimals"]
                      for side in ("preTokenBalances", "postTokenBalances") for row in meta.get(side) or []},
-        # Tokens that cannot be split and that nobody held before this transaction.
-        "created": {row["mint"] for row in meta.get("postTokenBalances") or []
-                    if row["uiTokenAmount"]["decimals"] == 0} - {mint for _, mint in before},
+        "collections": collections,
         "block_hash": str(tx["slot"]), "confirmations": 1,
         "time": datetime.fromtimestamp(tx["blockTime"], timezone.utc).isoformat(),
     }
@@ -280,15 +322,13 @@ async def solana_leg(rpc, signature: str) -> dict:
 
 def check_solana(rule: Rule, leg: dict) -> dict:
     sender, token = leg["sender"], rule.asset.token
-    if rule.kind != "transfer":
-        require(rule.contract in (leg["programs"] if rule.kind == "swap" else leg["named"]), "unsupported")
     if token is not None and token in leg["decimals"]:
         require(leg["decimals"][token] == rule.asset.decimals)
     spent = -(leg["lamports"][sender] if token is None else leg["tokens"].get((sender, token), 0))
     if rule.kind == "transfer":
         got = leg["lamports"].get(rule.contract, 0) if token is None else leg["tokens"].get((rule.contract, token), 0)
         # Others can pay in the same transaction, so the wallet's own transfer has to be there.
-        sent = [units for payer, payee, moved, units in leg["transfers"]
+        sent = [units for payer, payee, moved, units, _ in leg["transfers"]
                 if (payer, payee, moved) == (sender, rule.contract, token) and units > 0]
         require(bool(sent) and got > 0, "unsupported")
         require(len(sent) == 1, "ambiguous_transfer")
@@ -297,9 +337,20 @@ def check_solana(rule: Rule, leg: dict) -> dict:
     received = {mint: units for (owner, mint), units in leg["tokens"].items()
                 if owner == sender and mint != token and units > 0}
     if rule.kind == "mint":
-        count = sum(units for mint, units in received.items() if mint in leg["created"])
+        count = sum(units for mint, units in received.items() if leg["collections"].get(mint) == _key_bytes(rule.contract))
         require(count > 0, "unsupported")
         return {"units": max(0, spent), "index": None, "quantity": str(count)}
+    if rule.kind == "stake" and token is None and rule.contract not in leg["programs"]:
+        # A validator. What counts is what reached the stake accounts that the wallet delegated to it.
+        staked = sum(leg["lamports"][account] for account in {
+            account for account, validator, owner in leg["stakes"] if (validator, owner) == (rule.contract, sender)})
+        require(staked > 0 and spent > 0, "unsupported")
+        return {"units": min(staked, spent), "index": None}
+    require(rule.contract in leg["programs"], "unsupported")
+    # A payment beside the program, such as a tip or a gift, is not part of the action.
+    spent -= sum(units for payer, payee, moved, units, target in leg["transfers"]
+                 if target and payer == sender != payee and moved == token
+                 and target not in leg["programs"][rule.contract])
     require(spent > 0, "unsupported")
     found: dict[str, Any] = {"units": spent, "index": None}
     if rule.kind == "swap":

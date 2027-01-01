@@ -216,11 +216,11 @@ class ReceiptWorker:
         self.valuations = valuations or ValuationService()
         self.observations = observations or Web3ObservationRepository()
 
-    async def _leg(self, chain: str, confirmed: int, tx: str, with_value: bool = False) -> dict:
+    async def _leg(self, chain: str, confirmed: int, tx: str, with_value: bool = False, mints: bool = False) -> dict:
         rpc = await self.gateway(self.tenant, chain)
         try:
             if chain == SOLANA:
-                return await solana_leg(rpc, tx)
+                return await solana_leg(rpc, tx, mints)
             return await receipt(rpc, int(chain), confirmed, tx, with_value)
         finally:
             await rpc.close()
@@ -296,20 +296,23 @@ class ReceiptWorker:
             goal=route.bridge_goal,
         )
 
-    async def settled(self, found: dict[tuple[str, str], datetime]) -> set[tuple[str, str]]:
-        """Transactions this policy already decided at least an hour after they were reported.
+    async def settled(self, found: dict[tuple[str, str], datetime]
+                      ) -> tuple[set[tuple[str, str]], dict[tuple[str, str], str]]:
+        """Transactions this policy already decided at least an hour after they were reported, and when each was read.
 
         A fork that late is not expected. One without a price is read again in case a quote arrives.
         """
         ids = {evidence_id(self.tenant, chain, tx): (chain, tx) for chain, tx in found}
-        done = set()
+        done, read = set(), {}
         for row in await self.observations.for_tenant(self.tenant).find_by_ids(ids):
             proof, chain_tx = row.get("observation") or {}, ids.get(row.get("observation_id"))
+            if chain_tx:
+                read[chain_tx] = row["observed_at"]
             if (chain_tx and proof.get("policy") == self.rules
                     and (proof["status"] in {"failed", "unsupported"} or "usd" in proof)
                     and datetime.fromisoformat(row["observed_at"]) - found[chain_tx] >= _SETTLED):
                 done.add(chain_tx)
-        return done
+        return done, read
 
     async def retire(self, left: set[tuple[str, str]]) -> int:
         """Stop counting actions on networks the policy no longer names. Returns how many."""
@@ -331,7 +334,8 @@ class ReceiptWorker:
         proof = {"tx": tx, "chain": chain, "policy": self.rules}
         try:
             native = any(rule.chain == chain and rule.asset.token is None for rule in self.policy.actions)
-            leg = await self._leg(chain, self.policy.confirmations(chain), tx, native)
+            mints = any(rule.chain == chain and rule.kind == "mint" for rule in self.policy.actions)
+            leg = await self._leg(chain, self.policy.confirmations(chain), tx, native, mints)
             proof.update(sender=leg["sender"], time=leg["time"], block_hash=leg["block_hash"],
                          confirmations=leg["confirmations"])
             await self._match(chain, leg, proof)

@@ -34,11 +34,11 @@ source_hashes:
   "services/api/ingestion/silver/projectors/web3_transaction_projector.py": "sha256:9287844517eb3188416dd7c926f35425d000d975241c47c7d3c0206222658ba0"
   "services/api/intelligence/analytics_automation/routes.py": "sha256:34c1df9875d972f67e098fa207f90408f63d7fc17a4f9e820cec5d6d2d48b945"
   "services/api/journeys/campaign/web3_finance.py": "sha256:8eebccb6368f93e23cb42dd6dadb824171c1454de59da72e37389e604447413d"
-  "services/api/journeys/measurement/refresh_web3.py": "sha256:ab58ae8ebeaeeb70958727144da08d59699ffce5fdacfea2490b819a7f9b95ec"
-  "services/api/journeys/measurement/web3_actions.py": "sha256:a71694699ac0d0642fe017701afb84cca40091235a3961e2a0c6f85f0c41dbe3"
+  "services/api/journeys/measurement/refresh_web3.py": "sha256:c6405818480aac1a59803c9295dbe341a54c151e177f33c7cd6d47a7b13ee612"
+  "services/api/journeys/measurement/web3_actions.py": "sha256:5a102041a982147ff5e6c90efb182566227bd3cc1c0f6bcc072962716a083c79"
   "services/api/journeys/measurement/web3_campaign.py": "sha256:b8e66ff50b604f464eadc96de433c97bfd3e80312c0affb2f671cb8f85605a1c"
   "services/api/journeys/measurement/web3_policy.py": "sha256:fd799e0cc7edb29875aa8d9854464eee73a4be28f59058e3761ad50ac0bc6ccf"
-  "services/api/journeys/measurement/web3_receipts.py": "sha256:db507ea02a8ec0b8182ec0a1181eb7d03b6c88bea608c0806a0333a067888713"
+  "services/api/journeys/measurement/web3_receipts.py": "sha256:6c5d5d82f9e7d8b6dc344b2a6986053a6cb3e7adf1f5760c60c94461768af558"
   "services/api/tests/campaign/test_web3_campaign_snapshot.py": "sha256:25cb6d0075fe91fb31e8461b21a87fcd55ef4b5952b6b6752aefc50b74eabe47"
   "services/api/value/valuation/repositories.py": "sha256:cf480e983492a1134e8890af372e98bb7c76107c8bde89c2d328c70ed73e35bc"
 ---
@@ -53,8 +53,8 @@ the campaign whose click led to it.
 |---|---|---|
 | Transfer | Recipient address | Units of the asset that reached the recipient |
 | Swap | Router or program address | Units of the asset the wallet paid in |
-| Mint | Collection address | What the wallet paid. A free mint counts with no volume |
-| Stake | Staking contract, or a validator on Solana | Units of the asset the wallet locked |
+| Mint | Collection address. On Solana, the verified collection in the token's Metaplex metadata | What the wallet paid. A free mint counts with no volume |
+| Stake | Staking contract. On Solana, a staking program or a validator's vote account | Units of the asset the wallet locked |
 | Bridge | One direction of a deBridge Gate route between two EVM networks | Source principal, matched to the delivery |
 
 Transfers, swaps, mints and stakes work on EVM networks and on Solana. The
@@ -265,8 +265,10 @@ and verifies that a stored proof for the linked chain is visible.
   sender on the chain is a bundler.
 - On Solana a transfer counts only when the transaction holds one transfer from
   the wallet to the recipient. The fee payer is taken as the wallet. A sponsored transaction is
-  therefore not credited to the person who signed it. Metaplex Core assets and
-  compressed NFTs are not recognized as mints.
+  therefore not credited to the person who signed it. Metaplex Core assets,
+  Token-2022 collections and compressed NFTs are not recognized as mints.
+- A swap or stake on Solana leaves out transfers that the wallet makes beside the
+  approved program, such as a tip.
 - Rent paid to open a Solana token account counts as part of what the wallet
   spent. A refund that an EVM router sends in the network's coin is not visible
   in a receipt, so the amount paid can read high.

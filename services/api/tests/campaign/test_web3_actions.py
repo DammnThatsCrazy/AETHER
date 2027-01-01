@@ -1,6 +1,8 @@
 """Swaps, mints, stakes, native transfers and Solana. Provider responses are in-process fixtures."""
 
+import base64
 import copy
+import hashlib
 import json
 from decimal import Decimal
 
@@ -10,6 +12,7 @@ from pydantic import ValidationError
 from graph.onchain.rpc_gateway import RPCGateway
 from journeys.measurement.refresh_web3 import refresh_window
 from journeys.measurement.repositories import activity_repo, touchpoint_repo
+from journeys.measurement import web3_actions
 from journeys.measurement.web3_actions import SOLANA, TRANSFER, _GENESIS, _SINGLE, _UNWRAPPED
 from journeys.measurement.web3_campaign import campaign_wallets, wallet_history
 from journeys.measurement.web3_receipts import Policy, ReceiptWorker
@@ -59,9 +62,22 @@ class EVM:
         pass
 
 
+def b58(value):
+    number, text = int.from_bytes(value, "big"), ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = web3_actions._DIGITS[digit] + text
+    return text
+
+
+def account(owner):
+    """The token account of an owner."""
+    return b58(hashlib.sha256(owner.encode()).digest())
+
+
 def sends(source, target, units, token=True):
     """One parsed transfer, as the node describes it."""
-    info = ({"source": "account-" + source, "destination": "account-" + target, "amount": str(units)} if token
+    info = ({"source": account(source), "destination": account(target), "amount": str(units)} if token
             else {"source": source, "destination": target, "lamports": units})
     return {"program": "spl-token" if token else "system", "programId": SOL_PROGRAM,
             "parsed": {"type": "transfer", "info": info}}
@@ -82,13 +98,30 @@ class Solana:
                      "innerInstructions": []},
             "transaction": {"signatures": [SIGNATURE], "message": {
                 "accountKeys": [{"pubkey": SOL_WALLET, "signer": True}, {"pubkey": SOL_PROGRAM, "signer": False},
-                                *({"pubkey": "account-" + owner, "signer": False} for owner in TOKEN_ACCOUNTS)],
+                                *({"pubkey": account(owner), "signer": False} for owner in TOKEN_ACCOUNTS)],
                 "instructions": [{"programId": SOL_PROGRAM, "accounts": [SOL_WALLET], "data": ""}], **message}},
         }
-        self.genesis = _GENESIS
+        self.genesis, self.metadata = _GENESIS, {}
+
+    def describe(self, mint, collection, verified=1, owner=web3_actions._METADATA):
+        """Give a token the metadata account that names its collection."""
+        raw, program = web3_actions._key_bytes, web3_actions._key_bytes(web3_actions._METADATA)
+        address = b58(hashlib.sha256(b"metadata" + program + raw(mint) + b"\xfe" + program
+                                     + b"ProgramDerivedAddress").digest())
+        text = b"".join(len(t).to_bytes(4, "little") + t for t in (b"Name", b"N", b"https://x.test/1"))
+        creators = b"\1" + (1).to_bytes(4, "little") + raw(SOL_WALLET) + b"\1\x64"
+        data = (b"\4" + raw(SOL_OTHER) + raw(mint) + text + b"\0\0" + creators + b"\0\1" + b"\1\xff" + b"\1\0"
+                + (b"\1" + bytes([verified]) + raw(collection) if collection else b""))
+        self.metadata[address] = {"owner": owner, "data": [base64.b64encode(data).decode(), "base64"]}
+        self.tx["transaction"]["message"]["accountKeys"].append({"pubkey": address, "signer": False})
+        for side in ("preBalances", "postBalances"):
+            self.tx["meta"][side].append(0)
+        return self
 
     async def execute(self, chain, method, params, vm_type="evm"):
         assert chain == SOLANA and vm_type == "solana"
+        if method == "sol_getAccountInfo":
+            return {"result": {"value": self.metadata[params[0]]}}
         return {"result": self.genesis if method == "sol_getGenesisHash" else self.tx}
 
     async def close(self):
@@ -218,8 +251,15 @@ async def test_solana_swap_mint_stake_and_transfer():
     stake = await read(Solana([], [], (2_000_005_000, 1_000_000_000)), {**coin, "kind": "stake"})
     assert (stake["kind"], stake["amount"]) == ("stake", "1.000000000")
     minted = {**coin, "kind": "mint"}
-    assert (await read(Solana([], [(SOL_WALLET, SOL_MINT, 1, 0)]), minted))["quantity"] == "1"
-    resale = Solana([(SOL_OTHER, SOL_MINT, 1, 0)], [(SOL_WALLET, SOL_MINT, 1, 0)])
+    def made(*described, before=()):
+        return Solana(list(before), [(SOL_WALLET, SOL_MINT, 1, 0)]).describe(SOL_MINT, *described)
+
+    assert (await read(made(SOL_PROGRAM), minted))["quantity"] == "1"
+    # Naming the collection somewhere in the transaction proves nothing about the token.
+    assert (await read(Solana([], [(SOL_WALLET, SOL_MINT, 1, 0)]), minted))["status"] == "unsupported"
+    for described in ((SOL_OTHER,), (None,), (SOL_PROGRAM, 0), (SOL_PROGRAM, 1, SOL_OTHER)):
+        assert (await read(made(*described), minted))["status"] == "unsupported"
+    resale = made(SOL_PROGRAM, before=[(SOL_OTHER, SOL_MINT, 1, 0)])
     assert (await read(resale, minted))["status"] == "unsupported"
     paid = Solana(HELD, [(SOL_WALLET, SOL_USDC, 7_000_000, 6), (SOL_OTHER, SOL_USDC, 2_000_000, 6)],
                   instructions=[sends(SOL_WALLET, SOL_OTHER, 2_000_000)])
@@ -228,6 +268,37 @@ async def test_solana_swap_mint_stake_and_transfer():
     # A token that keeps a fee: the recipient's gain counts.
     paid.tx["transaction"]["message"]["instructions"] = [sends(SOL_WALLET, SOL_OTHER, 2_100_000)]
     assert (await read(paid, direct))["amount"] == "2.000000"
+
+
+@pytest.mark.asyncio
+async def test_solana_stake_to_a_validator_counts_what_the_stake_account_received():
+    chosen = rule("stake", chain=SOLANA, contract=SOL_OTHER, token=None, decimals=9)
+
+    async def read(validator=SOL_OTHER, authority=SOL_WALLET):
+        # Three coins leave the wallet and two of them are staked.
+        client = Solana([], [], (4_000_005_000, 1_000_000_000))
+        client.tx["transaction"]["message"]["accountKeys"][1]["pubkey"] = "stake-account"
+        client.tx["meta"]["postBalances"][1] = 2_000_000_000
+        client.tx["transaction"]["message"]["instructions"] = [
+            sends(SOL_WALLET, SOL_OTHER, 1, token=False),
+            {"program": "stake", "programId": SOL_PROGRAM, "parsed": {"type": "delegate", "info": {
+                "stakeAccount": "stake-account", "voteAccount": validator, "stakeAuthority": authority}}}]
+        return await outcome(client, chosen, chain=SOLANA, tx=SIGNATURE)
+
+    assert (await read())["amount"] == "2.000000000"
+    # Paying the validator a little is not staking with it.
+    assert (await read(validator=SOL_MINT))["status"] == "unsupported"
+    assert (await read(authority="second"))["status"] == "unsupported"
+
+
+@pytest.mark.asyncio
+async def test_solana_payments_beside_the_program_are_not_part_of_the_action():
+    client = Solana([], [(SOL_WALLET, SOL_MINT, 11, 5)], (3_000_005_000, 0))
+    client.tx["transaction"]["message"]["instructions"] = [
+        sends(SOL_WALLET, "wrapped", 1_000_000_000, token=False), sends(SOL_WALLET, "friend", 2_000_000_000, token=False),
+        {"programId": SOL_PROGRAM, "accounts": [SOL_WALLET, "wrapped"], "data": ""}]
+    coin = rule(chain=SOLANA, contract=SOL_PROGRAM, token=None, decimals=9)
+    assert (await outcome(client, coin, chain=SOLANA, tx=SIGNATURE))["amount"] == "1.000000000"
 
 
 @pytest.mark.asyncio
@@ -412,6 +483,36 @@ async def test_a_network_removed_from_the_policy_stops_counting(monkeypatch):
     # Approving the network again reads the chain again.
     await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule()])), "admin")
     assert (await check_tenant("tenant", now + timedelta(hours=2), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_unpriced_actions_never_starve_the_transactions_after_them(monkeypatch):
+    from datetime import timedelta
+
+    from journeys.measurement.web3_policy import check_tenant
+
+    _, _, build = await prepared(monkeypatch)
+    for number in "123":
+        await activity_repo.ActivityRepository().upsert(event(tx_hash="0x" + number * 64, idempotency_key=number))
+    asked = []
+
+    def slow(tenant, policy):
+        job, left = build(tenant, policy), [2]
+
+        async def refresh(tx, chain):
+            if not left[0]:
+                raise TimeoutError
+            left[0] -= 1
+            asked.append(tx)
+            return await ReceiptWorker.refresh(job, tx, chain)
+
+        job.refresh = refresh
+        return job
+
+    now = NOW + timedelta(hours=2)
+    for hour in (0, 1):
+        assert (await check_tenant("tenant", now + timedelta(hours=hour), worker=slow))["state"] == "continues"
+    assert len(set(asked)) == 4
 
 
 @pytest.mark.asyncio

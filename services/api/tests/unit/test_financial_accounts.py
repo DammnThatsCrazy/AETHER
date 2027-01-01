@@ -243,6 +243,22 @@ async def test_a_changed_record_becomes_a_correction(bridge, reports):
     assert done["sources"]["transfers"]["reports"] == 1
 
 
+async def test_a_value_that_returns_after_a_correction_is_a_new_statement(bridge, reports):
+    from actions.agentic_observability.financial_analytics import superseded
+
+    row, at = await connected(), NOW - timedelta(minutes=5)
+    for minute, amount in enumerate(("100", "99", "99", "100", "100", "99")):
+        bridge.answers["/v0/transfers"] = within([transfer(at=at, amount=amount)])
+        done = await accounts.sync("t1", row["id"], now=NOW + timedelta(minutes=minute))
+        assert done["state"] == "current"
+    stored = list({r.record_id: r for r in reports}.values())
+    assert [r.metrics["amount"] for r in stored] == ["100", "99", "100", "99"]
+    evidence = [(r.record_id, r, (NOW + timedelta(seconds=i)).isoformat()) for i, r in enumerate(stored)]
+    for known, amount in ((1, "100"), (2, "99"), (3, "100"), (4, "99")):
+        gone = superseded(evidence[:known])
+        assert [r.metrics["amount"] for key, r, _ in evidence[:known] if key not in gone] == [amount]
+
+
 async def test_a_busy_window_is_halved_and_an_impossible_one_is_named(monkeypatch, bridge, reports):
     asked = []
 

@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation
 from graph.onchain.rpc_gateway import RPCGateway
+from repositories.lake import BronzeRepository
 from repositories.repos import TenantOwnedRepository
 from shared.credentials.service import credential_service
 from shared.credentials.types import ApiKeyCredential
@@ -385,21 +386,48 @@ async def _windows(row: dict, values: dict[str, str], case: dict, start: datetim
         start = until
 
 
-async def _submit(row: dict, source: str, found: dict) -> None:
+async def _corrected(tenant: str, feed: str, records: list[str]) -> dict[str, MCPFeedObservation]:
+    """The last correction of each of these records that this connection already sent."""
+    latest: dict[str, MCPFeedObservation] = {}
+    for at in range(0, len(records), 100):
+        before = None
+        while True:
+            rows = await BronzeRepository("sdk_events").find_feed_page(
+                tenant, before=before, limit=1000, corrects=records[at:at + 100])
+            for row in rows:  # Newest first.
+                data = (row["payload"].get("properties") or {}).get("mcpFeed") or {}
+                if data.get("integration_id") == feed:
+                    latest.setdefault(data["supersedes_record_id"], MCPFeedObservation.model_validate(data))
+            if len(rows) < 1000:
+                break
+            before = (rows[-1]["created_at"], rows[-1]["id"])
+    return latest
+
+
+async def _submit(row: dict, source: str, found: list[dict]) -> None:
     from actions.agentic_observability.routes import accept_observation
 
     # Two connected accounts can hold both sides of one trade, so each connection is its own series.
-    report = {**found, "integration_id": f"account-{row['id'][:16]}-{source}", "subject": row["subject"]}
-    try:
-        await accept_observation(row["tenant_id"], MCPFeedObservation(**report))
-    except HTTPException as error:
-        if error.status_code != 409:
-            raise
-        # The provider now says something else about a record it already reported.
-        content = json.dumps(report, sort_keys=True, separators=(",", ":"))
-        await accept_observation(row["tenant_id"], MCPFeedObservation(**{
+    feed = f"account-{row['id'][:16]}-{source}"
+    corrected = await _corrected(row["tenant_id"], feed, sorted({item["record_id"] for item in found}))
+    for item in found:
+        report = {**item, "integration_id": feed, "subject": row["subject"]}
+        last = corrected.get(report["record_id"])
+        if last is None:
+            try:
+                await accept_observation(row["tenant_id"], MCPFeedObservation(**report))
+                continue
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+        # The provider now says something else about a record, maybe what it said at first.
+        # Naming the statement before it keeps a value that returns apart from its first report.
+        content = json.dumps([report, last and last.record_id], sort_keys=True, separators=(",", ":"))
+        changed = MCPFeedObservation(**{
             **report, "record_id": hashlib.sha256(content.encode()).hexdigest(),
-            "supersedes_record_id": report["record_id"]}))
+            "supersedes_record_id": report["record_id"]})
+        if last is None or changed.model_copy(update={"record_id": last.record_id}) != last:
+            await accept_observation(row["tenant_id"], changed)
 
 
 def _state(error: Exception) -> str:
@@ -481,8 +509,7 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                     if row["state"] == "continues" and taken and taken < INTERVAL:
                         continue
                     found = await _read(row, values, case, None)
-                    for item in found:
-                        await _submit(row, name, item)
+                    await _submit(row, name, found)
                     known["reports"] += len(found)
                     known["through"] = now.isoformat()
                 else:
@@ -497,8 +524,7 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                     async for until, found in _windows(row, values, case, start, now - provider.lag):
                         if found is None:
                             _gap(known, through or start, until)
-                        for item in found or ():
-                            await _submit(row, name, item)
+                        await _submit(row, name, found or [])
                         # Progress counts only after every report of the window was accepted.
                         if through is None or until > through:
                             known["through"] = until.isoformat()
