@@ -31,6 +31,11 @@ from typing import Any, Iterable
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.lib.forked import forked_map  # noqa: E402
+
 CONFIG = ROOT / "config/backend_reachability.yaml"
 LEDGER = ROOT / "config/debt_retirement_ledger.yaml"
 
@@ -191,7 +196,8 @@ def analyse(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
         roots.update(m for m, p in known.items() if regex.search(p.relative_to(root / backend).as_posix()))
     references = outside_references(root, backend, known)
     roots.update(references)
-    graph: dict[str, set[str]] = {}
+    names = list(known)
+    graph = dict(zip(names, forked_map(lambda module: _edges(known[module], module, known), names)))
     seen: set[str] = set()
     stack = list(roots)
     while stack:
@@ -199,8 +205,6 @@ def analyse(config: dict[str, Any], root: Path = ROOT) -> dict[str, Any]:
         if module in seen or module not in known:
             continue
         seen.add(module)
-        if module not in graph:
-            graph[module] = _edges(known[module], module, known)
         stack.extend(graph[module])
     unreachable = sorted(m for m in known if m not in seen)
     return {"known": known, "live": seen, "unreachable": unreachable, "roots": roots, "references": references}
