@@ -2,8 +2,10 @@
 
 Connections live in several stores: the native connector settings, the Universal
 Provider Runtime, the financial accounts Aether reads itself, the older
-measurement connectors, the server API feed, and collectors that run at the
-tenant and only send reports. This module reads them side by side. It owns no
+measurement connectors, payment rails, AI visibility sources and trading label
+feeds. Websites and apps with the SDK, the server API feed, and collectors that
+run at the tenant send data themselves. This module reads them side by side.
+Accounts linked at a trading venue are provider connections and appear as such. It owns no
 state, starts nothing and is not another runtime: each store keeps its own
 lifecycle and remains the authority for it.
 
@@ -13,6 +15,7 @@ Rules:
   one connection, never collapse into one.
 * ``hosting`` says who collects: ``aether`` holds the connection and reads, and
   ``tenant`` runs a collector of its own that Aether cannot start, stop or check.
+  Such a collector can say how it is doing. That is shown as its own statement.
 * A store that cannot be read is named in ``systems`` as ``unavailable``. It is
   never shown as a workspace without sources.
 * No credential, credential reference, configuration value or subject appears.
@@ -23,6 +26,8 @@ Rules:
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from shared.logger.logger import get_logger, metrics
@@ -30,6 +35,8 @@ from shared.logger.logger import get_logger, metrics
 logger = get_logger("aether.integrations.source_inventory")
 
 MAX_CONNECTIONS = 500
+#: SDK installations are per device, so they are counted per platform over at most this many.
+MAX_INSTALLATIONS = 1000
 #: Collectors and feeds have no connection record, so they are found from their newest rows.
 RECENT_ROWS = 500
 MAX_RUNS = 500
@@ -134,8 +141,9 @@ async def _measurement(tenant: str) -> tuple[list[dict[str, Any]], bool]:
 
 
 async def _collectors(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from actions.agentic_observability.collector_health import MAX_STREAMS, CollectorHealthRepository, overall, stated
     from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
-    from actions.agentic_observability.mcp_feed import feed_rights_source, stored_rights_source
+    from actions.agentic_observability.mcp_feed import account_feed, feed_rights_source, stored_rights_source
     from repositories.lake import BronzeRepository
 
     accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant)]
@@ -157,7 +165,95 @@ async def _collectors(tenant: str) -> tuple[list[dict[str, Any]], bool]:
                                      "through": feed.get("observed_at"), "recent_reports": 1})
         else:
             known["recent_reports"] += 1
-    return list(found.values()), len(rows) >= RECENT_ROWS
+
+    statements, now = await CollectorHealthRepository().all(tenant), datetime.now(timezone.utc)
+    for row in statements[:MAX_STREAMS]:
+        name = row["integration_id"]
+        if any(name.startswith(account_feed(account, "")) for account in accounts):
+            continue  # Aether reads this one itself and knows its state.
+        entry = found.setdefault(name, _entry(
+            "tenant_collector", name, provider=row["provider"], capability="financial.report", hosting="tenant",
+            state="reporting", last_activity_at=None, rights_sources=[feed_rights_source(name)]))
+        stream = f"{row['server_name']}.{row['tool_name']}"
+        known = next((item for item in entry["streams"] if item["stream"] == stream), None)
+        if known is None:
+            known = {"stream": stream, "through": None, "recent_reports": 0}
+            entry["streams"].append(known)
+        known["health"] = stated(row, now)
+        entry["state"] = overall([item["health"]["status"] for item in entry["streams"] if item.get("health")])
+    return list(found.values()), len(rows) >= RECENT_ROWS or len(statements) > MAX_STREAMS
+
+
+async def _sites(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from ingestion.sdk_distribution.sites import SDKSiteRepository
+    from repositories.sdk_repos import SDKInstallationRepository
+
+    rows = await SDKSiteRepository().list_for_tenant(tenant, limit=MAX_CONNECTIONS + 1, include_revoked=True)
+    installs = SDKInstallationRepository()
+    found = []
+    for row in rows[:MAX_CONNECTIONS]:
+        site = str(row["id"])
+        install = await installs.get(tenant, site) or {}
+        found.append(_entry(
+            "sdk_site", site, provider="aether_sdk", capability="sdk.events", hosting="tenant",
+            label=str(row.get("name") or ""), state=str(row.get("status") or "unknown"),
+            streams=[{"stream": name, "environment": row.get("environment")}
+                     for name in [*(row.get("origins") or []), *(row.get("app_ids") or [])]],
+            last_activity_at=install.get("last_seen") or install.get("updated_at")))
+    return found, len(rows) > MAX_CONNECTIONS
+
+
+async def _apps(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from repositories.sdk_repos import SITE_INSTALL_RECORD_TYPE, SDKInstallationRepository
+
+    rows = await SDKInstallationRepository().list_for_tenant(tenant, limit=MAX_INSTALLATIONS + 1)
+    platforms: dict[str, list[dict[str, Any]]] = {}
+    for row in rows[:MAX_INSTALLATIONS]:
+        if row.get("record_type") != SITE_INSTALL_RECORD_TYPE:
+            platforms.setdefault(str(row.get("platform") or "unknown"), []).append(row)
+    found = []
+    for platform, installed in platforms.items():
+        active = [row for row in installed if not row.get("uninstalled") and not row.get("disabled")]
+        found.append(_entry(
+            "sdk_app", platform, provider="aether_sdk", capability="sdk.events", hosting="tenant", label=platform,
+            state="installed" if active else "inactive",
+            streams=[{"stream": version, "installations": count} for version, count in sorted(Counter(
+                str(row.get("sdk_version") or "unknown") for row in active).items())],
+            last_activity_at=max((str(row["last_seen"]) for row in installed if row.get("last_seen")), default=None)))
+    return found, len(rows) > MAX_INSTALLATIONS
+
+
+async def _payments(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from connectors.integrations.providers.payment_rails.service import get_payment_rails_service
+
+    return [_entry(
+        "payment_rail", rail.provider, provider=rail.provider, capability="payment.events", hosting="aether",
+        state=rail.status if rail.enabled else "disabled",
+        last_activity_at=max(filter(None, (rail.last_event_at, rail.last_poll_at)), default=None),
+    ) for rail in await get_payment_rails_service().health(tenant) if rail.configured], False
+
+
+async def _visibility(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from intelligence.ai_visibility.sources import SourceService
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    owner = "aether" if tenant == OLYMPUS_SOURCE_TENANT_ID else "tenant"  # Each scope lists the sources it owns.
+    return [_entry(
+        "ai_visibility", row["source"], provider=row["source"], capability="visibility.read", hosting="aether",
+        label=row["label"], state="degraded" if row["last_error"] else "connected", last_activity_at=row["last_pull"],
+    ) for row in await SourceService().status(tenant) if row["owner"] == owner and row["connected"]], False
+
+
+async def _labels(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from connectors.dune_feeder.platform_labels import stores
+
+    rows = await stores().feeds.find_many(filters={"tenant_id": tenant}, limit=MAX_CONNECTIONS + 1)
+    return [_entry(
+        "label_feed", str(row["source"]), provider="dune", capability="trading.labels", hosting="aether",
+        state="scheduled" if row.get("schedule_active") else "manual",
+        streams=[{"stream": str(query)} for query in row.get("query_ids") or []],
+        last_activity_at=(row.get("last_run") or {}).get("refreshed_at"),
+    ) for row in rows[:MAX_CONNECTIONS]], len(rows) > MAX_CONNECTIONS
 
 
 async def _feeds(tenant: str) -> tuple[list[dict[str, Any]], bool]:
@@ -178,6 +274,7 @@ async def _feeds(tenant: str) -> tuple[list[dict[str, Any]], bool]:
 SYSTEMS: dict[str, Read] = {
     "native_connector": _native, "provider_connection": _provider, "financial_account": _financial,
     "measurement_connector": _measurement, "tenant_collector": _collectors, "server_feed": _feeds,
+    "sdk_site": _sites, "sdk_app": _apps, "payment_rail": _payments, "ai_visibility": _visibility, "label_feed": _labels,
 }
 
 

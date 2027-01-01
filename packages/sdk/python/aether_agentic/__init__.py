@@ -30,7 +30,7 @@ from aether_agentic.connector_engine import (
     graphql_operations, graphql_plan, load_document, openapi_operations, openapi_plan,
 )
 from aether_agentic.assets import resolve_asset, resolve_market, resolve_token
-from aether_agentic.feed_sync import connector_status, sync_windows
+from aether_agentic.feed_sync import COLLECTOR_HEALTH_PATH, collector_health, connector_status, sync_windows
 from aether_agentic.http_reads import RateLimited
 from aether_agentic.payment_reads import payment_plan
 from aether_agentic.position_reads import position_plan
@@ -41,7 +41,8 @@ from aether_agentic.feed_workflows import check_graph_plan, discover, intervals,
 
 __all__ = [
     "openapi_operations", "openapi_plan", "graphql_operations", "graphql_plan", "load_document",
-    "resolve_asset", "resolve_market", "resolve_token", "connector_status", "RateLimited", "payment_plan",
+    "resolve_asset", "resolve_market", "resolve_token", "connector_status", "collector_health",
+    "COLLECTOR_HEALTH_PATH", "RateLimited", "payment_plan",
     "position_plan", "compare_plans", "mapping_version", "register_warehouse", "follow_stream", "stream_plan",
     "sync_windows", "check_graph_plan", "discover", "intervals", "read_source", "resource_pages", "template",
     "MCPFeed", "MCP_OBSERVATIONS_PATH", "pull_mcp",

@@ -69,6 +69,7 @@ from shared.storage.compaction import (
     SUBJECT_FIELDS,
     BronzeRowStore,
     _parse_iso,
+    _payload_dict,
     _row_age_stamp,
 )
 from shared.storage.descriptor import StorageDescriptor
@@ -298,7 +299,8 @@ class StorageLifecycle:
             report["skipped"] = "delete_behavior=preserve is never swept"
             return report
 
-        cutoff = (now or utc_now()) - timedelta(days=days)
+        moment = now or utc_now()
+        cutoff = moment - timedelta(days=days)
 
         # -- externalized objects (descriptor index drives the scan) ----------
         # Snapshot ids first (paged to exhaustion), THEN mutate: deleting while
@@ -313,7 +315,7 @@ class StorageLifecycle:
                 report["held"] += 1
                 metrics.increment("storage_lifecycle_legal_hold_blocked_total")
                 continue
-            if not await self._retention_authority_allows(tenant_id, resource_type, report):
+            if not await self._descriptor_removable(descriptor_row, tenant_id, resource_type, moment, report):
                 continue
             await self._remove_descriptor_scope(
                 descriptor_row, policy.delete_behavior, resource_type, report
@@ -333,17 +335,19 @@ class StorageLifecycle:
                 if len(page) < _SUBJECT_ROW_PAGE_SIZE:
                     break
                 offset += _SUBJECT_ROW_PAGE_SIZE
-            by_tenant: dict[str, list[str]] = {}
+            by_tenant: dict[str, list[dict]] = {}
             for row in expired:
-                by_tenant.setdefault(str(row.get("tenant_id") or ""), []).append(
-                    str(row.get("id"))
-                )
-            for tenant_id, row_ids in sorted(by_tenant.items()):
+                by_tenant.setdefault(str(row.get("tenant_id") or ""), []).append(row)
+            for tenant_id, rows in sorted(by_tenant.items()):
                 if await self.active_hold(tenant_id, resource_type):
                     report["held"] += 1
                     metrics.increment("storage_lifecycle_legal_hold_blocked_total")
                     continue
-                if not await self._retention_authority_allows(tenant_id, resource_type, report):
+                row_ids = await self._removable_events(
+                    tenant_id, resource_type,
+                    [(str(row.get("id")), row.get("payload"), moment - _row_age_stamp(row)) for row in rows], report,
+                )
+                if not row_ids:
                     continue
                 if policy.delete_behavior == "hard_delete":
                     deleted = await self.rows.delete_rows(row_ids)
@@ -360,8 +364,68 @@ class StorageLifecycle:
 
         return report
 
+    async def _removable_events(
+        self, tenant_id: str, resource_type: str, events: list[tuple[str, Any, timedelta]], report: dict,
+    ) -> list[str]:
+        """The keys of the stored events the retention authority lets go, decided per source and event class."""
+        from tenancy.rights_authority.retention_authority import event_scopes, rollout_mode
+
+        if rollout_mode() == "off":
+            return [key for key, _, _ in events]
+        try:
+            scopes = await event_scopes(tenant_id, [(key, _payload_dict(payload), age) for key, payload, age in events])
+        except Exception as exc:  # noqa: BLE001 - counted; enforce fails closed
+            logger.warning(f"retention scopes unavailable for {resource_type!r}: {type(exc).__name__}")
+            return [] if self._retention_unavailable(report) else [key for key, _, _ in events]
+        removable: list[str] = []
+        for (source_id, event_class), keys in scopes.items():
+            if await self._retention_authority_allows(
+                tenant_id, resource_type, report, source_id=source_id, event_retention_class=event_class,
+            ):
+                removable.extend(keys)
+        return removable
+
+    async def _descriptor_removable(
+        self, descriptor_row: Mapping[str, Any], tenant_id: str, resource_type: str, moment: datetime, report: dict,
+    ) -> bool:
+        """A packed object goes as a whole, so one event that must stay keeps all of it."""
+        from tenancy.rights_authority.retention_authority import rollout_mode
+
+        if resource_type != BRONZE_RESOURCE_TYPE or rollout_mode() == "off":
+            return await self._retention_authority_allows(tenant_id, resource_type, report)
+        try:
+            descriptor_id = str(descriptor_row.get("descriptor_id") or descriptor_row.get("id") or "")
+            ages = {str(row.get("id")): moment - _row_age_stamp(row)
+                    for row in await self.rows.all_rows_for_descriptor(descriptor_id)}
+            records = await self.manager.hydrate(StorageDescriptor.from_dict(dict(descriptor_row)))
+        except Exception as exc:  # noqa: BLE001 - an object that cannot be read is not shown to be removable
+            logger.warning(f"retention could not read a packed object: {type(exc).__name__}")
+            return not self._retention_unavailable(report)
+        events = [(str(record.get("bronze_id")), record.get("payload"), ages[str(record.get("bronze_id"))])
+                  for record in (records if isinstance(records, list) else []) if str(record.get("bronze_id")) in ages]
+        if not events:
+            return await self._retention_authority_allows(tenant_id, resource_type, report)
+        return len(await self._removable_events(tenant_id, resource_type, events, report)) == len(events)
+
+    @staticmethod
+    def _retention_stats(report: dict) -> dict[str, Any]:
+        from tenancy.rights_authority.retention_authority import rollout_mode
+
+        return report.setdefault("retention_authority", {
+            "mode": rollout_mode(), "decisions": 0, "would_block": 0, "blocked": 0, "unavailable": 0, "bases": {},
+        })
+
+    def _retention_unavailable(self, report: dict) -> bool:
+        """Count a decision that could not be taken. True when that blocks the removal (``enforce``)."""
+        stats = self._retention_stats(report)
+        stats["unavailable"] += 1
+        blocks = stats["mode"] == "enforce"
+        stats["blocked"] += blocks
+        return blocks
+
     async def _retention_authority_allows(
-        self, tenant_id: str, resource_type: str, report: dict,
+        self, tenant_id: str, resource_type: str, report: dict, *,
+        source_id: Optional[str] = None, event_retention_class: Optional[str] = None,
     ) -> bool:
         """WO-01: the retention authority's decision beside the sweep.
 
@@ -376,18 +440,15 @@ class StorageLifecycle:
         mode = rollout_mode()
         if mode == "off":
             return True
-        stats = report.setdefault("retention_authority", {
-            "mode": mode, "decisions": 0, "would_block": 0, "blocked": 0, "unavailable": 0, "bases": {},
-        })
+        stats = self._retention_stats(report)
         try:
-            decision = await resolve_retention(tenant_id, resource_type, lifecycle=self)
+            decision = await resolve_retention(
+                tenant_id, resource_type, lifecycle=self,
+                source_id=source_id, event_retention_class=event_retention_class,
+            )
         except Exception as exc:  # noqa: BLE001 - counted; enforce fails closed
             logger.warning(f"retention authority unavailable for {resource_type!r}: {type(exc).__name__}")
-            stats["unavailable"] += 1
-            if mode == "enforce":
-                stats["blocked"] += 1
-                return False
-            return True
+            return not self._retention_unavailable(report)
         stats["decisions"] += 1
         stats["bases"][decision.basis] = stats["bases"].get(decision.basis, 0) + 1
         if decision.allows_removal:

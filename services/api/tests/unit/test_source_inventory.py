@@ -73,6 +73,47 @@ async def test_every_connection_account_and_stream_keeps_its_own_identity():
     assert by_id["financial_account:f1"]["hosting"] == "aether"
 
 
+async def test_sites_apps_payments_visibility_and_labels_are_sources_too(monkeypatch):
+    from connectors.dune_feeder.platform_labels import stores
+    from connectors.integrations.providers.payment_rails import service as rails
+    from ingestion.sdk_distribution.sites import SDKSiteRepository
+    from intelligence.ai_visibility.store import SourceSnapshotRepository
+    from repositories.sdk_repos import SITE_INSTALL_RECORD_TYPE, SDKInstallationRepository
+
+    for key, status in (("s1", "active"), ("s2", "revoked")):
+        await SDKSiteRepository().insert(key, {"tenant_id": "t", "name": key, "origins": ["https://a.test"],
+                                               "environment": "production", "status": status})
+    installs = SDKInstallationRepository()
+    for key, extra in (("i1", {"platform": "ios", "sdk_version": "1.0", "last_seen": "2027-01-01"}),
+                       ("i2", {"platform": "ios", "sdk_version": "1.0", "last_seen": "2026-12-01"}),
+                       ("i3", {"platform": "android", "uninstalled": True}),
+                       ("s1", {"record_type": SITE_INSTALL_RECORD_TYPE, "last_seen": "2026-11-01"})):
+        await installs.upsert({"tenant_id": "t", "installation_id": key, **extra})
+    await SourceSnapshotRepository().put("t", "src_posthog", {
+        "source": "posthog", "connected": True, "config": {"host": SECRET}, "last_error": SECRET})
+    for tenant in ("t", OLYMPUS_SOURCE_TENANT_ID):
+        await stores().feeds.insert(tenant, {"tenant_id": tenant, "source": "dune", "query_ids": [7],
+                                             "schedule_active": True})
+
+    async def health(tenant):
+        rail = {"last_event_at": None, "last_poll_at": "2027-01-01", "status": "healthy"}
+        return [SimpleNamespace(provider="stripe", configured=True, enabled=True, **rail),
+                SimpleNamespace(provider="privy", configured=False, enabled=True, **rail)] if tenant == "t" else []
+
+    monkeypatch.setattr(rails, "get_payment_rails_service", lambda: SimpleNamespace(health=health))
+    result = await inventory.source_inventory("t")
+    assert {item["source_id"]: item["state"] for item in result["items"]} == {
+        "sdk_site:s1": "active", "sdk_site:s2": "revoked", "sdk_app:ios": "installed", "sdk_app:android": "inactive",
+        "payment_rail:stripe": "healthy", "ai_visibility:posthog": "degraded", "label_feed:dune": "scheduled"}
+    by_id = {item["source_id"]: item for item in result["items"]}
+    assert by_id["sdk_app:ios"]["streams"] == [{"stream": "1.0", "installations": 2}]
+    assert by_id["sdk_app:ios"]["last_activity_at"] == "2027-01-01"
+    assert by_id["sdk_site:s1"]["last_activity_at"] == "2026-11-01"
+    assert SECRET not in str(result) and result["complete"]
+    own = await inventory.source_inventory(OLYMPUS_SOURCE_TENANT_ID)
+    assert [item["source_id"] for item in own["items"]] == ["label_feed:dune"]
+
+
 async def test_olympus_and_tenant_sources_never_mix():
     await _seed()
     own = await inventory.source_inventory(OLYMPUS_SOURCE_TENANT_ID)

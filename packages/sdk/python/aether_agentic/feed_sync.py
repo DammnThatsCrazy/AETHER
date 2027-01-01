@@ -19,6 +19,9 @@ from aether_agentic.settings import settings
 from aether_agentic.venue_reads import ADDRESSES
 
 
+COLLECTOR_HEALTH_PATH = "/v1/observability/mcp/collector-health"
+
+
 def validate_receipt(receipt: dict, tenant: str) -> str:
     """Only a confirmed insert or an acknowledged duplicate can advance a window."""
     count = receipt.get("graph_mutations_queued")
@@ -132,6 +135,28 @@ def connector_status(path: Path, cases: dict, *, pause=None, resume=None, accept
                 "paused": bool(db.execute("SELECT 1 FROM paused WHERE source=?", (key,)).fetchone()),
                 "seconds_since_check": int((datetime.now(timezone.utc)-instant(row["checked"])).total_seconds())})
         return result
+
+
+def collector_health(path: Path, cases: dict, *, tenant: str, expected_every: int = 86400) -> dict:
+    """The local checkpoint state as a report for ``COLLECTOR_HEALTH_PATH``.
+
+    It names feeds, never the sources of this plan, and holds no rows, record IDs
+    or field names. Aether shows the collector as silent when nothing new arrives
+    for ``expected_every`` seconds.
+    """
+    streams = []
+    for item in connector_status(path, cases):
+        feed = cases[item["source"]].get("feed")
+        if not feed:
+            continue  # A public source without a mapping has no feed at Aether.
+        streams.append({name: feed[name] for name in ("integration_id", "provider", "server_name", "tool_name")} | {
+            "state": item["state"], "checked_at": item["checked"], "through": item["through"],
+            "target": item["target"], "paused": item["paused"], "failures": item["failures"], "late": item["late"],
+            "corrected_records": item["corrected_records"], "new_source_fields": item["new_source_fields"],
+            "schema_breaks": len(item["schema_breaks"]), "mapping_version": item["mapping_version"]})
+    if not streams:
+        raise ValueError("no mapped source to report")
+    return {"tenant_id": tenant, "expected_every_seconds": expected_every, "streams": streams}
 
 
 def _health(db, source, state, target, count=0, late=0):

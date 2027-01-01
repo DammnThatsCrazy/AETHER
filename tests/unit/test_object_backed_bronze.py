@@ -408,6 +408,27 @@ def test_retention_hard_delete_applies_to_objects_rows_and_descriptors():
         assert clean.is_clean is True
 
 
+def test_retention_enforce_keeps_a_packed_object_while_one_event_must_stay(monkeypatch):
+    """A packed object is removed as a whole, so its longest-lived event decides."""
+    monkeypatch.setenv("RIGHTS_RETENTION_ROLLOUT", "enforce")
+    with fresh() as b:
+        _seed(b, n=2)
+        for row in list(b.bronze_store.values())[:1]:
+            row["payload"] = {**row["payload"], "type": "payment_completed"}  # financial_7y
+        _run(b.compactor().compact_once())
+        lifecycle, now = b.lifecycle(), datetime.now(timezone.utc)
+        kept = _run(lifecycle.apply_retention("bronze_sdk_events", now=now + timedelta(days=400)))
+        assert kept["objects_deleted"] == 0 and len(b.bronze_store) == 2
+        assert kept["retention_authority"]["blocked"] == 1
+        # An object that cannot be read is not shown to be removable.
+        saved, b.store._objects = b.store._objects, {}
+        lost = _run(lifecycle.apply_retention("bronze_sdk_events", now=now + timedelta(days=3000)))
+        assert lost["objects_deleted"] == 0 and lost["retention_authority"]["unavailable"] == 1
+        b.store._objects = saved
+        gone = _run(lifecycle.apply_retention("bronze_sdk_events", now=now + timedelta(days=3000)))
+        assert gone["objects_deleted"] == 1 and b.bronze_store == {}
+
+
 def test_retention_tombstone_semantics(tmp_path):
     policies = _write_policy_fixture(tmp_path, delete_behavior="tombstone")
     with fresh() as b:

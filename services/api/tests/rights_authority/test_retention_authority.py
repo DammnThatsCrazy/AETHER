@@ -137,3 +137,63 @@ async def test_the_sweep_records_decisions_in_shadow_and_skips_disallowed_remova
     assert await lifecycle._retention_authority_allows(T, "bronze_sdk_events", {}) is False  # noqa: SLF001
     monkeypatch.setenv(RA.ROLLOUT_ENV_VAR, "shadow")
     assert await lifecycle._retention_authority_allows(T, "bronze_sdk_events", {}) is True  # noqa: SLF001
+
+
+async def test_the_sweep_decides_per_source_and_keeps_an_event_for_its_own_class(monkeypatch):
+    """One tenant, one sweep: every row follows its own source's grant and its own event class."""
+    from datetime import datetime, timedelta, timezone
+
+    from connectors.integrations.data_rights.service import data_rights_service
+    from repositories.repos import _IN_MEMORY_STORES
+
+    now = datetime(2029, 1, 1, tzinfo=timezone.utc)
+
+    def grant(source, **extra):
+        return SimpleNamespace(data_rights_grant_id=f"g-{source}", source_id=source, status="active",
+                               revoked_at=None, retention_authority=None, termination_authority=None, **extra)
+
+    keep = grant("keeps")
+    keep.retention_authority = SimpleNamespace(lifecycle_defaults=["retain"])
+    gone = grant("withdrawn")
+    gone.status, gone.revoked_at = "revoked", "2028-01-01T00:00:00+00:00"
+    grants = {"keeps": keep, "withdrawn": gone}
+
+    async def effective(_tenant, source):
+        found = grants.get(source)
+        return found if found and found.status == "active" else None
+
+    async def listed(*, tenant_id):
+        return list(grants.values())
+
+    monkeypatch.setattr(data_rights_service, "get_effective_grant", effective)
+    monkeypatch.setattr(data_rights_service, "list_grants", listed)
+
+    def seed():
+        rows = _IN_MEMORY_STORES.setdefault("bronze_sdk_events", {})
+        rows.clear()
+        for key, kind, source, days in (
+            ("plain", "page", None, 400), ("kept", "page", "keeps", 400),
+            ("financial", "payment_completed", None, 400), ("old_financial", "payment_completed", None, 2600),
+            ("withdrawn", "payment_completed", "withdrawn", 400),
+        ):
+            rows[key] = {"id": key, "event_id": key, "tenant_id": T,
+                         "received_at": (now - timedelta(days=days)).isoformat(),
+                         "payload": {"type": kind, "observation_envelope": {"rights": source and {"source_id": source}}}}
+        return rows
+
+    for mode, left in (("off", set()), ("shadow", set()), ("enforce", {"kept", "financial"})):
+        monkeypatch.setenv(RA.ROLLOUT_ENV_VAR, mode)
+        rows = seed()
+        report = await _lifecycle().apply_retention("bronze_sdk_events", now=now)
+        assert set(rows) == left, mode
+        if mode != "off":
+            assert report["retention_authority"]["would_block"] == 2
+            assert report["retention_authority"]["bases"]["level_5_grant"] == 2
+
+
+def test_a_class_window_that_passed_decides_nothing_and_an_unknown_event_has_none():
+    from datetime import timedelta
+
+    assert RA.event_class_running("payment_completed", timedelta(days=2000)) == "financial_7y"
+    assert RA.event_class_running("payment_completed", timedelta(days=2600)) is None
+    assert RA.event_class_running("never_registered", timedelta(days=1)) is None
