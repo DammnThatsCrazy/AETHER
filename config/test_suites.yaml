@@ -1015,6 +1015,7 @@ suites:
       "tests/unit/test_validate_frontmatter.py",
       "tests/unit/test_validate_meter_names.py",
       "tests/unit/test_validate_temporal_integrity.py",
+      "tests/unit/test_validate_universal_financial_assets.py",
       "tests/unit/test_validate_sdk_import_boundary.py",
       "tests/unit/test_verification_disposition.py",
       "tests/unit/test_verification_execution_plan.py",

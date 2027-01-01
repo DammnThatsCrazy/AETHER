@@ -66,6 +66,20 @@ def _require_file(path: Path) -> str | None:
     return path.read_text(encoding="utf-8")
 
 
+def missing_seeds() -> list[str]:
+    """Chains and native assets that x402 settles on and the seed rows lack.
+
+    Reads the rows, not the text of the file: they are built from the shared
+    chain table, and a name in a comment would pass a text search.
+    """
+    if str(BACKEND) not in sys.path:
+        sys.path.insert(0, str(BACKEND))
+    from graph.assets import seeds
+
+    present = {row["id"] for row in seeds.native_asset_rows()} | {row["chain_id"] for row in seeds.chain_rows()}
+    return [ref for ref in ("crypto:ETH", "crypto:SOL", "eip155:8453", "solana:mainnet") if ref not in present]
+
+
 def main() -> int:
     # 1. Canonical shared contract (TS) — namespaced identity + deployment vocab.
     fa = _require_file(FINANCIAL_TS)
@@ -170,9 +184,8 @@ def main() -> int:
         # drive `stablecoin:<symbol>` asset rows (never hardcoded id literals).
         if "_STABLECOIN_NAMES" not in seeds or ("USDC" not in seeds or "USDT" not in seeds):
             fail("services/api/graph/assets/seeds.py seed completeness vs x402: USDC/USDT stablecoin symbols missing")
-        for seed_ref in ("crypto:ETH", "eip155:8453", "solana:mainnet"):
-            if seed_ref not in seeds:
-                fail(f"services/api/graph/assets/seeds.py seed completeness vs x402: missing chain/native {seed_ref}")
+        for seed_ref in missing_seeds():
+            fail(f"services/api/graph/assets/seeds.py seed completeness vs x402: missing chain/native {seed_ref}")
 
     # 7. Valuation immutability + observe-only posture.
     repos = _require_file(VALUATION_REPOS_PY)
