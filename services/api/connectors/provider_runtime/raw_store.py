@@ -9,9 +9,13 @@ The store is idempotent on the Bronze dedup key
 raw record is a no-op returning ``was_new=False``.
 
 For revision-aware records, ``bronze_provider_record_id`` is a bounded digest
-of the verified source account, object, and revision. Historical v1 records
-keep the native ``provider_record_id`` key. A duplicate returns the already
-persisted raw envelope and its original ``record_id`` for stable lineage.
+of the verified source account, object, and revision. A v1 record is keyed by
+its connection, account and native ``provider_record_id``, so two accounts of
+one tenant that reuse a native id never resolve to each other's record. V1 rows
+stored before that scope existed keep their native key: a record is matched to
+such a row only when the row belongs to the same connection and account. A
+duplicate returns the already persisted raw envelope and its original
+``record_id`` for stable lineage.
 
 ``source`` is the record's ``provider_identity`` (the full
 ``family.product.capability``), which keeps records from different capabilities
@@ -42,6 +46,12 @@ from repositories.lake import BronzeRepository
 from connectors.provider_runtime.rights_admission import ProviderRawRightsAdmission
 
 
+# Concurrent inserts of one key are decided by these partial unique indexes.
+_UNIQUE_RAW_KEYS = frozenset(
+    {"ux_bronze_provider_raw_v2_revision", "ux_bronze_provider_raw_account_key"}
+)
+
+
 class ProviderRawRecordQuarantined(RuntimeError):
     """Persisted provider raw evidence is not admitted for normalization.
 
@@ -63,6 +73,27 @@ class RawProviderRecordStore:
         self._rights_admission = (
             rights_admission if rights_admission is not None else ProviderRawRightsAdmission()
         )
+
+    async def _account_scoped(self, record: RawProviderRecord) -> RawProviderRecord:
+        """Key a v1 record by its account, unless its own pre-scope row exists."""
+        if record.source_revision_key is not None or not record.connection_id.strip():
+            return record
+        native = record.model_copy(update={"bronze_key_scope": "provider"})
+        rows = await self._repository.find_many(
+            filters={"tenant_id": native.tenant_id, "idempotency_key": native.idempotency_key},
+            limit=1,
+        )
+        stored = rows[0].get("payload") if rows and isinstance(rows[0], dict) else None
+        if isinstance(stored, dict) and all(
+            str(stored.get(field) or "") == str(getattr(native, field) or "")
+            for field in (
+                ("connection_id", "account_id")
+                if native.account_id
+                else ("connection_id", "account_id", "stream_id")
+            )
+        ):
+            return native
+        return record.model_copy(update={"bronze_key_scope": "account"})
 
     async def ingest(
         self,
@@ -90,6 +121,7 @@ class RawProviderRecordStore:
             # after its full source payload has already been retained.
             if not verify_checksum(record):
                 raise ValueError("provider raw record checksum is invalid")
+            record = await self._account_scoped(record)
             admission = await self._rights_admission.admit(record)
             if admission.tenant_id != effective_tenant:
                 raise ProviderRawRecordQuarantined()
@@ -116,14 +148,10 @@ class RawProviderRecordStore:
                     )
                 except Exception as exc:
                     # Two workers can pass BronzeRepository's read-before-insert
-                    # simultaneously. The v2 partial unique index rejects the
+                    # simultaneously. A partial unique index rejects the
                     # loser; read the winner and return its lineage. Never treat an
                     # unrelated database error as a duplicate.
-                    if (
-                        record.schema_version != "2"
-                        or getattr(exc, "constraint_name", None)
-                        != "ux_bronze_provider_raw_v2_revision"
-                    ):
+                    if getattr(exc, "constraint_name", None) not in _UNIQUE_RAW_KEYS:
                         raise
                     matches = await self._repository.find_many(
                         filters={
@@ -153,8 +181,13 @@ class RawProviderRecordStore:
                     or persisted_record.provider_identity != source
                     or persisted_record.bronze_provider_record_id
                     != record.bronze_provider_record_id
+                    or (
+                        record.source_revision_key is None
+                        and (persisted_record.connection_id, persisted_record.account_id)
+                        != (record.connection_id, record.account_id)
+                    )
                 ):
-                    raise ValueError("Bronze returned a raw record outside the requested source revision")
+                    raise ValueError("Bronze returned a raw record outside the requested source scope")
                 if not verify_checksum(persisted_record):
                     raise ValueError("Bronze returned a raw record with an invalid checksum")
                 await self._rights_admission.verify_persisted(

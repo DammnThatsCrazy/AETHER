@@ -81,6 +81,19 @@ class SemanticFactStore:
         )
         return len(rows)
 
+    async def existing_ids(self, tenant_id: str, fact_ids: list[str]) -> set[str]:
+        """Which of these facts are stored for the tenant."""
+        if not fact_ids:
+            return set()
+        pool = await self._pool()
+        if pool is None:
+            return {fact_id for fact_id in fact_ids if (tenant_id, fact_id) in self._memory}
+        rows = await pool.fetch(
+            f"SELECT fact_id FROM {TABLE} WHERE tenant_id = $1 AND fact_id = ANY($2::text[])",
+            tenant_id, list(fact_ids),
+        )
+        return {row["fact_id"] for row in rows}
+
     async def count_by_actor(
         self, tenant_id: str, actor_ids: list[str], action: str, *,
         object_kind: Optional[str] = None, object_id: Optional[str] = None,

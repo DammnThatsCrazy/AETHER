@@ -316,3 +316,77 @@ async def test_concurrent_v2_unique_conflict_returns_winning_raw_lineage():
     ).ingest([concurrent_retry])
     assert outcomes[0][1] is False
     assert outcomes[0][0].record_id == winner.record_id
+
+
+@pytest.mark.asyncio
+async def test_two_accounts_reusing_a_native_id_keep_two_records(store: RawProviderRecordStore):
+    """One tenant's second account must not resolve to the first account's record."""
+    first = _record(record_id="1001", connection_id="conn-1", account_id="shop:a")
+    other_account = _record(record_id="1001", connection_id="conn-1", account_id="shop:b")
+    other_connection = _record(record_id="1001", connection_id="conn-2", account_id="shop:a")
+
+    outcomes = await store.ingest([first, other_account, other_connection])
+
+    assert [was_new for _, was_new in outcomes] == [True, True, True]
+    assert [(r.connection_id, r.account_id) for r, _ in outcomes] == [
+        ("conn-1", "shop:a"), ("conn-1", "shop:b"), ("conn-2", "shop:a"),
+    ]
+    assert len({r.idempotency_key for r, _ in outcomes}) == 3
+    assert {r.provider_record_id for r, _ in outcomes} == {"1001"}
+    (again, was_new), = await store.ingest([other_account])
+    assert was_new is False
+    assert again.record_id == other_account.record_id
+
+
+@pytest.mark.asyncio
+async def test_a_row_stored_under_the_native_key_still_matches_its_own_account():
+    """Rows from before the account scope are found again, by their account only."""
+    reset_in_memory_stores()
+    repository = _AdmittedBronzeRepository("test_provider_records")
+    admission = _TestRightsAdmission()
+    legacy = _record(record_id="1001", account_id="shop:a")
+    evidence = await admission.admit(legacy)
+    legacy = legacy.model_copy(update={"metadata": {
+        PROVIDER_RAW_RIGHTS_METADATA_KEY: evidence.model_dump(mode="json")}})
+    payload = legacy.model_dump()
+    del payload["bronze_key_scope"]  # the field did not exist when this row was written
+    await repository.ingest(
+        source=legacy.provider_identity, source_tag="t", provider_record_id="1001",
+        payload=payload, schema_version="1", tenant_id="tenant-1",
+    )
+    store = RawProviderRecordStore(repository=repository, rights_admission=admission)
+
+    (same, same_new), = await store.ingest([_record(record_id="1001", account_id="shop:a")])
+    (other, other_new), = await store.ingest([_record(record_id="1001", account_id="shop:b")])
+
+    assert (same_new, same.record_id) == (False, legacy.record_id)
+    assert (other_new, other.account_id) == (True, "shop:b")
+
+
+@pytest.mark.asyncio
+async def test_accountless_streams_of_one_connection_keep_their_own_records(store):
+    records = [
+        make_raw_record(
+            provider_identity="market.data.reference", provider_record_id="BTC",
+            payload={"stream": stream}, tenant_id="tenant-1", connection_id="conn-1",
+            stream_id=stream,
+        )
+        for stream in ("spot", "perp")
+    ]
+
+    class _StreamAdmission(_TestRightsAdmission):
+        async def admit(self, record):
+            evidence = await super().admit(record.model_copy(update={"account_id": "x"}))
+            return evidence.model_copy(
+                update={"source_id": f"provider-stream:{record.connection_id}:{record.stream_id}"}
+            )
+
+    store._rights_admission = _StreamAdmission()
+    assert [new for _, new in await store.ingest(records)] == [True, True]
+
+
+def test_account_scope_needs_a_connection_and_never_rekeys_a_source_revision():
+    with pytest.raises(ValueError, match="requires a connection"):
+        make_raw_record(
+            provider_identity="a.b.c", provider_record_id="1", payload={},
+        ).model_validate({**_record().model_dump(), "connection_id": "", "bronze_key_scope": "account"})

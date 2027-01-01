@@ -11,6 +11,10 @@ and the runner tracks a cursor over that key. The ``semantic.replay`` job
 handler (services/api/intelligence/semantic_intelligence/jobs.py) persists the cursor into the
 durable job payload via the ``checkpoint`` callback, so a worker retry/restart
 resumes from the last checkpoint instead of row 0.
+
+``skipped`` counts rows that may no longer be processed (erased, consent or
+source rights withdrawn: ``ingestion.ingestion.readmission``). ``failed`` counts
+rows that raised; a run with any ends ``partial``.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
+from ingestion.ingestion.readmission import replay_refusal
 from repositories.repos import _IN_MEMORY_STORES, get_pool
 from shared.logger.logger import get_logger
 
@@ -26,6 +31,9 @@ from .repositories.replay_repo import SemanticReplayJobRepository
 from shared.events.events import Event, Topic
 
 logger = get_logger("aether.semantic.replay")
+
+# Failed event ids kept in the durable progress record; ``failed`` has the total.
+_MAX_FAILED_IDS = 100
 
 _BRONZE_TABLE = "bronze_sdk_events"
 _BATCH = 200
@@ -128,12 +136,14 @@ class SemanticReplayRunner:
             # instead of double-counting the already-processed prefix.
             stored = job.get("progress") or {}
             progress = {
-                "scanned": int(stored.get("scanned") or 0),
-                "replayed": int(stored.get("replayed") or 0),
-                "skipped": int(stored.get("skipped") or 0),
+                key: int(stored.get(key) or 0)
+                for key in ("scanned", "replayed", "skipped", "failed")
             }
+            progress["failed_event_ids"] = list(stored.get("failed_event_ids") or [])
         else:
-            progress = {"scanned": 0, "replayed": 0, "skipped": 0}
+            progress = {
+                "scanned": 0, "replayed": 0, "skipped": 0, "failed": 0, "failed_event_ids": [],
+            }
         await self._save(tenant_id, job_id, progress, resume_key, status="running")
 
         since_check = 0
@@ -156,19 +166,30 @@ class SemanticReplayRunner:
                     return {**progress, "status": state, "cursor": _cursor_dict(last_key)}
 
             progress["scanned"] += 1
+            event = _event_from_bronze(row)
+            # Outside the per-row guard on purpose: an authority that cannot be
+            # read ends this attempt, and the job retries from its checkpoint.
+            if await replay_refusal(tenant_id, event.payload, path="semantic_replay") is not None:
+                progress["skipped"] += 1
+                last_key = row_key
+                continue
             if dry_run:
                 progress["replayed"] += 1  # would-replay count
                 last_key = row_key
                 continue
             try:
-                await self._consumer.on_validated_event(_event_from_bronze(row))
+                await self._consumer.on_validated_event(event)
                 progress["replayed"] += 1
             except Exception:
                 logger.exception("replay failed for event %s", row.get("event_id"))
-                progress["skipped"] += 1
+                progress["failed"] += 1
+                if len(progress["failed_event_ids"]) < _MAX_FAILED_IDS:
+                    progress["failed_event_ids"].append(str(row.get("event_id") or ""))
             last_key = row_key
 
-        final_status = "completed"
+        # Rows that failed are named in the record: a run that lost work must
+        # not read as complete.
+        final_status = "partial" if progress["failed"] else "completed"
         await self._save(tenant_id, job_id, progress, last_key, status=final_status)
         if checkpoint is not None:
             await checkpoint(_cursor_dict(last_key))

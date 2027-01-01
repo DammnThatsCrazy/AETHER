@@ -27,7 +27,6 @@ confirmed" and never raises); every other failure is fail-closed with a typed
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Optional
 
 from shared.integration_contracts.commerce_bridge import (
@@ -35,7 +34,7 @@ from shared.integration_contracts.commerce_bridge import (
     SDKCommerceSignal,
     confirm_interaction as _bridge_confirm_interaction,
 )
-from shared.integration_contracts.events import AetherEvent
+from shared.integration_contracts.events import AetherEvent, RawProviderRecord
 
 from connectors.provider_runtime.errors import ProviderRuntimeError
 
@@ -81,14 +80,10 @@ def _scan_sort_key(row: dict[str, Any]) -> tuple[str, str]:
 
 
 def _raw_idempotency_key(raw_payload: dict[str, Any]) -> str:
-    """Mirror RawProviderRecord.idempotency_key from a stored raw dump."""
-    material = (
-        f"{raw_payload.get('tenant_id', '')}:"
-        f"{raw_payload.get('provider_identity', '')}:"
-        f"{raw_payload.get('provider_record_id', '')}:"
-        f"{raw_payload.get('schema_version', '1')}"
-    )
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:32]
+    """The stored record's own dedup key, whatever scope it was keyed under."""
+    fields = {k: v for k, v in raw_payload.items() if k in RawProviderRecord.model_fields}
+    fields.setdefault("payload", {})
+    return RawProviderRecord.model_validate(fields).idempotency_key
 
 
 class ConfirmInteractionService:
@@ -207,7 +202,15 @@ class ConfirmInteractionService:
         bronze = self._bronze()
 
         if provider_record_id:
+            # ``entity_id`` holds the provider's native id under every key scope.
             rows = await bronze.find_many(
+                filters={
+                    "tenant_id": tenant_id,
+                    "source": provider_identity,
+                    "entity_id": provider_record_id,
+                },
+                limit=_SCAN_LIMIT,
+            ) or await bronze.find_many(
                 filters={
                     "tenant_id": tenant_id,
                     "source": provider_identity,
@@ -215,8 +218,14 @@ class ConfirmInteractionService:
                 },
                 limit=1,
             )
-            if rows:
-                return rows[0]
+            accounts = {
+                (str(p.get("connection_id") or ""), str(p.get("account_id") or ""))
+                for row in rows
+                for p in [row.get("payload") or {}]
+            }
+            if len(accounts) == 1:
+                return max(rows, key=_scan_sort_key)
+            # Two accounts reuse this native id, so it alone names no record.
 
         if idempotency_key:
             rows = await bronze.find_many(

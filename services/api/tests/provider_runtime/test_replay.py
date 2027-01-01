@@ -542,3 +542,36 @@ async def test_staging_enqueue_fails_closed_without_durable_jobs(monkeypatch):
         await _service().enqueue(
             _scope(), run_key="staging", actor_ref="operator-1", decision_ref="review-1"
         )
+
+
+class _SubjectNormalizer(_Normalizer):
+    def normalize(self, raw):
+        result = super().normalize(raw)
+        result.events[0] = result.events[0].model_copy(update={"subject_id": raw.provider_record_id})
+        return result
+
+
+async def test_a_person_erased_since_receipt_does_not_come_back_through_raw_replay():
+    from governance.consent.erasure_fence import record_erasure_markers
+
+    await _connection()
+    first, _ = await _raw(1)
+    await _raw(2)
+    await record_erasure_markers(
+        TENANT, user_id=first.provider_record_id, anonymous_id=None,
+        submitted_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    _, checkpoint, heartbeat = await _checkpoint_list()
+    service = ProviderRawReplayService(
+        registry=_Registry(_Plugin(_SubjectNormalizer())),
+        rights_admission=_TestRightsAdmission(), bridge=EventBridge(),
+    )
+    with patch(
+        "ingestion.ingestion.validation.evaluate_ingress_decision", return_value=(True, None, [])
+    ):
+        totals = await service.run_window(
+            _scope(), cursor=None, counts={}, checkpoint=checkpoint, heartbeat=heartbeat,
+        )
+    assert totals["scanned"] == 2 and totals["accepted"] == 1
+    stored = repos._IN_MEMORY_STORES["bronze_sdk_events"].values()
+    assert [row["payload"]["subject_id"] for row in stored] == ["order-2"]

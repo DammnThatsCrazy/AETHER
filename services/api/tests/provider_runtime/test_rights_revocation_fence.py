@@ -33,3 +33,8 @@ async def test_a_write_after_a_committed_revocation_is_denied(env):
 @pytest.mark.asyncio
 async def test_no_record_is_retained_after_revocation_returns(env):
     await scenarios.no_record_is_retained_after_revocation_returns(env)
+
+
+@pytest.mark.asyncio
+async def test_accounts_sharing_a_native_id_keep_one_record_each(env):
+    await scenarios.accounts_sharing_a_native_id_keep_one_record_each(env)

@@ -352,3 +352,17 @@ async def test_confirm_interaction_entry_point_matches() -> None:
     )
     assert result.confirmation_state == "matched"
     assert result.confirmed is True
+
+
+@pytest.mark.asyncio
+async def test_a_native_id_two_accounts_share_is_not_confirmed_by_guess() -> None:
+    first, second = _raw_row(record_id="rec-a"), _raw_row(record_id="rec-b")
+    for row, account in ((first, "acct-a"), (second, "acct-b")):
+        row["entity_id"] = "ord-123"
+        row["payload"]["account_id"] = account
+    bronze = FakeBronze([first, second])
+    result = await ConfirmInteractionService(bronze=bronze).confirm(
+        _lineage_signal("s-1", {"provider_record_id": "ord-123"}),
+        tenant_id=_TENANT, provider_identity=_PROVIDER,
+    )
+    assert result.confirmation_state != "matched" and bronze.updates == []
