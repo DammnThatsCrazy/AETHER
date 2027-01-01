@@ -206,7 +206,7 @@ async def build_graph(
     )
     offset = 0
     if request.get("continuation_token"):
-        offset = int(cursors.decode(str(request["continuation_token"]), bound))
+        offset = cursors.decode_offset(str(request["continuation_token"]), bound)
 
     if silent:
         gaps.append({"code": "filter_not_stated",

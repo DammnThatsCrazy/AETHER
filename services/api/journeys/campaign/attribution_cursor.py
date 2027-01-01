@@ -73,3 +73,19 @@ def decode(token: str, expected: Mapping[str, str]) -> Any:
     if payload["s"] != expected["s"]:
         raise AttributionCursorStale("attribution data changed since this cursor was issued; start again")
     return payload["p"]
+
+
+def decode_row(token: str, expected: Mapping[str, str]) -> tuple[str, str]:
+    """A position in a list: the last row's time and ID."""
+    position = decode(token, expected)
+    if not (isinstance(position, list) and len(position) == 2 and all(isinstance(part, str) for part in position)):
+        raise AttributionCursorDenied("cursor is malformed")
+    return position[0], position[1]
+
+
+def decode_offset(token: str, expected: Mapping[str, str]) -> int:
+    """A position in a list: how many rows were already shown."""
+    position = decode(token, expected)
+    if type(position) is not int or position < 0:
+        raise AttributionCursorDenied("cursor is malformed")
+    return position

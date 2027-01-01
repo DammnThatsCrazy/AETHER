@@ -158,7 +158,8 @@ class HyperliquidConnector(DerivativesConnector):
         side = OrderSide.BUY if str(payload.get("side", "")).upper() in {"B", "BUY"} else OrderSide.SELL
         role = str(payload.get("liquidity", payload.get("liquidity_role", "unknown"))).lower()
         liquidity_role = LiquidityRole.MAKER if role == "maker" else LiquidityRole.TAKER if role == "taker" else LiquidityRole.UNKNOWN
-        fill_id = str(payload.get("hash") or payload.get("tid") or observation.source_record_id)
+        # The trade ID first, as the adapter does: one transaction hash can cover several fills.
+        fill_id = str(payload.get("tid") or payload.get("hash") or observation.source_record_id)
         account_ref = str(payload.get("account") or payload.get("user") or "unknown_account")
         market = str(payload.get("coin") or payload.get("market") or "UNKNOWN")
         return [

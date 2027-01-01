@@ -227,6 +227,8 @@ test('CLI access find ranks offered operations locally without calling the API',
 
   const rejected = runCli(['access', 'find', 'x']);
   assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /needs a query of 2 to 200 characters/);
+  assert.doesNotMatch(rejected.stderr, /too_small/);
 });
 
 test('CLI ads sources prints the masked projection through the overview route', () => {

@@ -146,3 +146,25 @@ async def test_reported_trading_slot_is_denied_to_delegated_oauth_sessions(monke
 
     assert result.slotDispositions["reported_trading"].state == expected
     assert result.slotDispositions["revenue_events"].state == "allowed"
+
+
+@pytest.mark.parametrize(("credential_class", "expected"), [("mcp_oauth", {"denied"}), ("legacy", {"allowed"})])
+@pytest.mark.asyncio
+async def test_campaign_frames_are_denied_to_delegated_oauth_sessions(monkeypatch, credential_class, expected):
+    from types import SimpleNamespace
+
+    actor = SimpleNamespace(tenant_id="tenant-1", actor_id="user-1", actor_type="user", roles=["tenant_viewer"],
+                            ip_address="127.0.0.1", user_agent="test-agent")
+
+    async def allow(**kwargs):
+        return SimpleNamespace(allowed=True, policy_key="access_control.evaluate")
+
+    monkeypatch.setattr("shared.intelligence_projections.policy.tenant_actor", lambda request: actor)
+    monkeypatch.setattr("shared.intelligence_projections.policy.access_control.evaluate", allow)
+    request = SimpleNamespace(state=SimpleNamespace(
+        tenant=SimpleNamespace(tenant_id="tenant-1", credential_class=credential_class)))
+    frame = Experience360FrameRequest(surfaceId="campaign360", tenantId="tenant-1",
+                                      subject={"kind": "campaign", "id": "cmp_1"})
+    result = await RequestAccessPolicyEvaluator(request).evaluate(frame)
+
+    assert {d.state for d in result.slotDispositions.values()} == expected

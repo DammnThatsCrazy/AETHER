@@ -375,7 +375,7 @@ class AttributionReader:
         )
         ordered = sorted(grouped.values(), key=lambda e: (e["occurred_at"], e["conversion_id"]))
         if cursor:
-            after = tuple(cursors.decode(cursor, bound))
+            after = cursors.decode_row(cursor, bound)
             ordered = [e for e in ordered if (e["occurred_at"], e["conversion_id"]) > after]
         page, rest = ordered[:limit], ordered[limit:]
 
