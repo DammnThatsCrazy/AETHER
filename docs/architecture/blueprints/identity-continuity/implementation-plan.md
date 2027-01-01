@@ -307,9 +307,8 @@ status: beta
   - `TenantActivationDashboard.tsx` — activation status surface
   - `Profile360IdentityPanel.tsx` — identity panel component
   - `IdentityReviewQueue.tsx` — review queue page
-  - `ConflictDetail.tsx` — conflict detail page
-  - `MergeSplitAudit.tsx` — merge/split audit page
-  - `SdkHealth.tsx` — SDK health page
+  - Conflict detail, merge/split audit and SDK health pages were built, never
+    mounted, and deleted in 2027-01
 - Wire feature flags: `identity_explainability_enabled`, `tenant_identity_activation_dashboard_enabled`
 
 **Acceptance:**

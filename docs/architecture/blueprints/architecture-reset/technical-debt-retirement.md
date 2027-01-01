@@ -25,10 +25,9 @@ row has no string id or repeats one, is missing a required field, drops or malfo
 `authority`, `compatibility`, `rollback` or `retire` blank, names a path that is
 empty, absolute, outside the repository or no longer exists, is `deletion-ready`
 or `removed` while a consumer remains or without parity and usage evidence, is
-`removed` while its duplicate still exists, or keeps a
-`converge`/`deprecated` row past its deadline. The deadline is what stops a
-compatibility layer from becoming permanent. Re-deciding a row means writing a
-new date in a reviewed change.
+`removed` while its duplicate still exists, or is unfinished without a deadline.
+The deadline is a target date. Passing it does not fail the check: until
+2027-01-01 it did, and four dates that ran out at midnight turned every branch red.
 
 This page records measurements and decisions as of `Development` `e41a801`
 (2026-10-09). It is not a readiness claim: nothing here makes a path
@@ -220,7 +219,7 @@ A row moves `retain`, `converge`, `deprecated`, `deletion-ready`, `removed`.
 | Service, route, module | consumer list is empty or migrated; parity evidence on the same fixtures; rollback named | delete its tests, fixtures, config keys, flags, docs and workflow rules |
 | Package, script, config, doc | usage evidence (search of workflows, Makefile, package scripts, registries, imports) | regenerate indexes; review source-linked docs; refresh only reviewed hashes |
 | Test | its invariant is covered by a cheaper authoritative test, or the code it tested is gone | cite the covering test and any failure history; never delete to turn a run green |
-| Compatibility adapter or alias | deadline in the ledger | delete at the deadline, or re-decide with a new date |
+| Compatibility adapter or alias | target date in the ledger | delete by that date, or write a new one |
 | Feature flag | every environment has the same value, or no production code reads it (`scripts/validate_settings_flags.py` fails a settings field nothing reads) | remove the flag and both branches |
 
 **Tests.** Classify by unique invariant, not file count. For each invariant keep

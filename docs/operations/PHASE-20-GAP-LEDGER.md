@@ -46,7 +46,7 @@ Successor to `UNIVERSAL_INTELLIGENCE_GRAPH_IMPLEMENTATION.md`. Phases 1–19 are
 | G15 | Suggestion adapters don't populate `graphRefs` with canonical path_ids | P2 | ✅ | 3B | `services/api/intelligence/suggestions/lifecycle.py` (`_hydrate_graph_refs`) |
 | G16 | No persistent `Investigation` with `snapshot_id` + `path_ids` linkage | P2 | ✅ | 3C | `services/api/graph/operational_intelligence/models.py`, `services/api/governance/investigation/routes.py` |
 | G17 | No Silver projection reconciliation worker | P2 | ✅ | 3D | `services/api/ingestion/silver/reconciliation.py` |
-| G18 | No `PathInspector` component + TS canonical path types | P3 | ✅ | 4A/4B | `packages/shared/operational-intelligence.ts`, `apps/kyber-web/src/components/graph/path-inspector.tsx`, `apps/aether-web/src/components/graph/path-inspector.tsx` |
+| G18 | No `PathInspector` component + TS canonical path types | P3 | ✅ | 4A/4B | `packages/shared/operational-intelligence.ts`, `apps/aether-web/src/components/graph/path-inspector.tsx` |
 | G19 | Graph toolbar lacks target-node selector and traversal-mode control | P3 | ✅ | 4D | `apps/kyber-web/src/components/graph/graph-toolbar.tsx` |
 | G20 | Aether graph-page calls local BFS instead of real `/v1/graph/paths` API | P3 | ✅ | 4E | `apps/aether-web/src/pages/graph/graph-page.tsx` |
 | G21 | New endpoints not wired in Kyber/Aether `endpoints.ts` API clients | P3 | ✅ | 4C | `apps/kyber-web/src/lib/api/endpoints.ts`, `apps/aether-web/src/lib/api/endpoints.ts` |

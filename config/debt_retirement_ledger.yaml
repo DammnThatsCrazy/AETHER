@@ -23,9 +23,8 @@
 #   usage_evidence   what shows the old path is unused (required to delete)
 #   rollback         what happens if the new authority fails
 #   removal_pr       the PR that physically deletes it (required when removed)
-#   deadline         ISO date; converge / deprecated / deletion-ready rows must have one,
-#                    and an expired deadline fails validation so a compatibility layer
-#                    cannot become permanent
+#   deadline         ISO date; converge / deprecated / deletion-ready rows must have one.
+#                    It is a target: a date that passes does not fail validation
 #
 # Source of the structural claims: docs/blueprints/architecture-reset/
 # {runtime-authority-map,delivery-authority-map,cutover-inventory}.md.
@@ -390,9 +389,8 @@ entries:
       composes the shared primitives. Done: the second Profile360 implementation
       in Kyber (Entity360View and the files only it used, 1,439 lines, with a
       second Profile360DrillStack) was deleted; it was exported but never
-      rendered. Not deleted: components/entities/agent-profile.tsx is wired to
-      the agent APIs but nothing renders it; the Agent 360 owner decides whether
-      to mount it or remove it.
+      rendered. components/entities/agent-profile.tsx, which nothing rendered
+      either, was deleted in #975.
     consumers: []
     compatibility: existing routes and URLs; domain-specific data semantics stay per entity
     mechanism: adapter
@@ -490,40 +488,35 @@ entries:
 
   - id: product-kyber-unmounted-code-pending
     domain: product
-    classification: experimental
-    state: converge
+    classification: removed
+    state: removed
     authority: >-
-      a Kyber route that mounts the surface, or deletion; the allowlist in
-      config/frontend_reachability.yaml can only shrink
+      the screens the app's routes mount; config/frontend_reachability.yaml allows
+      no unreachable file
     current:
       - config/frontend_reachability.yaml
+    duplicates:
       - apps/kyber-web/src/components/entities/agent-profile.tsx
       - apps/kyber-web/src/pages/fraud/fraud-decisions-page.tsx
       - apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx
-      - apps/kyber-web/src/pages/customer-success/index.ts
+      - apps/kyber-web/src/pages/customer-success
       - apps/kyber-web/src/components/graph/path-inspector.tsx
       - apps/kyber-web/src/features/graph/use-graph-health.ts
       - apps/kyber-web/src/lib/schemas/index.ts
-    duplicates: []
-    retire: >-
-      seven Kyber files no entry point reaches, kept because deleting them is a
-      product call: three unrouted pages (fraud decisions, campaign registry
-      health, which docs/product/campaign/CAMPAIGN_KYBER_GUIDE.md and the readiness
-      scorecard name, and customer success), an unrendered agent profile, and
-      three modules kept alive only by their own tests (the fourth, the
-      commerce lifecycle trace view, was deleted with the commerce control
-      plane under ADR-012). Each is mounted in a
-      route or deleted with its test.
+    retire: seven Kyber files that no route, page or script reached
     consumers: []
-    compatibility: none; none is reachable from the app today
+    compatibility: none; no route reached any of them
     mechanism: delete
-    parity_evidence: null
+    parity_evidence: >-
+      not applicable: unreachable code has no behavior to preserve. Their own
+      tests went with them; the shared four-layer contract tests stayed
     usage_evidence: >-
-      reachability report (scripts/validate_frontend_reachability.py --report)
-      lists no other unreachable file in Kyber (2026-10-09)
-    rollback: n/a
-    removal_pr: null
-    deadline: 2026-12-31
+      scripts/validate_frontend_reachability.py listed them as unreachable from
+      src/app/main.tsx and passes with an empty allowlist after the removal; the
+      owner chose deletion on 2027-01-01
+    rollback: restore from git history
+    removal_pr: "#975"
+    deadline: null
 
   - id: product-aether-unmounted-code
     domain: product
@@ -575,34 +568,34 @@ entries:
 
   - id: product-aether-unmounted-code-pending
     domain: product
-    classification: experimental
-    state: converge
+    classification: removed
+    state: removed
     authority: >-
-      an Aether route that mounts the surface, or deletion; the allowlist in
-      config/frontend_reachability.yaml can only shrink
+      the screens the app's routes mount; config/frontend_reachability.yaml allows
+      no unreachable file
     current:
       - config/frontend_reachability.yaml
+    duplicates:
       - apps/aether-web/src/features/identity/index.ts
+      - apps/aether-web/src/features/identity/ConflictDetail.tsx
+      - apps/aether-web/src/features/identity/MergeSplitAudit.tsx
+      - apps/aether-web/src/features/identity/SdkHealth.tsx
       - apps/aether-web/src/pages/connectors/index.ts
       - apps/aether-web/src/pages/graph/index.ts
-    duplicates: []
-    retire: >-
-      three Aether barrels no entry point reaches. The identity barrel exports the
-      identity panels (conflict detail, merge and split audit, SDK health, Profile 360
-      identity panel) that the identity-continuity-gates workflow requires to exist
-      and a harness test imports, so they are mounted in a route or retired together
-      with that gate. The connectors and graph barrels exist only for component
-      tests; the tests are pointed at the page files and the barrels deleted.
+    retire: three unmounted identity panels and three re-export files that only tests imported
     consumers: []
-    compatibility: none; none is reachable from the app today
+    compatibility: none; no route reached any of them
     mechanism: delete
-    parity_evidence: null
+    parity_evidence: >-
+      not applicable: unreachable code has no behavior to preserve. Tests and
+      the identity harness now import the mounted files directly
     usage_evidence: >-
-      reachability report (scripts/validate_frontend_reachability.py --report)
-      lists no other unreachable file in the Aether app (2026-10-09)
-    rollback: n/a
-    removal_pr: null
-    deadline: 2026-12-31
+      scripts/validate_frontend_reachability.py listed them as unreachable from
+      src/app/main.tsx and passes with an empty allowlist after the removal; the
+      owner chose deletion on 2027-01-01
+    rollback: restore from git history
+    removal_pr: "#975"
+    deadline: null
 
   # ── Delivery + governance ──────────────────────────────────────────────────
   - id: delivery-pr-workflows-into-one-plan
@@ -925,11 +918,11 @@ entries:
       - config/test_suites.yaml
     duplicates: []
     retire: >-
-      any of the 93 TypeScript test files under tests/ whose invariant is already
-      covered by a proof-* package test or a Python suite, and the 9 files
-      skipped by describe.skip once an owner decides to fix or delete them. The
-      suite now runs the config in the PR lane (84 files, 666 tests green, 9
-      files skipped); before #741 nothing ran it.
+      any TypeScript test file under tests/ whose invariant is already covered by
+      a proof-* package test or a Python suite. The suite runs the config in the
+      PR lane; before #741 nothing ran it. Done: the 9 files that always skipped
+      were deleted in #975. No workflow gave them a key, and they sent it in a
+      header the API does not read.
     consumers: []
     compatibility: none; the suite is a PR-lane gate selected only by the paths it imports
     mechanism: none

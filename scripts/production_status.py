@@ -538,7 +538,6 @@ AREAS: list[Area] = [
             "apps/aether-web/src/pages/campaigns/campaign-registry-page.tsx",
             "apps/aether-web/src/pages/campaigns/mapping-review-page.tsx",
             "apps/aether-web/src/pages/campaigns/campaign-quality-page.tsx",
-            "apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx",
             "scripts/campaign/backfill_campaign_ids.py",
             "scripts/campaign/check_campaign_release_gate.py",
             "docs/product/campaign/CAMPAIGN_INTELLIGENCE_OVERVIEW.md",

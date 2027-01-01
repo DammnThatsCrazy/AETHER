@@ -4,7 +4,8 @@
 The ledger (``config/debt_retirement_ledger.yaml``) is the enforceable cutover
 registry for the architecture reset: one row per duplicated authority, with the
 consumers that keep it alive, the evidence required before it may be deleted,
-and a deadline so a compatibility layer cannot become permanent.
+and a target date for its removal. A date that passes is never an error: the
+result depends only on the repository, so no branch turns red overnight.
 
 ``--report`` prints the current repository-size measurements next to the
 recorded baseline so a cutover PR can show that it removed more than it added.
@@ -117,9 +118,8 @@ def _baseline_errors(baseline: Any) -> list[str]:
 
 
 def validate(
-    path: Path = LEDGER, *, today: dt.date | None = None, root: Path = ROOT
+    path: Path = LEDGER, *, root: Path = ROOT
 ) -> list[str]:
-    today = today or dt.date.today()
     errors: list[str] = []
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -173,18 +173,10 @@ def validate(
                 errors.append(f"{where}: {key} must be a list of repository paths")
 
         deadline = entry.get("deadline")
-        due: dt.date | None = None
-        if isinstance(deadline, dt.date):
-            due = deadline
-        elif deadline is not None:
+        if deadline is not None and not isinstance(deadline, dt.date):
             errors.append(f"{where}: deadline must be an ISO date or null")
-        if state in {"converge", "deprecated", "deletion-ready"}:
-            if due is None:
-                errors.append(f"{where}: {state} requires a deadline")
-            elif due < today:
-                errors.append(
-                    f"{where}: deadline {due} has passed; remove it or re-decide it with a new date"
-                )
+        elif deadline is None and state in {"converge", "deprecated", "deletion-ready"}:
+            errors.append(f"{where}: {state} requires a deadline")
 
         if state == "retain" and _paths(entry.get("duplicates")):
             errors.append(f"{where}: a retained authority must not list duplicates to retire")

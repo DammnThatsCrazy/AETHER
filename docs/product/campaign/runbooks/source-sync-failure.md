@@ -21,7 +21,7 @@ since_version: 0.1.0
 
 ## Triage
 
-1. Check Kyber → Measurement → Campaign Registry Health for the affected tenant.
+1. Read `GET /v1/kyber/measurement/campaign/tenant/{tenant_id}` for the affected tenant.
 2. Identify which platform is failing (`campaign_source_sync_total{platform=<X>}`).
 3. Check connector logs: `grep "sync_error" | grep "platform=<X>"`.
 

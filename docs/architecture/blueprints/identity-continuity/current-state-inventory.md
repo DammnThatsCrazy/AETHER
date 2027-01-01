@@ -75,7 +75,7 @@ Source: `implementation-plan.md` §0 plus on-disk verification on 2026-09-16.
 | Provider adapters | `services/api/connectors/providers/` | Shopify, WooCommerce, eBay, Etsy, TikTok, Walmart |
 | Proof harness | `tests/e2e/proof/packages/runner/`, `tests/e2e/proof/packages/fixtures/`, `tests/e2e/proof/packages/reporting/` | existing harness |
 | Feature flag framework | `config/release/feature_flags/` | alpha/staging/production-lean profiles |
-| Frontend identity | `apps/aether-web/src/features/identity/` | TenantActivationDashboard, Profile360IdentityPanel, IdentityReviewQueue, ConflictDetail, MergeSplitAudit, SdkHealth |
+| Frontend identity | `apps/aether-web/src/features/identity/` | TenantActivationDashboard, Profile360IdentityPanel, IdentityReviewQueue |
 
 ---
 

@@ -1308,7 +1308,6 @@ Type contracts for all new sub-resources are in `packages/shared/`. The frontend
 | `RecommendationCard` | Pending action card with Approve/Reject/Edit | High |
 | `GeographicView` | Full-screen choropleth + drill-down hierarchy | Medium |
 | `OrganizationOpsPanel` | E-commerce / SaaS operations panel (subtype-routed) | Medium |
-| `AgentProfile` | 4-tab agent profile (Operator, Execution, Policy, Economic) | Medium |
 | `FreshnessIndicator` | Dot + timestamp + Refresh button | High (shared) |
 | `RoleGate` | PII masking wrapper with role-based field rendering | High (shared) |
 | `TimeWindowSelector` | 30d / 60d / 90d / Lifetime chip group | High (shared) |
@@ -1332,7 +1331,11 @@ reachable from the app entry and were deleted. They are recoverable from git
 history, and the design intent for these surfaces stays in
 `AGENTIC_COMMERCE_BUILD_SPEC.md`; rebuild any of them on the shared 360
 primitives and mount it in a route when it is productized. Tracked as ledger row
-`product-kyber-unmounted-code`.
+`product-kyber-unmounted-code`. The last files no route reached went in 2027-01:
+in Kyber the fraud decisions, campaign registry health and customer success
+pages, the agent profile, the path inspector and the graph health hook; in the
+Aether app the conflict detail, merge and split audit and SDK health panels.
+`config/frontend_reachability.yaml` now allows no unreachable file in either app.
 
 No Kyber commerce modules remain. Reusable synthetic records, when needed by unit/component tests, live only in
 test-only paths and cannot be imported by a production entrypoint.
@@ -1532,7 +1535,6 @@ The fraud workspace lives under `/fraud-networks` in Kyber and consists of:
 | `FraudNetworksPage` | `pages/fraud/fraud-networks-page.tsx` | List of fraud networks with status/risk filter and build modal |
 | `FraudNetworkDetailPage` | `pages/fraud/fraud-network-detail-page.tsx` | Network detail: graph canvas, members table, evidence tray, case panel |
 | `FlowTracePage` | `pages/fraud/flow-trace-page.tsx` | Trace builder + recent traces list + trace result with paths |
-| `FraudDecisionsPage` | `pages/fraud/fraud-decisions-page.tsx` | Durable fraud decision review queue: filter by risk tier / decision / review state; review (confirmed_fraud / dispute / review_clear) and suppress actions with reason capture; wired to `GET /v1/fraud/decisions`, `POST /v1/fraud/decisions/{id}/review`, `POST /v1/fraud/decisions/{id}/suppress` |
 
 Supporting components:
 

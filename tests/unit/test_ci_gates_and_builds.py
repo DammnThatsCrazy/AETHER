@@ -100,3 +100,9 @@ def test_a_failed_build_stops_independent_builds_that_wait_for_a_slot(tmp_path: 
 def test_a_build_cycle_is_an_error() -> None:
     with pytest.raises(SystemExit, match="cycle"):
         ci_build_selected.run_parallel({"a": _script(""), "b": _script("")}, {"a": {"b"}, "b": {"a"}}, limit=2)
+
+
+def test_the_longest_chain_of_builds_starts_first() -> None:
+    needs = {"small": set(), "shared": set(), "sdk": {"shared"}, "app": {"shared", "sdk"}, "site": set()}
+    cost = {"small": 1, "shared": 1, "sdk": 5, "app": 40, "site": 30}
+    assert ci_build_selected.longest_chain_first(needs, cost) == ["shared", "sdk", "app", "site", "small"]
