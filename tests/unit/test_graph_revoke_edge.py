@@ -23,6 +23,9 @@ os.environ.setdefault("AETHER_ENV", "local")
 
 from shared.graph.graph import Edge, EdgeType, GraphClient, Vertex  # noqa: E402
 
+from scripts.validate_graph_scoped_reads import _reads_globally
+from scripts.validate_graph_write_paths import _WRITE_METHODS, _writes_directly
+
 
 def _v(vid: str, vtype: str = "User", tenant_id: str = "tenant_a") -> Vertex:
     return Vertex(
@@ -184,3 +187,16 @@ async def test_revoke_edge_is_tenant_scoped() -> None:
     revoked_a = [e for e in revoked if e.properties.get("revoked")]
     assert len(revoked_a) == 1
     assert revoked_a[0].properties["tenant_id"] == "tenant_a"
+
+
+CASES = [(_writes_directly, method) for method in sorted(_WRITE_METHODS)] + [(_reads_globally, "get_all_vertices")]
+
+
+@pytest.mark.parametrize(("gate", "method"), CASES)
+def test_gate_flags_calls_but_not_mentions(gate, method: str) -> None:
+    assert gate(f"client.{method}(x)\n")
+    assert gate(f"client . {method} (x)\n")
+    assert gate(f"client.{method}(\n")  # does not tokenize: the regex fallback still sees it
+    assert not gate(f'"""See client.{method}()."""\n')
+    assert not gate(f"# client.{method}(x)\nhandler = client.{method}\n")
+    assert not gate("client.get_vertices_for_tenant(x)\n")
