@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import faulthandler
 import gc
 import importlib
 import multiprocessing
@@ -38,6 +39,10 @@ PRELOAD = (
     "cryptography.x509", "cryptography.fernet", "jwt", "numpy", "opentelemetry.trace",
     "gremlin_python.driver.client", "yaml", "jsonschema", "alembic", "prometheus_client",
 )
+
+
+#: Several times the slowest file on a busy machine, and under every suite's budget.
+FILE_TIMEOUT_SECONDS = 300
 
 
 def discover_test_files(paths: list[Path]) -> list[Path]:
@@ -84,11 +89,13 @@ def preload() -> bool:
     return threading.active_count() == 1
 
 
-def _forked_file(path: Path, log: str) -> None:
-    fd = os.open(log, os.O_WRONLY)
+def _forked_file(path: Path, log: str, timeout: float) -> None:
+    fd = os.open(log, os.O_WRONLY | os.O_APPEND)
     os.dup2(fd, 1)
     os.dup2(fd, 2)
-    os.close(fd)
+    # A file that hangs fails with its stack, instead of using up the whole suite's
+    # budget without a word. The log itself: pytest captures descriptors 1 and 2.
+    faulthandler.dump_traceback_later(timeout, exit=True, file=fd)
     os.chdir(ROOT)
     # What `PYTHONPATH=<backend> python -m pytest` run from the root would set up.
     pythonpath = str(BACKEND) + os.pathsep + os.environ.get("PYTHONPATH", "")
@@ -105,7 +112,7 @@ def _forked_file(path: Path, log: str) -> None:
     sys.exit(code)
 
 
-def run_forked(files: list[Path], workers: int) -> Iterator[tuple[Path, int, str]]:
+def run_forked(files: list[Path], workers: int, timeout: float = FILE_TIMEOUT_SECONDS) -> Iterator[tuple[Path, int, str]]:
     context = multiprocessing.get_context("fork")
     pending = list(reversed(files))
     running: dict[int, tuple[multiprocessing.process.BaseProcess, Path, Path]] = {}
@@ -117,7 +124,7 @@ def run_forked(files: list[Path], workers: int) -> Iterator[tuple[Path, int, str
                 log = Path(logs) / f"{started}.log"
                 log.touch()
                 started += 1
-                process = context.Process(target=_forked_file, args=(path, str(log)))
+                process = context.Process(target=_forked_file, args=(path, str(log), timeout))
                 process.start()
                 running[process.sentinel] = (process, path, log)
             for sentinel in multiprocessing.connection.wait(list(running)):

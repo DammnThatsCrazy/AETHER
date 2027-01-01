@@ -27,7 +27,7 @@ RUN_DIR = "PYTEST_FILES_RUN_DIR"
 def _run(journey: str) -> dict:
     completed = subprocess.run(
         [sys.executable, "-W", "ignore", str(HERE / "catalog_probe.py"), str(HERE / journey)],
-        capture_output=True, text=True, timeout=900, check=False,
+        capture_output=True, text=True, timeout=240, check=False,
     )
     probe = {"journey": journey, "status": f"no result (exit {completed.returncode}): {completed.stderr[-400:]}",
              "subjects": [], "catalog": {}, "stdout": completed.stdout}
