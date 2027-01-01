@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from shared.logger.logger import get_logger
+from shared.logger.logger import get_logger, metrics
 
 from connectors.integrations.data_rights.models import (
     DataRightsGrant,
@@ -505,8 +505,27 @@ class DataRightsService:
             f"revoked_by={body.revoked_by_user_id} "
             f"audit_event={updated.revocation_event_id}"
         )
-
+        await self._queue_cleanup(updated)
         return updated
+
+    async def _queue_cleanup(self, grant: DataRightsGrant) -> None:
+        """List what was derived under a withdrawn grant as clean-up still to do.
+
+        Every way to revoke passes here. The grant is already closed, so a
+        failure must not look like a failed revocation: it is logged, and
+        revoking the same grant again queues what is missing.
+        """
+        from tenancy.rights_authority.impact import compute_rights_impact, queue_revocation_impacts
+
+        try:
+            await queue_revocation_impacts(
+                compute_rights_impact(grant.tenant_id, grant_id=grant.data_rights_grant_id)
+            )
+        except Exception as exc:  # noqa: BLE001
+            metrics.increment("data_rights_cleanup_queue_failed_total")
+            logger.error(
+                f"Clean-up not queued for revoked grant {grant.data_rights_grant_id}: {type(exc).__name__}"
+            )
 
     async def check_policy(
         self,
