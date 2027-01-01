@@ -54,6 +54,11 @@ from .repositories import SecurityAuditEventRepository
 logger = get_logger("aether.security.audit_archive")
 
 PREFIX = "audit-archive"
+# One claim per segment, named after the segment it follows. A claim is
+# created write-once before its segment, so of two writers extending the same
+# chain at once only one can win. It holds the whole segment, so a writer that
+# dies between the two writes is finished by the next pass.
+CLAIMS = "audit-archive-claims"
 GLOBAL_CHAIN = "_global"  # events recorded without a tenant
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _STAMP = "%Y%m%dT%H%M%S%fZ"
@@ -165,6 +170,23 @@ def _segment_keys(store: Any, chain: str) -> list[str]:
     return sorted(store.list(f"{PREFIX}/{chain}/"))
 
 
+def _claim_key(chain: str, previous_sha256: Optional[str]) -> str:
+    return f"{CLAIMS}/{chain}/{previous_sha256 or 'genesis'}.json"
+
+
+def _finish_claimed(store: Any, claim: bytes) -> bool:
+    """Write a claimed segment if its writer did not; whether this call wrote it."""
+    claimed = json.loads(claim)
+    key = claimed["segment_key"]
+    if store.head(key) is not None:
+        return False
+    try:
+        store.put(key, claimed["segment"].encode("utf-8"))
+    except SegmentExistsError:
+        return False
+    return True
+
+
 def _chains(store: Any) -> list[str]:
     return sorted({key[len(PREFIX) + 1:].split("/", 1)[0] for key in store.list(f"{PREFIX}/")})
 
@@ -207,6 +229,13 @@ async def archive(*, store: Any = None, repo: Optional[SecurityAuditEventReposit
     report: dict[str, Any] = {"segments": 0, "events": 0}
     for chain, rows in sorted(by_chain.items()):
         keys = _segment_keys(store, chain)
+        previous = store.get(keys[-1]) if keys else None
+        claim_key = _claim_key(chain, _sha256(previous) if previous is not None else None)
+        if store.head(claim_key) is not None:
+            # Another writer already extends this chain from its last segment.
+            if _finish_claimed(store, store.get(claim_key)):
+                report["segments"] += 1
+            continue
         start = _segment_window(keys[-1])[1] if keys else _EPOCH
         if end <= start:
             continue
@@ -222,11 +251,21 @@ async def archive(*, store: Any = None, repo: Optional[SecurityAuditEventReposit
             "tenant_id": _tenant_of(chain),
             "from": start.isoformat(),
             "to": end.isoformat(),
-            "previous_segment_sha256": _sha256(store.get(keys[-1])) if keys else None,
+            "previous_segment_sha256": _sha256(previous) if previous is not None else None,
             "events": window,
         }
         data = json.dumps(body, sort_keys=True, default=_json_default).encode("utf-8")
-        store.put(_segment_key(chain, start, end), data)
+        segment_key = _segment_key(chain, start, end)
+        claim = json.dumps({"segment_key": segment_key, "segment": data.decode("utf-8")},
+                           sort_keys=True).encode("utf-8")
+        try:
+            store.put(claim_key, claim)
+        except SegmentExistsError:
+            continue  # lost the race; the winner's segment follows the same one
+        try:
+            store.put(segment_key, data)
+        except SegmentExistsError:
+            pass  # a concurrent pass finished it from the claim
         report["segments"] += 1
         report["events"] += len(window)
     if report["segments"]:
@@ -238,6 +277,9 @@ async def archive(*, store: Any = None, repo: Optional[SecurityAuditEventReposit
 def _same_event(archived: dict, live: dict) -> bool:
     """Whether the live row still says what the archived copy says."""
     if archived.get("integrity_hash") != live.get("integrity_hash"):
+        return False
+    # created_at is outside the hashed fields; the archive still fixes it.
+    if coerce_utc_lenient(archived.get("created_at")) != coerce_utc_lenient(live.get("created_at")):
         return False
     try:
         return _canonical_fields(SecurityAuditEvent(**archived)) == _canonical_fields(SecurityAuditEvent(**live))

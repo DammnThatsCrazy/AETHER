@@ -48,10 +48,10 @@ source_hashes:
   "services/api/actions/": "sha256:932b4fb97b673e9ddec087e6e3b5549fab5a447fb5eac5810caf74f6947e695f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:9afed894f470566c48ec40eb3abc5547db285a0a5b279e49ae5994b49425d010"
-  "services/api/governance/": "sha256:066d04a9cf50e45884d37e620803ff54da4c3638d9ef18eb5b0ce3fde4546a48"
+  "services/api/connectors/": "sha256:6024a55009396f96df3bb1f55a193a7983f6c00576e2ef974814ab3fd606645f"
+  "services/api/governance/": "sha256:3a08058bd94f438a4a76d2ed578e547acaea828ed465e9c5a16d40f6a95e8a0d"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
-  "services/api/identity/": "sha256:ebd894bf2a64a8bbf85d6a05b3421bf29d9099a59f2abd0386b0faf75d1e3da0"
+  "services/api/identity/": "sha256:4a29d8eda5c3c21ed932c29961d22655f7cef29a7cb9f0558a6786c114854d5f"
   "services/api/ingestion/": "sha256:034ec52918b6b002423f1bc82675e8865bcb78d03b5829105dd3e1127ea4a806"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
@@ -1048,8 +1048,16 @@ tenant sees:
 
 - `redacted`: the same items with every value replaced by `[redacted]`. Only
   `entity_id`, `tenant_id`, `kind`, `window`, `computed_at` and
-  `materialized_at` are kept, so dates such as `first_seen` are masked too. The
-  summary becomes `{view, data_category, count}`;
+  `materialized_at` are kept, so dates such as `first_seen` are masked too. An
+  item keeps its own field names, but a nested map or list becomes a single
+  `[redacted]`, because its keys can be data (protocol names, for example). The
+  summary becomes `{view, data_category, count}`. On the trading profile, the
+  `activity` added with trading observability follows the same view: masked
+  when `redacted`, left out for `existence`, `none` and a withheld section. The
+  standalone on-chain reads (`/v1/profile/{id}/trading-activity`,
+  `/agent/trading`, `/trading-reconciliation`) have no redacted form: unless the
+  caller has the full view, they return `state: "withheld"` with the
+  `denied_reason`, as they do when an `onchain` fence is raised;
 - `existence`: no items, and a summary that says only whether there are any
   (`present`);
 - `none`: the section is withheld, with `denied_reason: "viewer_not_permitted"`.

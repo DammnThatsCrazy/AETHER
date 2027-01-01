@@ -1117,14 +1117,36 @@ resource "aws_s3_bucket_policy" "audit_archive" {
   bucket = aws_s3_bucket.audit_archive.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid       = "DenyInsecureTransport"
-      Effect    = "Deny"
-      Principal = "*"
-      Action    = "s3:*"
-      Resource  = [aws_s3_bucket.audit_archive.arn, "${aws_s3_bucket.audit_archive.arn}/*"]
-      Condition = { Bool = { "aws:SecureTransport" = "false" } }
-    }]
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.audit_archive.arn, "${aws_s3_bucket.audit_archive.arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      {
+        # Object lock keeps old versions but still lets anyone who may write
+        # put a new current version over a segment, which is what verify
+        # reads. Writes must be conditional creates, for every principal.
+        Sid       = "DenyOverwritingPuts"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.audit_archive.arn}/*"
+        Condition = { Null = { "s3:if-none-match" = "true" } }
+      },
+      {
+        # A delete without a version adds a delete marker, after which a
+        # conditional create would succeed under the segment's key.
+        Sid       = "DenyDeleteMarkers"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:DeleteObject"
+        Resource  = "${aws_s3_bucket.audit_archive.arn}/*"
+      },
+    ]
   })
 
   depends_on = [aws_s3_bucket_public_access_block.audit_archive]

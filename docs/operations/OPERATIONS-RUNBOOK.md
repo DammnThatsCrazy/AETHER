@@ -114,11 +114,18 @@ audit-ledger events to the object-locked bucket named by
 `STORAGE_AUDIT_ARCHIVE_BUCKET` (`aws_s3_bucket.audit_archive` in Terraform). Every
 `AUDIT_ARCHIVE_INTERVAL_SECONDS` (default 900) it writes one sealed segment per
 chain for the events that settled more than two minutes ago. Each segment names
-the SHA-256 of the one before it. Writes are conditional (`If-None-Match: *`), so
-a segment is never overwritten, and the worker's role cannot delete or shorten a
-retention. Every `AUDIT_ARCHIVE_VERIFY_SECONDS` (default 86400) it compares the
-copy with the ledger and raises a P1 `audit_archive_mismatch` alert if an archived
-event is missing or altered, a row dated inside a window already archived was
+the SHA-256 of the one before it. Before writing a segment, a worker creates its
+claim, `audit-archive-claims/<chain>/<previous segment sha256 or genesis>.json`,
+holding the whole segment. Only one claim can follow a given segment, so lean
+workers running the pass at once cannot fork a chain, and a claim whose segment
+was never written is finished by the next pass. Writes are conditional
+(`If-None-Match: *`). The bucket policy refuses any put without that condition
+and any delete that would add a delete marker, for every principal, so no one can
+put a new current version over a segment. The worker's role cannot delete or
+shorten a retention either. Every `AUDIT_ARCHIVE_VERIFY_SECONDS` (default 86400)
+it compares the copy with the ledger and raises a P1 `audit_archive_mismatch`
+alert if an archived event is missing or altered (its `created_at` included), a
+row dated inside a window already archived was
 written after it (a backdated insert: `inserted`), or a segment link is broken.
 
 It runs when the bucket is set, unless `AUDIT_ARCHIVE_ENABLED=0`. On demand:

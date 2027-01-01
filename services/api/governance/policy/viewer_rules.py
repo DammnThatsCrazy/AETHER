@@ -138,14 +138,44 @@ def current_viewer(tenant_id: str) -> Any:
     return tenant
 
 
-def _mask(value: Any, key: Optional[str] = None) -> Any:
+def _mask(value: Any, key: Optional[str] = None, *, depth: int = 0) -> Any:
+    """Mask an item's values. Only the item's own fields keep their names.
+
+    Below the item, a map's keys can be the data itself (protocol names,
+    places), so a nested map or list is masked whole.
+    """
     if key in _KEEP:
         return value
-    if isinstance(value, dict):
-        return {k: _mask(v, k) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_mask(v) for v in value]
+    if isinstance(value, dict) and depth == 0:
+        return {k: _mask(v, k, depth=1) for k, v in value.items()}
+    if isinstance(value, (dict, list)) and not value:
+        return value
     return None if value is None else _MASK
+
+
+async def withheld(tenant_id: str, data_category: str, viewer: Any) -> Optional[dict]:
+    """Why a read path without a redacted form must withhold the category, or None.
+
+    For endpoints outside the fenced Profile360 sections that return the same
+    data: a raised fence withholds it, and so does any viewer rule that does
+    not give this viewer the full view (they have no redacted shape).
+    """
+    from governance.policy.fences import fence_resolver
+
+    verdict = await fence_resolver.raised_block(tenant_id=tenant_id, use="view", data_category=data_category)
+    if verdict is not None:
+        return {"withheld": True, "denied_reason": verdict.reason, "fence": verdict.fence,
+                "data_category": data_category}
+    view = await viewer_rules.view_for(tenant_id, data_category, viewer)
+    if view != "full":
+        return {"withheld": True, "denied_reason": "viewer_not_permitted", "view": view,
+                "data_category": data_category}
+    return None
+
+
+def mask_items(items: list) -> list:
+    """Items as the redacted view shows them."""
+    return [_mask(item) for item in items]
 
 
 def apply_view(envelope: dict, view: str, data_category: str) -> dict:
@@ -156,7 +186,7 @@ def apply_view(envelope: dict, view: str, data_category: str) -> dict:
     shown = dict(envelope)
     marker = {"view": view, "data_category": data_category}
     if view == "redacted":
-        shown["items"] = [_mask(item) for item in items]
+        shown["items"] = mask_items(items)
         shown["summary"] = {**marker, "count": len(items)}
     elif view == "existence":
         shown["items"] = []

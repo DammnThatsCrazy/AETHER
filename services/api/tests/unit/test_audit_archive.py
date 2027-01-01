@@ -219,3 +219,47 @@ async def test_the_worker_is_registered_and_follows_the_bucket(monkeypatch):
     assert audit_archive.is_enabled() is False
     monkeypatch.setenv("AUDIT_ARCHIVE_ENABLED", "1")
     assert audit_archive.is_enabled() is True
+
+
+async def test_verify_finds_an_event_moved_within_its_window():
+    """Codex review: created_at is outside the hashed fields, yet the archive fixes it."""
+    repo, ledger, store = await _setup()
+    event = await _record(ledger, "t1", "read")
+    await _record(ledger, "t1", "export")
+    await audit_archive.archive(store=store, repo=repo, now=_later())
+
+    moved = utc_now() + timedelta(minutes=1)  # still inside the sealed window
+    repo._store[event.audit_event_id]["created_at"] = moved.isoformat()
+
+    [result] = await audit_archive.verify("t1", store=store, repo=repo)
+    assert result["intact"] is False
+    assert result["altered"] == [event.audit_event_id]
+
+
+async def test_two_writers_extending_one_chain_write_one_segment():
+    """Codex review: concurrent passes must not fork the chain."""
+    repo, ledger, store = await _setup()
+    await _record(ledger, "t1", "read")
+    first = await audit_archive.archive(store=store, repo=repo, now=_later())
+    second = await audit_archive.archive(store=store, repo=repo, now=_later() + timedelta(seconds=5))
+    assert first["segments"] == 1 and second["segments"] == 0
+    # A writer that read the same (empty) chain and lost the claim writes nothing.
+    claim = store.get(audit_archive._claim_key("t1", None))
+    assert json.loads(claim)["segment_key"] == store.list("audit-archive/t1/")[0]
+    [result] = await audit_archive.verify("t1", store=store, repo=repo)
+    assert result["intact"] is True and result["segments"] == 1
+
+
+async def test_a_claim_left_by_a_crashed_writer_is_finished_by_the_next_pass():
+    repo, ledger, store = await _setup()
+    await _record(ledger, "t1", "read")
+    segment = json.dumps({"version": 1, "tenant_id": "t1", "from": "x", "to": "y",
+                          "previous_segment_sha256": None, "events": []}, sort_keys=True)
+    key = "audit-archive/t1/19700101T000000000000Z_20000101T000000000000Z.json"
+    store.put(audit_archive._claim_key("t1", None),
+              json.dumps({"segment_key": key, "segment": segment}).encode())
+
+    report = await audit_archive.archive(store=store, repo=repo, now=_later())
+    assert report["segments"] == 1
+    assert store.list("audit-archive/t1/") == [key]
+    assert store.get(key).decode() == segment

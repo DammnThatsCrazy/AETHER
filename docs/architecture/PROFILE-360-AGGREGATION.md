@@ -14,7 +14,7 @@ source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:ea48a893bee139e7f93c353ebcf245397fbdfe08254108aea06a2eb56cd77c73"
   "services/api/identity/profile/intelligence.py": "sha256:b58b044f084d01d8816b6b9f8086efef8a0ca4b560b2135b3d3f5a18d42457b7"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
-  "services/api/identity/profile/routes.py": "sha256:aa3e6d16757a756ee8945df2b83a1e2076e83034542f2bf1625ff86e1f05f017"
+  "services/api/identity/profile/routes.py": "sha256:93ed0d6c79c4ebc2187ce67dcc630e61d8996ded6fab38c8838528afe2ac2e3f"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
   "services/api/replay/reconciliation/expectations.py": "sha256:ccc747594faf8575f23c9726c02a3f50a9370715950c4a801926b2eaaa999c00"
   "services/api/value/card_linked_payments/profile_summary.py": "sha256:ec9e72fb5b100e02f42f03c4c6c392a249a43f9a3c5449381f348e689b7216de"
@@ -243,7 +243,8 @@ a viewer rule per category (`PUT /v1/policy/viewer-rules/{category}`,
 `services/api/governance/policy/viewer_rules.py`): members who hold the rule's
 permission, and admins, see the section in full. Every other caller of the
 tenant, whatever its credential (session, API key or service credential), sees
-the same items with values replaced by `[redacted]` and a summary of
+the same items with values replaced by `[redacted]` (nested maps and lists
+masked whole, since their keys can be data) and a summary of
 `{view, data_category, count}`, or only whether any items exist, or nothing
 (`denied_reason: "viewer_not_permitted"`). With no rule, or in background work
 with no request, the section is returned as the fence allows. Unreadable rules

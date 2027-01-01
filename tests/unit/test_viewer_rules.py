@@ -115,11 +115,12 @@ def _section():
             "pagination": {"limit": 1, "count": 1, "has_more": True}}
 
 
-def test_redacted_keeps_shape_and_time_but_masks_every_value():
+def test_redacted_keeps_the_items_fields_and_time_but_masks_every_value():
     shown = apply_view(_section(), "redacted", "precise_location")
+    # Nested lists and maps are masked whole: their keys can be data too.
     assert shown["items"] == [{"city": "[redacted]", "lat": "[redacted]",
-                               "computed_at": "2027-01-01T00:00:00+00:00", "tags": ["[redacted]"],
-                               "meta": {"classification": "[redacted]"}}]
+                               "computed_at": "2027-01-01T00:00:00+00:00", "tags": "[redacted]",
+                               "meta": "[redacted]"}]
     assert shown["summary"] == {"view": "redacted", "data_category": "precise_location", "count": 1}
     assert "Lisbon" not in repr(shown)
     assert shown["pagination"]["has_more"] is True
@@ -248,3 +249,76 @@ async def test_an_invalid_rule_is_a_bad_request_and_audited():
     # Only this call's events: other tests in a parallel worker share the ledger.
     mine = [e for e in events if e.get("resource_id") == "no_such_category"]
     assert [(e["event_type"], e["outcome"]) for e in mine] == [("data_boundary.viewer_rule_set", "blocked")]
+
+
+# --- review follow-ups ----------------------------------------------------------
+
+def test_redaction_hides_the_keys_of_nested_maps():
+    """Codex review: a nested map's keys can be the data (protocol names)."""
+    [item] = vr.mask_items([{"entity_id": "e1", "protocol_loyalty": {"uniswap": 0.8},
+                             "pairs": ["ETH/USDC"], "empty": {}}])
+    assert item == {"entity_id": "e1", "protocol_loyalty": "[redacted]",
+                    "pairs": "[redacted]", "empty": {}}
+    assert "uniswap" not in str(item) and "ETH/USDC" not in str(item)
+
+
+@pytest.mark.parametrize("summary, expect", [
+    ({}, "raw"),
+    ({"view": "redacted", "data_category": "onchain", "count": 1}, "masked"),
+    ({"view": "existence", "data_category": "onchain", "present": True}, None),
+    ({"view": "none", "withheld": True, "denied_reason": "viewer_not_permitted"}, None),
+    ({"withheld": True, "denied_reason": "fence", "fence": "vault"}, None),
+])
+async def test_trading_activity_follows_the_sections_view(monkeypatch, summary, expect):
+    """Codex review: the appended activity must not bypass the viewer rule or fence."""
+    from config import settings as settings_mod
+    from identity.profile import routes as profile_routes
+    from identity.profile import trading
+
+    cfg = settings_mod.settings.trading_observability
+    monkeypatch.setattr(settings_mod.settings, "trading_observability",
+                        type(cfg)(enabled=True, platform_labels_enabled=True, olympus_query_ids=()))
+    activity = {"state": "available", "items": [{"instrument": {"symbol": "SNURF"}, "side": "buy"}]}
+
+    async def fake_activity(tenant_id, entity_id, **_):
+        return activity
+    monkeypatch.setattr(trading, "recent_activity", fake_activity)
+
+    class Intel:
+        async def trading_profile(self, entity_id, tenant_id, window="30d"):
+            return {"entity_id": entity_id, "items": [], "summary": summary}
+
+    out = await profile_routes.get_trading_profile("e1", _request(), window="30d", intel=Intel())
+    data = out["data"]
+    if expect is None:
+        assert "activity" not in data
+    elif expect == "raw":
+        assert data["activity"] == activity
+    else:
+        assert data["activity"]["items"] == [{"instrument": "[redacted]", "side": "[redacted]"}]
+        assert "SNURF" not in str(data)
+
+
+@pytest.mark.parametrize("route", ["profile_trading_activity", "agent_trading_profile",
+                                   "profile_trading_reconciliation"])
+async def test_standalone_trading_reads_follow_the_onchain_rule(monkeypatch, route):
+    """The same on-chain data outside the fenced section: withheld unless the full view."""
+    from connectors.external_account_observability import trading_routes
+    from identity.profile import trading
+
+    async def leak(*_a, **_k):
+        return {"state": "available", "items": [{"instrument": {"symbol": "SNURF"}}]}
+    for name in ("recent_activity", "agent_trading", "reconcile_orders"):
+        monkeypatch.setattr(trading, name, leak)
+
+    call = getattr(trading_routes, route)
+    kwargs = {"portfolio_id": None, "from_": None, "to": None} if route.endswith("reconciliation") else {}
+    assert "SNURF" in str(await call("e1", _request(), **kwargs))  # no rule: as before
+
+    await _rule(others_see="redacted", category="onchain", permission="onchain:read")
+    shown = await call("e1", _request(), **kwargs)
+    assert shown["data"]["state"] == "withheld"
+    assert shown["data"]["denied_reason"] == "viewer_not_permitted"
+    assert "SNURF" not in str(shown)
+    holder = await call("e1", _request(permissions=["read", "onchain:read"]), **kwargs)
+    assert "SNURF" in str(holder)

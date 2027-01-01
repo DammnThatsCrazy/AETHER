@@ -1157,7 +1157,17 @@ async def get_trading_profile(
     if _settings.trading_observability.enabled and isinstance(data, dict):
         from identity.profile.trading import recent_activity
 
-        data = {**data, "activity": await recent_activity(tenant.tenant_id, user_id)}
+        # The activity is on-chain data too: it follows the section's fence and
+        # viewer rule, which the section itself has already applied.
+        summary = data.get("summary") or {}
+        view = summary.get("view", "full")
+        if not summary.get("withheld") and view in ("full", "redacted"):
+            from governance.policy.viewer_rules import mask_items
+
+            activity = await recent_activity(tenant.tenant_id, user_id)
+            if view == "redacted" and isinstance(activity, dict):
+                activity = {**activity, "items": mask_items(activity.get("items") or [])}
+            data = {**data, "activity": activity}
     return APIResponse(data=data).to_dict()
 
 

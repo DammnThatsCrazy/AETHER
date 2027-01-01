@@ -18,7 +18,7 @@ reviewed_source_commits:
 source_hashes:
   "config/release/feature_flags/production.yaml": "sha256:a5f84ed72aba1152b739e3da8a065f3e3870c8049996756f92dbd71f8b50d2cc"
   "config/release/feature_flags/staging.yaml": "sha256:b805f6a029383d7dbe24504036766157d063e218c21751e8c1e7840aac0e3d47"
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:93dbcc23306fa61864bb696c05ceb6f6fe0b7d4988a9d9aefa5878c2e0dcfe36"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:e8c6fd398025c5e3a0d7858920ff81d5a9fd1bc58276eaee69a86ea3ee5e6818"
   "packages/sdk/android/src/main/java/com/aether/sdk/AutomationSignals.kt": "sha256:e4b92160a166df33266838a65d5b2fb54627362f1f408ba0b866696aede9d21e"
   "packages/sdk/android/src/main/java/com/aether/sdk/DeviceIntegrity.kt": "sha256:55abb4473b991539ecc9ab831eb3aff01f61d75753fdcc61239ad53a775acb4a"
   "packages/sdk/ios/Sources/AetherSDK/AutomationSignals.swift": "sha256:3ec9083a9cc6588e755cd53e04f9e6ccc5e3bc2f39a9536c4f36e27c9fb02e58"

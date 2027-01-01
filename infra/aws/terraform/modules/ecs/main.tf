@@ -321,7 +321,7 @@ locals {
   # The audit archive (STORAGE_AUDIT_ARCHIVE_BUCKET): create and read only.
   # No DeleteObject, DeleteObjectVersion, PutObjectRetention or
   # BypassGovernanceRetention, so the task cannot remove or unlock a segment.
-  audit_archive_statements = var.audit_archive_bucket_arn != "" ? [
+  audit_archive_statements = [for statement in [
     {
       Sid      = "AuditArchiveList"
       Effect   = "Allow"
@@ -329,12 +329,21 @@ locals {
       Resource = var.audit_archive_bucket_arn
     },
     {
-      Sid      = "AuditArchiveObjects"
+      Sid      = "AuditArchiveRead"
       Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject"]
+      Action   = ["s3:GetObject"]
       Resource = "${var.audit_archive_bucket_arn}/*"
     },
-  ] : []
+    {
+      # Create only: a put must carry If-None-Match, so it can never add a
+      # new version over an existing segment.
+      Sid       = "AuditArchiveCreate"
+      Effect    = "Allow"
+      Action    = ["s3:PutObject"]
+      Resource  = "${var.audit_archive_bucket_arn}/*"
+      Condition = { Null = { "s3:if-none-match" = "false" } }
+    },
+  ] : statement if var.audit_archive_bucket_arn != ""]
 
   audit_archive_runtime_environment = var.audit_archive_bucket != "" ? [
     { name = "STORAGE_AUDIT_ARCHIVE_BUCKET", value = var.audit_archive_bucket },
@@ -544,17 +553,17 @@ locals {
   # the promotion workflow checks this metadata before accepting the opt-in.
   backend_secrets = merge(
     {
-      JWT_SECRET                       = lookup(var.secret_arns, "jwt-secret", "")
-      BYOK_ENCRYPTION_KEY              = lookup(var.secret_arns, "byok-encryption-key", "")
-      DATABASE_URL_SECRET              = lookup(var.secret_arns, "db-password", "")
-      STRIPE_SECRET_KEY                = lookup(var.secret_arns, "stripe-secret-key", "")
-      STRIPE_WEBHOOK_SECRET            = lookup(var.secret_arns, "stripe-webhook-secret", "")
-      ORACLE_SIGNER_PRIVATE_KEY        = lookup(var.secret_arns, "oracle-signer-private-key", "")
-      WATERMARK_SECRET_KEY             = lookup(var.secret_arns, "watermark-secret-key", "")
-      CANARY_SECRET_SEED               = lookup(var.secret_arns, "canary-secret-seed", "")
-      EXTRACTION_CANARY_SEED           = lookup(var.secret_arns, "extraction-canary-seed", "")
-      SDK_CONFIG_SECRET                = lookup(var.secret_arns, "sdk-config-secret", "")
-      FIRST_ADMIN_BOOTSTRAP_TOKEN      = lookup(var.secret_arns, "first-admin-bootstrap-token", "")
+      JWT_SECRET                  = lookup(var.secret_arns, "jwt-secret", "")
+      BYOK_ENCRYPTION_KEY         = lookup(var.secret_arns, "byok-encryption-key", "")
+      DATABASE_URL_SECRET         = lookup(var.secret_arns, "db-password", "")
+      STRIPE_SECRET_KEY           = lookup(var.secret_arns, "stripe-secret-key", "")
+      STRIPE_WEBHOOK_SECRET       = lookup(var.secret_arns, "stripe-webhook-secret", "")
+      ORACLE_SIGNER_PRIVATE_KEY   = lookup(var.secret_arns, "oracle-signer-private-key", "")
+      WATERMARK_SECRET_KEY        = lookup(var.secret_arns, "watermark-secret-key", "")
+      CANARY_SECRET_SEED          = lookup(var.secret_arns, "canary-secret-seed", "")
+      EXTRACTION_CANARY_SEED      = lookup(var.secret_arns, "extraction-canary-seed", "")
+      SDK_CONFIG_SECRET           = lookup(var.secret_arns, "sdk-config-secret", "")
+      FIRST_ADMIN_BOOTSTRAP_TOKEN = lookup(var.secret_arns, "first-admin-bootstrap-token", "")
     },
     var.identity_verification_secrets_enabled ? {
       IDENTITY_VERIFICATION_TOKEN_KEY = lookup(var.secret_arns, "identity-verification-token-key", "")

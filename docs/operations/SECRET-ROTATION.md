@@ -19,7 +19,7 @@ canonical_owner: security@aether
 estimated_read_minutes: 2
 toc_depth: 3
 source_hashes:
-  "infra/aws/terraform/modules/ecs/main.tf": "sha256:93dbcc23306fa61864bb696c05ceb6f6fe0b7d4988a9d9aefa5878c2e0dcfe36"
+  "infra/aws/terraform/modules/ecs/main.tf": "sha256:e8c6fd398025c5e3a0d7858920ff81d5a9fd1bc58276eaee69a86ea3ee5e6818"
   "infra/aws/terraform/modules/secrets/main.tf": "sha256:524d557d142d08f8c258054c872000baa7548d8562a0bca0f18a2a055fb67834"
   "infra/aws/terraform/modules/secrets/outputs.tf": "sha256:5c5a051e56e3e00f811c86663f6a2e8a9f8fd34df133723fef76e7ea1338f816"
   "infra/aws/terraform/modules/secrets/rotation.tf": "sha256:c6c06da21c6ccd01468741102529c59a17ffc0e0b9c230df08d49869a3858589"
