@@ -170,3 +170,13 @@ def test_event_references_match_the_blockchain_reader():
     assert event_reference({"chain": SOLANA, "tx": "signature"})
     assert event_reference({"chain": "1", "tx": TX, "index": None}) is None
     assert event_reference({"chain": "324", "tx": TX, "index": 1}) is None
+
+
+@pytest.mark.asyncio
+async def test_a_wallet_with_more_reports_than_one_page_says_so(campaign):
+    for number in range(web3_finance.REPORTS):
+        await report(number + 1)
+    assert "report_limit" not in (await read())["gaps"]
+    await report(5000)
+    found = await read()
+    assert "report_limit" in found["gaps"] and found["state"] != "available"

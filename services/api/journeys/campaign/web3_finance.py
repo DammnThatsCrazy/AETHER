@@ -84,10 +84,14 @@ async def _identities(tenant: str, wallets: dict[str, dict]) -> dict[str, tuple[
 
 async def _reports(tenant: str, parties: list[str]) -> tuple[list, bool]:
     """Intact reports that name these parties and whose every other party may be read too."""
-    rows = await BronzeRepository("sdk_events").find_feed_page(tenant, parties=parties, limit=REPORTS + 1)
+    repository = BronzeRepository("sdk_events")
+    # One page holds at most this many, so ask separately whether there is more.
+    rows = await repository.find_feed_page(tenant, parties=parties, limit=REPORTS)
+    more = len(rows) == REPORTS and bool(await repository.find_feed_page(
+        tenant, parties=parties, limit=1, before=(rows[-1]["created_at"], rows[-1]["id"])))
     allowed: dict[tuple, bool] = {}
     kept = []
-    for row in rows[:REPORTS]:
+    for row in rows:
         raw = ((row.get("payload") or {}).get("properties") or {}).get("mcpFeed")
         if row.get("tenant_id") != tenant or not raw or not payload_intact(row):
             continue
@@ -101,7 +105,7 @@ async def _reports(tenant: str, parties: list[str]) -> tuple[list, bool]:
                 allowed[key] = await party.exists_in(tenant) and await party.permits_link(tenant)
         if feed.tenant_id == tenant and all(allowed[p.kind, p.id] for p in feed.subjects().values()):
             kept.append((row["event_id"], feed, row["received_at"]))
-    return kept, len(rows) > REPORTS
+    return kept, more
 
 
 def _totals(entries) -> list[dict]:

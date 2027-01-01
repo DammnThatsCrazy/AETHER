@@ -427,6 +427,56 @@ async def test_a_new_key_is_checked_and_replaces_the_old_one(bridge):
     assert "second" in await credential_service.reveal("t1", accounts.credential_ref(row["id"]))
 
 
+async def test_another_account_is_a_new_connection_and_not_a_new_key(monkeypatch):
+    first, other = "0x" + "ab" * 20, "0x" + "cd" * 20
+    row = await connected(provider="ethereum", values={"ACCOUNT_WALLET": first})
+    with pytest.raises(accounts.HTTPException) as refused:
+        await accounts.change("t1", row["id"], accounts.ChangeInput(values={"ACCOUNT_WALLET": other}), "admin")
+    assert refused.value.status_code == 409 and other not in refused.value.detail
+    assert json.loads(await credential_service.reveal("t1", accounts.credential_ref(row["id"]))) == {"ACCOUNT_WALLET": first}
+    same = accounts.ChangeInput(values={"ACCOUNT_WALLET": "0x" + "AB" * 20})
+    assert (await accounts.change("t1", row["id"], same, "admin"))["revision"] == 2
+
+    async def checked(_):
+        return "read_only"
+
+    monkeypatch.setattr(accounts, "key_access", checked)
+    privy = {"PRIVY_APP_ID": "app", "PRIVY_APP_SECRET": "one", "PRIVY_WALLET_ID": "w1", "WALLET_TYPE": "ethereum"}
+    row = await connected(provider="privy", values=privy)
+    await accounts.change("t1", row["id"], accounts.ChangeInput(values={**privy, "PRIVY_APP_SECRET": "two"}), "admin")
+    for name, value in (("PRIVY_APP_ID", "b"), ("PRIVY_WALLET_ID", "w2"), ("WALLET_TYPE", "solana")):
+        with pytest.raises(accounts.HTTPException):
+            await accounts.change("t1", row["id"], accounts.ChangeInput(values={**privy, name: value}), "admin")
+
+
+async def test_a_connection_that_fails_half_way_leaves_no_key(bridge, monkeypatch):
+    refs, rotate, delete = [], credential_service.rotate, credential_service.delete
+
+    async def stored(tenant, ref, secret):
+        refs.append(ref)
+        return await rotate(tenant, ref, secret)
+
+    async def broken(*_):
+        raise OSError("database")
+
+    monkeypatch.setattr(credential_service, "rotate", stored)
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts.FinancialConnectionRepository, "read", broken)
+        with pytest.raises(OSError):
+            await connected()
+    assert await credential_service.reveal("t1", refs[0]) is None
+    assert await accounts.FinancialConnectionRepository().all("t1") == []
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts.FinancialConnectionRepository, "read", broken)
+        patch.setattr(credential_service, "delete", broken)
+        with pytest.raises(OSError):
+            await connected()
+    # The key could not be removed, so the connection is still there to remove it with.
+    left, = await accounts.FinancialConnectionRepository().all("t1")
+    assert credential_service.delete == delete and await accounts.disconnect("t1", left["id"])
+    assert await credential_service.reveal("t1", refs[1]) is None
+
+
 async def test_erasing_a_person_removes_the_connection_and_its_key(bridge):
     from governance.consent.erasure_planes import ErasureSubject, erase_financial_holdings_plane
 

@@ -60,6 +60,8 @@ class Value:
     label: str
     secret: bool = False
     choices: tuple[str, ...] = ()
+    #: Names the account itself, so another value is another account and not a new key.
+    identity: bool = False
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ def _key(prefix: str, *, passphrase: bool = False) -> tuple[Value, ...]:
 
 
 def _wallet(label: str, chain: str, step: int) -> Provider:
-    return Provider(label, (Value("ACCOUNT_WALLET", "Wallet address"),), step=timedelta(hours=step),
+    return Provider(label, (Value("ACCOUNT_WALLET", "Wallet address", identity=True),), step=timedelta(hours=step),
                     lag=timedelta(minutes=45), chain=chain)
 
 
@@ -107,15 +109,15 @@ PROVIDERS: dict[str, Provider] = {
     "gateio": Provider("Gate", _key("GATEIO"), "Choose Read Only for each product."),
     "deribit": Provider("Deribit", (Value("DERIBIT_CLIENT_ID", "Client ID"),
                                     Value("DERIBIT_CLIENT_SECRET", "Client secret", True)), "Choose only read scopes."),
-    "hyperliquid": Provider("Hyperliquid", (Value("HYPERLIQUID_USER", "Account address"),)),
-    "dydx": Provider("dYdX", (Value("DYDX_ADDRESS", "Account address"),)),
-    "lighter": Provider("Lighter", (Value("LIGHTER_ACCOUNT", "Account index"),), newest_first=True),
-    "gmx": Provider("GMX on Arbitrum", (Value("GMX_ACCOUNT", "Account address"),)),
+    "hyperliquid": Provider("Hyperliquid", (Value("HYPERLIQUID_USER", "Account address", identity=True),)),
+    "dydx": Provider("dYdX", (Value("DYDX_ADDRESS", "Account address", identity=True),)),
+    "lighter": Provider("Lighter", (Value("LIGHTER_ACCOUNT", "Account index", identity=True),), newest_first=True),
+    "gmx": Provider("GMX on Arbitrum", (Value("GMX_ACCOUNT", "Account address", identity=True),)),
     "stripe": Provider("Stripe", (Value("STRIPE_READ_KEY", "Restricted key", True),),
                        "Create a restricted key that can only read events and charges.", keeps=timedelta(days=29)),
-    "privy": Provider("Privy wallet", (Value("PRIVY_APP_ID", "App ID"), Value("PRIVY_APP_SECRET", "App secret", True),
-                                       Value("PRIVY_WALLET_ID", "Wallet ID"),
-                                       Value("WALLET_TYPE", "Wallet type", choices=("ethereum", "solana"))),
+    "privy": Provider("Privy wallet", (Value("PRIVY_APP_ID", "App ID", identity=True), Value("PRIVY_APP_SECRET", "App secret", True),
+                                       Value("PRIVY_WALLET_ID", "Wallet ID", identity=True),
+                                       Value("WALLET_TYPE", "Wallet type", choices=("ethereum", "solana"), identity=True)),
                       # A transfer keeps its creation time, so a later confirmation is found by reading again.
                       "Create a read-only app secret.", overlap=timedelta(hours=24)),
     "bridge": Provider("Bridge", (Value("BRIDGE_API_KEY", "API key", True),), "Choose only read scopes."),
@@ -237,6 +239,14 @@ async def _store(tenant: str, connection: str, given: dict[str, str]) -> None:
         raise HTTPException(status_code=409, detail="This account was disconnected.")
 
 
+def _same_account(provider: str, old: dict[str, str], new: dict[str, str]) -> bool:
+    """A provider that names the account only through its key cannot be told apart here."""
+    def spelled(value: str) -> str:
+        return value.lower() if value[:2].lower() == "0x" else value
+
+    return all(spelled(old[v.name]) == spelled(new[v.name]) for v in PROVIDERS[provider].values if v.identity)
+
+
 async def _allowed(tenant: str, subject: FeedSubject) -> str | None:
     if not await subject.exists_in(tenant):
         return "subject_missing"
@@ -269,6 +279,8 @@ async def connect(tenant: str, given: ConnectInput, actor: str) -> dict:
     try:
         await _store(tenant, connection, values)
     except BaseException:
+        # The key goes first. If that fails, the connection stays so that somebody can still remove both.
+        await credential_service.delete(tenant, credential_ref(connection))
         await repository.delete(connection)
         raise
     metrics.increment("financial_account_connected_total", labels={"provider": given.provider})
@@ -286,6 +298,11 @@ async def change(tenant: str, connection: str, given: ChangeInput, actor: str) -
         changed["status"] = given.status
     if given.values is not None:
         values = _given(row["provider"], given.values)
+        stored = await credential_service.reveal(tenant, credential_ref(connection))
+        if stored is None:
+            changed["sources"] = {}  # Nothing says which account was read before, so start again.
+        elif not _same_account(row["provider"], json.loads(stored), values):
+            raise HTTPException(status_code=409, detail="This is another account. Connect it as a new one.")
         changed["access"] = await _access(row["provider"], values, given.read_only_confirmed)
         changed["state"], changed["checked_at"] = "new", None
     if not await repository.replace_if_matches(connection, changed, tenant, {"revision": row["revision"]}):

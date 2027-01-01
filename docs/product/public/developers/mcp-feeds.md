@@ -111,7 +111,9 @@ server has scheduled checks switched on. No local process is needed.
 refuses one that can trade or move money. Robinhood, Alpaca, Bitget, Gate,
 Stripe, Circle and Fireblocks do not say, so you confirm it yourself. A Stripe
 key has to be a restricted key. The key goes into the credential store. No
-page, response or log shows it again. Disconnecting deletes it.
+page, response or log shows it again. Disconnecting deletes it. Replace a key only
+with another key of the same account. Another wallet or account address is refused:
+connect it as a new account.
 
 **Trade history covers one BTC and one ETH market** per provider, and SOL on the
 public trading accounts. Alpaca covers AAPL, MSFT and SPY.
