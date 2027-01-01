@@ -29,6 +29,7 @@ from scripts.lib.verification_router import load_router_registry  # noqa: E402
 EXTRA_GATES = ("contracts",)  # in the router's `pr` lane, not its `fast` lane
 # Every gate is a validator that only reads the checkout, so they can share it.
 MAX_WORKERS = 4
+TIMED_OUT = 124
 
 
 def gate_ids(registry) -> list[str]:
@@ -40,7 +41,7 @@ def gate_ids(registry) -> list[str]:
 
 
 def run_gate(check) -> tuple[int, str, float]:
-    """Run one gate; returns its exit code (124 on timeout), output and seconds."""
+    """Run one gate; returns its exit code (TIMED_OUT on timeout), output and seconds."""
     command = list(check.command)
     if command and command[0] == "python":
         command[0] = sys.executable
@@ -50,7 +51,7 @@ def run_gate(check) -> tuple[int, str, float]:
                                 timeout=check.runtime_budget_seconds)
         output, code = (proc.stdout or "") + (proc.stderr or ""), proc.returncode
     except subprocess.TimeoutExpired as exc:
-        output, code = timeout_output(exc), 124
+        output, code = timeout_output(exc), TIMED_OUT
     return code, output, time.monotonic() - started
 
 
@@ -66,12 +67,17 @@ def main(argv: list[str] | None = None) -> int:
     failed: list[str] = []
     workers = min(MAX_WORKERS, os.cpu_count() or 1)
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        # map() yields in gate order, so the log reads the same as a serial run.
-        for gate, (code, output, seconds) in zip(ids, pool.map(lambda g: run_gate(registry.checks[g]), ids)):
-            print(f"{'PASS' if code == 0 else 'FAIL'} {gate} ({seconds:.1f}s)", flush=True)
-            if code:
-                failed.append(gate)
-                print(output[-4000:], flush=True)
+        results = list(pool.map(lambda g: run_gate(registry.checks[g]), ids))
+    for gate, (code, output, seconds) in zip(ids, results):
+        note = ""
+        if code == TIMED_OUT and workers > 1:
+            # Its budget assumes the machine to itself, so only a timeout alone counts.
+            code, output, seconds = run_gate(registry.checks[gate])
+            note = ", alone after timing out beside other gates"
+        print(f"{'PASS' if code == 0 else 'FAIL'} {gate} ({seconds:.1f}s{note})", flush=True)
+        if code:
+            failed.append(gate)
+            print(output[-4000:], flush=True)
     if failed:
         print(f"control gates failed: {', '.join(failed)}", file=sys.stderr)
         return 1
