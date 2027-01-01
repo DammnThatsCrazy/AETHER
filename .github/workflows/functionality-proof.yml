@@ -23,9 +23,11 @@ name: Functionality Proof Spine (CI)
 # ---------------------------------------------------------------------
 
 on:
-  # Pull requests are verified by the `functionality-proof` check in ci.yml.
+  # Pull requests and pushes to `development` are verified by the
+  # `functionality-proof` and `kyber-web-e2e` checks in ci.yml, which run the same
+  # gating commands whenever one of their inputs changed.
   push:
-    branches: [development, staging, main]
+    branches: [staging, main]
   workflow_dispatch:
 
 permissions:

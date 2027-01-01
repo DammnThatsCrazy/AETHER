@@ -191,6 +191,16 @@ filterwarnings = [
 ]
 
 # ---------------------------------------------------------------------------
+# uv — what CI and `make bootstrap` install with
+# ---------------------------------------------------------------------------
+
+[tool.uv]
+# On Linux xgboost pulls in NVIDIA's NCCL, a 337 MB library it loads only to train
+# across several GPUs. Nothing here does, so leave it out: the marker never holds.
+# pip has no such setting; services/api/Dockerfile removes the package instead.
+override-dependencies = ["nvidia-nccl-cu12 ; sys_platform == 'never'"]
+
+# ---------------------------------------------------------------------------
 # Ruff — linter + formatter
 # ---------------------------------------------------------------------------
 

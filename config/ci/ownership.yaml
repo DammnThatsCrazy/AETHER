@@ -45,6 +45,18 @@ fanout:
   - "packages/config/**"
   - "packages/ui/**"
 
+# Suites and checks that read nothing outside `inputs`. A broad-safe selection
+# leaves them out unless an input changed, because no other path can alter their
+# result. Only for a tree with its own lockfile that nothing in it reaches out of;
+# `inputs` must also name what installs, selects and runs it.
+self_contained:
+  - suites: [smart-contracts]
+    checks: [contracts-slither]
+    inputs: ["packages/contracts/smart-contracts/**", ".github/workflows/ci.yml",
+             "config/ci/**", "config/test_suites.yaml", "config/dependency_profiles.yaml",
+             "scripts/ci_select.py", "scripts/suite_worker.py",
+             "scripts/lib/test_suites.py"]
+
 # Extra path -> suite mappings for source the registry `paths` do not cover.
 # services/api is one tightly coupled runtime (shared graph/identity/tenancy
 # code is imported everywhere), so any change under it selects the whole
@@ -110,8 +122,9 @@ checks:
     # The gating jobs of the legacy pipeline (lint, typecheck, test, contracts, sdk,
     # fixtures, runner, build). Its smoke jobs end in `|| echo` and cannot fail, so
     # they gate nothing and are not ported. The marketing sites' and the web SDK's own
-    # tests run in their registry suites, which the same paths select; Playwright e2e and graph move to the
-    # post-merge tier (see the retirement ledger).
+    # tests run in their registry suites, which the same paths select, and Playwright e2e runs in the
+    # `kyber-web-e2e` check. Pushes to `development` rely on these checks alone; the
+    # legacy workflow still runs on staging and main (see the retirement ledger).
     include: ["tests/e2e/proof/**", "apps/marketing-aether/**", "apps/marketing-olympus/**",
               "apps/demo/**", "apps/docs/**", "apps/status/**", "packages/sdk/web/**",
               "packages/shared/**", "packages/config/**", "pnpm-lock.yaml",
