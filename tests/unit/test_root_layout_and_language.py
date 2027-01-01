@@ -49,3 +49,12 @@ def test_deprecated_term_allowed_in_archive_and_naming_truth():
 def test_scoped_term_ignored_in_code_prose_and_identifiers():
     assert lang.scan_text("services/api/x.py", "- Segments (rule-based)") == []
     assert lang.scan_text("docs/x.md", "economic360 id and SegmentsList") == []
+
+
+def test_every_line_with_a_deprecated_term_is_reported():
+    text = "ok\nEconomic 360 and Business Value\neconomic360\nEconomic 360"
+    assert lang.scan_text("services/api/x.py", text) == [
+        "services/api/x.py:2: deprecated term 'Economic 360'",
+        "services/api/x.py:2: deprecated term 'Business Value'",
+        "services/api/x.py:4: deprecated term 'Economic 360'",
+    ]

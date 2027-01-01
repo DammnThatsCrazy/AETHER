@@ -41,6 +41,11 @@ def scan_text(path: str, text: str) -> list[str]:
         return []
     hits: list[str] = []
     terms = list(DEPRECATED_TERMS) + [t for t, scopes in SCOPED_TERMS.items() if path.startswith(scopes)]
+    # A term the file never contains cannot match on any line. Almost every file contains
+    # none, and running the patterns over each of its lines took most of ``make docs-check``.
+    terms = [term for term in terms if term in text]
+    if not terms:
+        return []
     for lineno, line in enumerate(text.splitlines(), start=1):
         for term in terms:
             if re.search(rf"(?<![\w]){re.escape(term)}(?![\w])", line):
