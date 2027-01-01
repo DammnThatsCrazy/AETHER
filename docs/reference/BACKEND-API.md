@@ -48,17 +48,17 @@ source_hashes:
   "services/api/actions/": "sha256:932b4fb97b673e9ddec087e6e3b5549fab5a447fb5eac5810caf74f6947e695f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:9afed894f470566c48ec40eb3abc5547db285a0a5b279e49ae5994b49425d010"
-  "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
+  "services/api/connectors/": "sha256:9181eb64fef8c960bbffb1dd3b37d569d1fa58b94e06cecc621bb278fa16ee23"
+  "services/api/governance/": "sha256:12b95a287648568ea64e6398ed0076835601e17e81a22226e36520a208153dc7"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
-  "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
+  "services/api/identity/": "sha256:4a29d8eda5c3c21ed932c29961d22655f7cef29a7cb9f0558a6786c114854d5f"
   "services/api/ingestion/": "sha256:034ec52918b6b002423f1bc82675e8865bcb78d03b5829105dd3e1127ea4a806"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:b41b628bae716fb4fa2e78a0a4daa0bc7d191eee63d0492345121ce87d6e6046"
+  "services/api/tenancy/": "sha256:5e0f535c3096a7d0e03e2c579cd85d32f997f8ee59d639dbcf94217db3df90f7"
   "services/api/value/": "sha256:c45ed412cdacd2e87f2d00f6c1cca04188303dcd419eaf0e0d6bed6c6fb3158d"
-  "services/api/workers/": "sha256:ab15052a315b53827249fa82a551d16a85aefb54f796168e9143f875dc84e991"
+  "services/api/workers/": "sha256:39785b07692a998e69c046e092b81ccfaeb6c2ef7c988e85ee19adea7dc84820"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -1003,6 +1003,9 @@ governing registries:
   effective data and email regions, with any `drift`;
 - `erasure_journal`: `configured`, or `not_configured` when no object store
   holds the offsite erasure journal;
+- `audit_archive`: whether a write-once (object-locked) copy of the audit ledger
+  is kept: `configured`, `disabled` (a store exists but `AUDIT_ARCHIVE_ENABLED=0`),
+  or `not_configured` when `STORAGE_AUDIT_ARCHIVE_BUCKET` is unset;
 - `subprocessor_changes`, `change_notice`, `security_contact`, `privacy_contact`,
   `automated_decisions`, `impact_assessments` and `breach_notification`, from
   `config/privacy_processing.yaml`;
@@ -1027,6 +1030,54 @@ and the request fails, so no export built before it stays downloadable. Every at
 tenant's raise. The category returns to its floor, never below. Writes a
 `data_boundary.fence_clear` audit-ledger event. **Response 200**:
 `{ "cleared": <bool>, "floor": <fence> }`.
+
+### GET /v1/policy/viewer-rules
+
+**Permission**: `read`. The tenant's per-viewer rules, one row per data category
+that has one: `{data_category, full_permission, others_see, reason, set_by, set_at, your_view}`.
+`your_view` is what the caller sees.
+
+### PUT /v1/policy/viewer-rules/{data_category}
+
+**Permission**: `consent:manage`, plus `write`, which the route policy requires
+of every write. Body:
+`{ "full_permission": str, "others_see": "redacted"|"existence"|"none", "reason"?: str }`.
+A caller of the tenant that holds `full_permission` sees the fenced Profile360
+section of that category in full (admins always do). Every other caller of the
+tenant sees:
+
+- `redacted`: the same items with every value replaced by `[redacted]`. Only
+  `entity_id`, `tenant_id`, `kind`, `window`, `computed_at` and
+  `materialized_at` are kept, so dates such as `first_seen` are masked too. An
+  item keeps its own field names, but a nested map or list becomes a single
+  `[redacted]`, because its keys can be data (protocol names, for example). The
+  summary becomes `{view, data_category, count}`. On the trading profile, the
+  `activity` added with trading observability follows the same view: masked
+  when `redacted`, left out for `existence`, `none` and a withheld section. The
+  standalone on-chain reads (`/v1/profile/{id}/trading-activity`,
+  `/agent/trading`, `/trading-reconciliation`) have no redacted form: unless the
+  caller has the full view, they return `state: "withheld"` with the
+  `denied_reason`, as they do when an `onchain` fence is raised;
+- `existence`: no items, and a summary that says only whether there are any
+  (`present`);
+- `none`: the section is withheld, with `denied_reason: "viewer_not_permitted"`.
+
+A viewer rule only narrows what a fence already lets through; it never shows a
+section a fence withholds. If the rules cannot be read, everyone but admins
+gets `none`. **400** for an unknown category or a malformed permission; **422**
+for an `others_see` value outside the three views. Every attempt writes a
+`data_boundary.viewer_rule_set` audit-ledger event.
+The rule applies to every authenticated caller of the tenant, whatever the
+credential: a signed-in member, an API key or a service credential without
+`full_permission` gets the restricted view. Only background work with no
+request (workers, exports built outside a request) sees the section as the
+fence allows.
+
+### DELETE /v1/policy/viewer-rules/{data_category}
+
+**Permission**: `consent:manage`. Removes the rule; every viewer then sees the
+section as the fence allows. Writes a `data_boundary.viewer_rule_clear` event.
+**Response 200**: `{ "cleared": <bool> }`.
 
 **Where fences are enforced.** Consent policy decisions that name a fenced use.
 Identity resolution: identifiers in a category raised against `identity_link`

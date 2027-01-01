@@ -240,12 +240,22 @@ async def revoke_platform_feed(request: Request) -> dict[str, Any]:
 
 
 # ── Profiles ───────────────────────────────────────────────────────────────
+# These read a person's on-chain trading data outside the fenced trading-profile
+# section, so they follow the same ``onchain`` fence and viewer rule.
+
+async def _onchain_withheld(request: Request) -> Optional[dict[str, Any]]:
+    from governance.policy.viewer_rules import withheld
+
+    return await withheld(active_tenant_id(request), "onchain", getattr(getattr(request, "state", None), "tenant", None))
+
 
 @router.get("/v1/profile/{entity_id}/trading-activity")
 async def profile_trading_activity(entity_id: str, request: Request) -> dict[str, Any]:
     from identity.profile.trading import recent_activity
 
     require_permission(request, "read")
+    if (denied := await _onchain_withheld(request)) is not None:
+        return {"data": {"state": "withheld", "items": [], **denied}}
     return {"data": await recent_activity(active_tenant_id(request), entity_id)}
 
 
@@ -254,6 +264,8 @@ async def agent_trading_profile(entity_id: str, request: Request) -> dict[str, A
     from identity.profile.trading import agent_trading
 
     require_permission(request, "read")
+    if (denied := await _onchain_withheld(request)) is not None:
+        return {"data": {"state": "withheld", **denied}}
     return {"data": await agent_trading(active_tenant_id(request), entity_id)}
 
 
@@ -277,6 +289,8 @@ async def profile_trading_reconciliation(
                                                      "hint": "from and to are ISO-8601 instants with a timezone"})
     if after and before and after >= before:
         raise HTTPException(status_code=422, detail={"code": "time_range_empty"})
+    if (denied := await _onchain_withheld(request)) is not None:
+        return {"data": {"state": "withheld", **denied}}
     return {"data": await reconcile_orders(active_tenant_id(request), entity_id, portfolio_id=portfolio_id,
                                            after=after, before=before)}
 

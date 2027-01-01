@@ -39,7 +39,7 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:962b573157cde284af8a8f658937fbbbf00ce96b9c19d9dc37f9c250d70400bb"
+  ".github/workflows/": "sha256:9d8eb7430603ba9ef54c061902610c00c31cc0a38f5999fb7b1e7facd07fc632"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
@@ -490,8 +490,13 @@ enforced by any workflow in `.github/workflows/`.
 ### 5. Security scan
 
 - Trivy container vulnerability scan on every built image
-- `npm audit --audit-level=critical` on Node packages
-- `pip-audit` on Python packages
+- `scripts/security/check_npm_audit.py` on Node production packages: an
+  uncovered critical advisory, or a high one not on the `known_high` ratchet in
+  `config/dependency_audit_exceptions.yaml`, fails (see
+  [Dependency Audit](DEPENDENCY-AUDIT.md)). It also runs on every pull request
+  that changes a `package.json` or lockfile, in the `ci` check
+  `dependency-supply-chain`, which uploads a CycloneDX SBOM of the lockfiles
+- `pip-audit` on Python packages (advisory)
 - Semgrep SAST on application code
 - Gate: **0 critical vulnerabilities**
 

@@ -309,6 +309,37 @@ def _expired(iso: Optional[str], now: datetime) -> bool:
 
 # ── Service credentials ─────────────────────────────────────────────────────
 
+#: Every service credential expires (PC-08). Issued without an expiry it lasts
+#: this long; none may last longer than the maximum. A stored credential whose
+#: expiry is missing or unreadable is refused, never treated as unexpiring.
+#: The platform agent's key (governance/kyber/agent) is a separate credential
+#: that is permanent by the owner's decision; see that module.
+SERVICE_CREDENTIAL_DEFAULT_DAYS = 90
+SERVICE_CREDENTIAL_MAX_DAYS = 365
+
+
+def _service_credential_expiry(expires_at: Optional[str], now: datetime) -> str:
+    if expires_at is None:
+        return (now + timedelta(days=SERVICE_CREDENTIAL_DEFAULT_DAYS)).isoformat()
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at = coerce_utc_lenient(expires_at)
+    if at is None:
+        raise ValueError(f"cannot read expires_at {expires_at!r}")
+    if at <= now:
+        raise ValueError("expires_at must be in the future")
+    if at > now + timedelta(days=SERVICE_CREDENTIAL_MAX_DAYS):
+        raise ValueError(f"a service credential may last at most {SERVICE_CREDENTIAL_MAX_DAYS} days")
+    return at.isoformat()
+
+
+def _credential_expired(iso: Optional[str], now: datetime) -> bool:
+    """Expired, or without a readable expiry (fails closed)."""
+    from shared.temporal.instant import coerce_utc_lenient
+
+    at = coerce_utc_lenient(iso)
+    return at is None or now >= at
+
 class ServiceCredentialService:
     """Scoped, purpose-bound, rotatable, revocable machine credentials."""
 
@@ -339,6 +370,7 @@ class ServiceCredentialService:
         expires_at: Optional[str] = None,
         created_by_principal_id: Optional[str] = None,
     ) -> tuple[str, dict]:
+        expires_at = _service_credential_expiry(expires_at, _now())
         cred_id = str(uuid.uuid4())
         raw = f"svc_{secrets.token_hex(24)}"
         record = {
@@ -370,8 +402,8 @@ class ServiceCredentialService:
         rec = matches[0]
         if rec.get("status") != "active" or rec.get("revoked_at"):
             raise SessionValidationError("service credential revoked")
-        if _expired(rec.get("expires_at"), _now()):
-            raise SessionValidationError("service credential expired")
+        if _credential_expired(rec.get("expires_at"), _now()):
+            raise SessionValidationError("service credential expired or has no readable expiry")
         account_id = rec.get("service_account_id")
         account = await self._accounts.find_by_id(account_id) if account_id else None
         if not account or account.get("status") != "active":

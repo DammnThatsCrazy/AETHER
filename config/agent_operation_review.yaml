@@ -1,0 +1,753 @@
+# Review register for every operation Aether's MCP server offers (PC-08).
+#
+# The hosted MCP server's tools and the Access Kit operations are generated
+# into packages/shared/contracts/agent-operation-catalog.json from the live
+# server factory. scripts/validate_agent_operation_review.py fails when that
+# catalog and this register disagree: a new tool or operation, one that
+# changed whether it can write or delete, one offered to a new caller class,
+# or one whose required permission or delegation changed, each needs an entry
+# here, made by hand in a reviewed pull request. That edit is the review of
+# permissions, output and delegated access the blueprint asks for.
+#
+# review: baseline   recorded from the catalog as it stood on 2027-01-01, when
+#                    this register was created; no person has reviewed it yet.
+#                    The validator reports how many remain. The set of
+#                    baseline entries is frozen (the validator holds its
+#                    digest), so nothing new can be added as baseline.
+# review: reviewed   a person checked it: set reviewed_by and reviewed_at.
+#
+# Any entry that is added or changed must be `reviewed`. No tool that can
+# write (read_only: false) is ever offered to delegated OAuth callers. The two
+# tools that can write today (continuations_create, observe) are baseline
+# entries awaiting review.
+
+schema_version: 1
+tools:
+  access_diagnose:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  access_find:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  access_invoke_read:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  access_operations_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  account_context:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  ads_sources:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_access_capabilities_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  agent_access_capabilities_overview:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  agent_communication_analysis:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communication_contacts:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communication_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communication_interpretations:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communication_message:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communication_run:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agent_communications_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agents_behavior:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agents_choices:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agents_decision:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  agents_work:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribute_profitability:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribution_campaign_graph:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribution_conversions:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribution_coverage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribution_explain_conversion:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  attribution_finding_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  attribution_findings_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  attribution_task_chain:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  attribution_timeline:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  campaigns_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  campaigns_show:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  campaigns_web3:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  campaigns_web3_finance:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  check_source_completeness:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  compare_agent_performance:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  continuations_create:
+    read_only: false
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  continuations_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  detect_financial_anomalies:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  devices_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  entities_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  entities_list:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  entities_neighborhood:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  execution_explain:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  explain_financial_outcome:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_agent_costs:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_agent_financial_footprint:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_delegation_evidence:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_economic_dependencies:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_human_agent_relationships:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_market_context_at_time:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_observation_gaps:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_ownership_and_control:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_payment_lifecycle:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_portfolio_exposure:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  get_wallet_exposure:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  governed_connection:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  governed_coverage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  governed_graph_changes:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  governed_lineage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  governed_sources:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  model_liquidation_risk:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  model_risk_propagation:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  observe:
+    read_only: false
+    destructive: false
+    caller_classes: [api_key_with_intake]
+    review: baseline
+  origin_coverage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  origin_explain:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  profile360_evidence_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  profile360_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  profile360_search:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  profile360_slot_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  reconcile_financial_reports:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  record_entity_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  record_relationship_get:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  replay_financial_history:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trace_capital_movement:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trace_payment_lineage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_activity:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_agent:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_classify:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_coverage:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_platforms:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  trading_reconciliation:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  usage_summary:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake, delegated_oauth]
+    review: baseline
+  visibility_gaps:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+  visibility_overview:
+    read_only: true
+    destructive: false
+    caller_classes: [api_key, api_key_with_intake]
+    review: baseline
+operations:
+  account.context:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  ads.sources:
+    required_server_permission: "campaign:read"
+    delegated: true
+    review: baseline
+  agent_access.observed.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  agent_access.observed.list:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  agent_access.observed.overview:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  agents.behavior:
+    required_server_permission: "agent:manage"
+    delegated: true
+    review: baseline
+  agents.choices:
+    required_server_permission: "agent:manage"
+    delegated: true
+    review: baseline
+  agents.decision:
+    required_server_permission: "agent:manage"
+    delegated: true
+    review: baseline
+  agents.work:
+    required_server_permission: "agent:manage"
+    delegated: true
+    review: baseline
+  attribution.campaign_graph:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  attribution.conversions:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  attribution.coverage:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  attribution.explain_conversion:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  attribution.finding:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  attribution.findings:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  attribution.task_chain:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  attribution.timeline:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  campaigns.list:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  campaigns.show:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  campaigns.web3:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  campaigns.web3_finance:
+    required_server_permission: "campaign:read"
+    delegated: false
+    review: baseline
+  communications.analysis:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.contacts:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.interpretations:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.message:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.observation:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.observations:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  communications.run:
+    required_server_permission: "agent_behavior"
+    delegated: true
+    review: baseline
+  devices.list:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  entities.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  entities.list:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  entities.neighborhood:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  executions.explain:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  experience360.frame.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  financial.anomalies:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.capital:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.compare:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.completeness:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.control:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.cost:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.delegation:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.exposure:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.footprint:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.gaps:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.lifecycle:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.liquidation:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.market:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.outcome:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.portfolio:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.profitability:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.propagation:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.reconcile:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.relationships:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.replay:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.trace:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  financial.wallet:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  governed.connection:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  governed.coverage:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  governed.graph_changes:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  governed.lineage:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  governed.sources:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  origins.coverage:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  origins.explain:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  profile360.evidence.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  profile360.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  profile360.search:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  profile360.slot.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  records.entity.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  records.relationship.get:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  trading.activity:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  trading.agent:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  trading.classify:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  trading.coverage:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  trading.platforms:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  trading.reconciliation:
+    required_server_permission: "read"
+    delegated: false
+    review: baseline
+  usage.summary:
+    required_server_permission: "read"
+    delegated: true
+    review: baseline
+  visibility.gaps:
+    required_server_permission: "analytics"
+    delegated: true
+    review: baseline
+  visibility.overview:
+    required_server_permission: "analytics"
+    delegated: true
+    review: baseline

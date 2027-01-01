@@ -1,8 +1,8 @@
 schema_version: 1
 default_lane: pr
 lanes:
-  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, secret_scan, action_pins]
-  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, secret_scan, action_pins]
+  fast: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, verification_policy, impact_graph, telemetry_contracts, workflow_authority, ci_execution_contracts, frontend_branding, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins]
+  pr: [ci_control_toolchain, repository_metadata, test_inventory, test_file_ownership, delivery_metadata, contracts, debt_retirement_ledger, profile_config, capability_overlays, service_classification, frontend_reachability, settings_flags, backend_reachability, governance_domains, privacy_processing, agent_operation_review, lockfile_sbom, secret_scan, action_pins]
   integration: [toolchain, repository_metadata, contracts, integration]
   regression: [toolchain, repository_metadata, contracts, integration, regression]
   release: [toolchain, repository_metadata, contracts, integration, regression, release]
@@ -109,6 +109,21 @@ checks:
     risk: high
     command: [python, scripts/validate_privacy_processing.py]
     runtime_budget_seconds: 10
+  # MCP operation review (PC-08): every tool and Access Kit operation in the
+  # generated agent catalog has a review entry that still matches it.
+  agent_operation_review:
+    owner: security
+    risk: high
+    command: [python, scripts/validate_agent_operation_review.py]
+    runtime_budget_seconds: 10
+  # Lockfile SBOM (PC-11): every locked npm/pnpm package has an integrity hash
+  # and the CycloneDX inventory builds. Offline and under a second; the npm
+  # audit and the SBOM file itself run in the `dependency-supply-chain` CI check.
+  lockfile_sbom:
+    owner: security
+    risk: high
+    command: [python, scripts/security/build_sbom.py, --check]
+    runtime_budget_seconds: 10
   # Secret scan: a committed credential can land in any file, so it runs in
   # every fast and PR plan, not only behind path routing.
   secret_scan:
@@ -198,6 +213,13 @@ domains:
       packages/ui/brand/src/identity/marks/.well-known/security.txt: [privacy_processing]
       packages/ui/marketing/content/shared/subprocessors.md: [privacy_processing]
       docs/operations/runbooks/BREACH-NOTIFICATION.md: [privacy_processing]
+      config/agent_operation_review.yaml: [agent_operation_review]
+      config/agent_operation_review.baseline.json: [agent_operation_review]
+      scripts/validate_agent_operation_review.py: [agent_operation_review]
+      packages/shared/contracts/agent-operation-catalog.json: [agent_operation_review]
+      package-lock.json: [lockfile_sbom]
+      pnpm-lock.yaml: [lockfile_sbom]
+      scripts/security/build_sbom.py: [lockfile_sbom]
     minimum_lane: fast
   backend:
     owner: backend

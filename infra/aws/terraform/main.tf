@@ -587,6 +587,9 @@ module "ecs" {
   # STORAGE_OBJECT_BUCKET for every backend task (section 10b).
   object_store_bucket     = aws_s3_bucket.object_store.bucket
   object_store_bucket_arn = aws_s3_bucket.object_store.arn
+  # STORAGE_AUDIT_ARCHIVE_BUCKET: write-once audit ledger copy (section 10c).
+  audit_archive_bucket     = aws_s3_bucket.audit_archive.bucket
+  audit_archive_bucket_arn = aws_s3_bucket.audit_archive.arn
 
   # Normalized (section 4z) — "" whenever the profile omits the backend.
   kafka_bootstrap_servers = local.kafka_bootstrap_servers
@@ -1013,6 +1016,140 @@ resource "aws_s3_bucket_policy" "object_store" {
   })
 
   depends_on = [aws_s3_bucket_public_access_block.object_store]
+}
+
+# ---------------------------------------------------------------------------
+# 10c. Audit archive (STORAGE_AUDIT_ARCHIVE_BUCKET)
+# The write-once copy of the security audit ledger
+# (services/api/governance/security/audit_archive.py). Object lock is on by
+# default for the audit retention period, so a segment cannot be changed or
+# removed before then (var.audit_archive_lock_mode says by whom, if anyone).
+# The task role may write and read here but not delete. Once a segment's lock
+# ends it is expired, so the bucket does not grow without limit.
+# ---------------------------------------------------------------------------
+
+resource "aws_s3_bucket" "audit_archive" {
+  bucket              = lower("${var.project}-${var.environment}-audit-archive")
+  object_lock_enabled = true
+
+  tags = {
+    Name    = lower("${var.project}-${var.environment}-audit-archive")
+    Purpose = "write-once-security-audit-ledger-copy"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "audit_archive" {
+  bucket                  = aws_s3_bucket.audit_archive.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+
+  rule {
+    default_retention {
+      mode = var.audit_archive_lock_mode
+      days = var.audit_archive_retention_days
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.audit_archive]
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+
+  rule {
+    id     = "expire-after-retention"
+    status = "Enabled"
+    filter {}
+
+    expiration {
+      days = var.audit_archive_retention_days + 1
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-multipart"
+    status = "Enabled"
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_versioning.audit_archive]
+}
+
+resource "aws_s3_bucket_policy" "audit_archive" {
+  bucket = aws_s3_bucket.audit_archive.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.audit_archive.arn, "${aws_s3_bucket.audit_archive.arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      {
+        # Object lock keeps old versions but still lets anyone who may write
+        # put a new current version over a segment, which is what verify
+        # reads. Writes must be conditional creates, for every principal.
+        Sid       = "DenyOverwritingPuts"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.audit_archive.arn}/*"
+        Condition = { Null = { "s3:if-none-match" = "true" } }
+      },
+      {
+        # A delete without a version adds a delete marker, after which a
+        # conditional create would succeed under the segment's key.
+        Sid       = "DenyDeleteMarkers"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:DeleteObject"
+        Resource  = "${aws_s3_bucket.audit_archive.arn}/*"
+      },
+    ]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.audit_archive]
 }
 
 # ---------------------------------------------------------------------------

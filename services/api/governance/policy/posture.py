@@ -164,6 +164,13 @@ def _erasure_journal_state() -> str:
     return "configured" if erasure_journal.configured() else "not_configured"
 
 
+def _audit_archive_state() -> str:
+    """Whether the audit ledger has a write-once copy (PC-03)."""
+    from governance.security import audit_archive
+
+    return "configured" if audit_archive.configured() else "not_configured"
+
+
 async def tenant_posture(tenant_id: str, *, root: Path = ROOT, fence_rows: Optional[list] = None) -> dict:
     """The tenant's view: its fences and revocation state beside the static posture."""
     from governance.policy.revocation_epoch import RevocationEpochError, revocation_epochs
@@ -179,5 +186,6 @@ async def tenant_posture(tenant_id: str, *, root: Path = ROOT, fence_rows: Optio
         "revocation": revocation,
         "deployment": deployment_posture(root),
         "erasure_journal": _erasure_journal_state(),
+        "audit_archive": _audit_archive_state(),
         **static_posture(root),
     }

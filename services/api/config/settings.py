@@ -1221,6 +1221,9 @@ class SdkVersionCompatibilityConfig:
 #     worker loop (services/api/ingestion/storage_lifecycle/worker.py).
 #   - object_bucket: S3 bucket for externalized objects when
 #     settings.runtime.object_backend == "s3" (fail-closed: required then).
+#   - audit_archive_bucket: S3 bucket with object lock on by default that holds
+#     the write-once copy of the security audit ledger
+#     (governance/security/audit_archive.py). Empty means no archive.
 #   - bronze_compaction_enabled: FT-8 write path — pack cold Bronze payloads
 #     into objects (hot searchable metadata always stays in Postgres).
 #     Compaction only runs when externalization_enabled is ALSO true.
@@ -1243,6 +1246,7 @@ class StoragePlaneConfig:
     externalization_enabled: bool = _env_bool("STORAGE_EXTERNALIZATION_ENABLED", False)
     reconciler_enabled: bool = _env_bool("STORAGE_RECONCILER_ENABLED", False)
     object_bucket: str = _env("STORAGE_OBJECT_BUCKET", "")
+    audit_archive_bucket: str = _env("STORAGE_AUDIT_ARCHIVE_BUCKET", "")
     bronze_compaction_enabled: bool = _env_bool("BRONZE_OBJECT_COMPACTION_ENABLED", False)
     bronze_compaction_min_age_hours: int = _env_int("BRONZE_COMPACTION_MIN_AGE_HOURS", 72)
     bronze_compaction_batch_size: int = _env_int("BRONZE_COMPACTION_BATCH_SIZE", 500)

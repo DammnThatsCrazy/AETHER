@@ -160,6 +160,12 @@ Routes: `GET /v1/web3/trading-platforms?q=`, `POST
 
 ## Reads
 
+These three reads follow the `onchain` fence and viewer rule
+(`governance/policy/viewer_rules.py`): a raised fence, or a rule that does not
+give the caller the full view, returns state `withheld` with a `denied_reason`
+and no data. The trading profile's `activity` follows the same rule, masked when
+the caller's view is `redacted`.
+
 - `GET /v1/profile/{entity_id}/trading-activity`: up to 50 recent
   observations where the entity is actor, owner or principal (51 scanned per
   role, newest by reported `observed_at`, not by arrival, so a late historical

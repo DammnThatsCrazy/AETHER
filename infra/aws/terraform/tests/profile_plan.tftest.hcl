@@ -915,6 +915,17 @@ run "production_profile_plan" {
     error_message = "The production plan does not provision the private, versioned backend object store."
   }
 
+  assert {
+    condition = alltrue([
+      aws_s3_bucket.audit_archive.bucket == "aether-production-audit-archive",
+      aws_s3_bucket.audit_archive.object_lock_enabled,
+      aws_s3_bucket_public_access_block.audit_archive.restrict_public_buckets,
+      aws_s3_bucket_object_lock_configuration.audit_archive.rule[0].default_retention[0].mode == "GOVERNANCE",
+      aws_s3_bucket_object_lock_configuration.audit_archive.rule[0].default_retention[0].days == 2555,
+    ])
+    error_message = "The production plan does not provision the object-locked audit archive."
+  }
+
   # required_resources: explicit_runtime_role_services — one ECS service per
   # entry of the profile's `services:` map. production is
   # execution_mode: consolidated, so that is exactly ONE non-api service, the

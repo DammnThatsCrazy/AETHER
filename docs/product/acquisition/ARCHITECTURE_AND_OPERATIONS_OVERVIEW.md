@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 13
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:fb8cd198e330fa84ae6d51e21672acfb881a91ba337378b89d000a9098fe1468"
+  "scripts/production_status.py": "sha256:3814a3e12c8156afb8d7f7c4861326f87b8eb4e20d12643e393578d8eb6fe95c"
 ---
 
 # Architecture & Operations Overview

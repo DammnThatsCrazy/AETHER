@@ -336,10 +336,11 @@ AREAS: list[Area] = [
         4,
         "API-key + JWT auth (RS256 in production), role + permission RBAC, column- and "
         "query-level tenant isolation with dedicated tests, consent + DSR with audit "
-        "export. One control catalog (config/control_catalog.yaml): 24 controls, 19 "
+        "export. One control catalog (config/control_catalog.yaml): 26 controls, 21 "
         "implemented, 5 designed only (IR, PR, PT, TM, COST-LEAN-01), assurance levels "
-        "derived per control; 18 controls with validators have internal evidence recorded "
-        "2026-12-23 (expires after 30 days), none from an external assessor; "
+        "derived per control; 18 of the 22 controls with validators have internal evidence "
+        "recorded 2026-12-23 (expires after 30 days), none from an external assessor; "
+        "the write-once audit copy is built but not deployed; "
         "no external certification.",
         [
             "services/api/shared/auth/auth.py",

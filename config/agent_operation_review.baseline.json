@@ -1,0 +1,1011 @@
+{
+ "operations": {
+  "account.context": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "ads.sources": {
+   "delegated": true,
+   "required_server_permission": "campaign:read"
+  },
+  "agent_access.observed.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "agent_access.observed.list": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "agent_access.observed.overview": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "agents.behavior": {
+   "delegated": true,
+   "required_server_permission": "agent:manage"
+  },
+  "agents.choices": {
+   "delegated": true,
+   "required_server_permission": "agent:manage"
+  },
+  "agents.decision": {
+   "delegated": true,
+   "required_server_permission": "agent:manage"
+  },
+  "agents.work": {
+   "delegated": true,
+   "required_server_permission": "agent:manage"
+  },
+  "attribution.campaign_graph": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "attribution.conversions": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "attribution.coverage": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "attribution.explain_conversion": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "attribution.finding": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "attribution.findings": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "attribution.task_chain": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "attribution.timeline": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "campaigns.list": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "campaigns.show": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "campaigns.web3": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "campaigns.web3_finance": {
+   "delegated": false,
+   "required_server_permission": "campaign:read"
+  },
+  "communications.analysis": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.contacts": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.interpretations": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.message": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.observation": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.observations": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "communications.run": {
+   "delegated": true,
+   "required_server_permission": "agent_behavior"
+  },
+  "devices.list": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "entities.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "entities.list": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "entities.neighborhood": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "executions.explain": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "experience360.frame.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "financial.anomalies": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.capital": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.compare": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.completeness": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.control": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.cost": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.delegation": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.exposure": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.footprint": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.gaps": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.lifecycle": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.liquidation": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.market": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.outcome": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.portfolio": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.profitability": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.propagation": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.reconcile": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.relationships": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.replay": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.trace": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "financial.wallet": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "governed.connection": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "governed.coverage": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "governed.graph_changes": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "governed.lineage": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "governed.sources": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "origins.coverage": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "origins.explain": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "profile360.evidence.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "profile360.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "profile360.search": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "profile360.slot.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "records.entity.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "records.relationship.get": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "trading.activity": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "trading.agent": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "trading.classify": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "trading.coverage": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "trading.platforms": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "trading.reconciliation": {
+   "delegated": false,
+   "required_server_permission": "read"
+  },
+  "usage.summary": {
+   "delegated": true,
+   "required_server_permission": "read"
+  },
+  "visibility.gaps": {
+   "delegated": true,
+   "required_server_permission": "analytics"
+  },
+  "visibility.overview": {
+   "delegated": true,
+   "required_server_permission": "analytics"
+  }
+ },
+ "tools": {
+  "access_diagnose": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "access_find": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "access_invoke_read": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "access_operations_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "account_context": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "ads_sources": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_access_capabilities_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_access_capabilities_overview": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_analysis": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_contacts": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_interpretations": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_message": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communication_run": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agent_communications_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agents_behavior": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agents_choices": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agents_decision": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "agents_work": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribute_profitability": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_campaign_graph": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_conversions": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_coverage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_explain_conversion": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_finding_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_findings_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_task_chain": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "attribution_timeline": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "campaigns_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "campaigns_show": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "campaigns_web3": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "campaigns_web3_finance": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "check_source_completeness": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "compare_agent_performance": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "continuations_create": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": false
+  },
+  "continuations_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "detect_financial_anomalies": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "devices_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "entities_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "entities_list": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "entities_neighborhood": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "execution_explain": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "explain_financial_outcome": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_agent_costs": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_agent_financial_footprint": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_delegation_evidence": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_economic_dependencies": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_human_agent_relationships": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_market_context_at_time": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_observation_gaps": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_ownership_and_control": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_payment_lifecycle": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_portfolio_exposure": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "get_wallet_exposure": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "governed_connection": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "governed_coverage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "governed_graph_changes": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "governed_lineage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "governed_sources": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "model_liquidation_risk": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "model_risk_propagation": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "observe": {
+   "caller_classes": [
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": false
+  },
+  "origin_coverage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "origin_explain": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "profile360_evidence_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "profile360_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "profile360_search": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "profile360_slot_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "reconcile_financial_reports": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "record_entity_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "record_relationship_get": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "replay_financial_history": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trace_capital_movement": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trace_payment_lineage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_activity": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_agent": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_classify": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_coverage": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_platforms": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "trading_reconciliation": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "usage_summary": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake",
+    "delegated_oauth"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "visibility_gaps": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  },
+  "visibility_overview": {
+   "caller_classes": [
+    "api_key",
+    "api_key_with_intake"
+   ],
+   "destructive": false,
+   "read_only": true
+  }
+ }
+}

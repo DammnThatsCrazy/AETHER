@@ -485,6 +485,20 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
         except Exception:  # noqa: BLE001 - a broken import must not abort spec build
             return False
 
+    def _audit_archive() -> Coroutine[Any, Any, None]:
+        """Copy new security audit events into the write-once archive (PC-03)."""
+        from governance.security.audit_archive import build_audit_archive_coro
+
+        return build_audit_archive_coro()
+
+    def _audit_archive_enabled() -> bool:
+        try:
+            from governance.security.audit_archive import is_enabled
+
+            return is_enabled()
+        except Exception:  # noqa: BLE001 - a broken import must not abort spec build
+            return False
+
     def _provider_sync_scheduler() -> Coroutine[Any, Any, None]:
         """Scheduled due-connection sweep for the Universal Provider Runtime (WS5).
 
@@ -849,6 +863,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="ledger_chain_verifier",
             factory=_ledger_chain_verifier,
             enabled=_ledger_chain_verifier_enabled,
+        ),
+        WorkerSpec(
+            name="audit_archive",
+            factory=_audit_archive,
+            enabled=_audit_archive_enabled,
         ),
         # Provider Runtime scheduled sync (WS5). The scheduler rides the
         # existing materializer role — a single periodic loop does not justify

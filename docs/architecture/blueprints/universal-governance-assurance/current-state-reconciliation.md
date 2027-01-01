@@ -13,7 +13,8 @@ since_version: 0.1.0
 This page reconciles the
 [Universal Governance, Trust & Continuous Assurance Blueprint](README.md)
 against the repository as of 2026-12-22, on the `development` branch, and was
-updated on 2026-12-23 with the status of every work package (section 6). It covers
+updated on 2026-12-23 with the status of every work package (section 6), and
+on 2027-01-01 for PC-03, PC-07, PC-08 and PC-11. It covers
 the registries and governance paths named below. It is not an exhaustive audit.
 Each finding says whether it was **fixed in this change**, is **recorded for a
 work package**, or is **a deliberate decision**.
@@ -22,7 +23,7 @@ work package**, or is **a deliberate decision**.
 
 | Inventory | Shape | Runtime-wired | Disposition |
 | --- | --- | --- | --- |
-| `config/control_catalog.yaml` | 24 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum, and an `assurance` block on the seven dimensions | Validated by `scripts/release/check_foundation.py` and `scripts/validate_governance_domains.py` | **Canonical control registry.** Every control declares `governance_domains` and its assurance per dimension. The level (A0 to A4) is derived by `scripts/compliance/assurance.py`, never stored. |
+| `config/control_catalog.yaml` | 26 controls, owner, evidence, validator, severity, SOC 2 / NIST CSF / SSDF / ASVS / MASVS references, an 8-value status enum, and an `assurance` block on the seven dimensions | Validated by `scripts/release/check_foundation.py` and `scripts/validate_governance_domains.py` | **Canonical control registry.** Every control declares `governance_domains` and its assurance per dimension. The level (A0 to A4) is derived by `scripts/compliance/assurance.py`, never stored. |
 | `scripts/compliance/readiness.py` | A view over the catalog: status, derived assurance level, evidence presence and the P0 controls that block any aggregate | Read by `npm run compliance:*` and cited by `scripts/production_status.py` | **Folded (PC-02).** Its 18 controls moved into the catalog with the same IDs and `legacy_source` set. The validator fails if a folded control leaves the catalog, changes its domains, or the script holds its own list again. |
 | `services/compliance/` | A standalone package split by framework (`gdpr/`, `soc2/`), with its own consent, DSR, breach, RoPA, trust criteria, gap analysis, and continuous monitor | Not imported by `services/api`. Not a classified runtime service. | **Recorded for PC-02 / PC-14.** This is the "separate system per framework" pattern the blueprint avoids. Its GDPR consent and DSR logic overlaps `services/api/governance/consent/` and `dsr_propagation/`. Its SOC 2 control modules overlap the catalog. Keep any useful mappings as framework mappings on catalog controls, then retire the parallel engine through the debt retirement ledger. No code was removed in this change. |
 
@@ -71,12 +72,12 @@ controls are enforced or verified in any environment.
 | INV-OBSERVATION-ONLY | ADR-012; commerce control plane retired | Authority tests | None recorded |
 | INV-INTELLIGENCE-FIDELITY | Root architecture truth levels L0+ | Partial | Not checked on every projection |
 | INV-REVOCATION | Session revocation (TRUST-SESSION-01); per-tenant revocation epoch advanced by fence raises and erasure (PC-05) | Unit tests | Exports and egress built before a revocation are refused. Fence raises, erasure, consent withdrawal and tenant deletion all advance the epoch |
-| INV-AUDITABILITY | Audit event ledger, chain verifier; `sensitive_operations` in `config/governance_domains.yaml` (PC-13) | Unit tests; CI check that the list matches both engines' code sets | The ledger's hash chain lives in the primary database; no write-once copy (PC-03) |
+| INV-AUDITABILITY | Audit event ledger, chain verifier; `sensitive_operations` in `config/governance_domains.yaml` (PC-13) | Unit tests; CI check that the list matches both engines' code sets | The write-once copy (PC-03) is built but not deployed: the object-locked bucket is in Terraform, not applied |
 | INV-DATA-MINIMIZATION | Privacy manifests, SDK scope | Partial | No collection-time check against classification |
 | INV-DEPLOYMENT-INTEGRITY | Deployment profiles, Terraform resource contracts, staging reconcile | CI and staging workflows | The posture compares the declared region with the process's effective data and email regions, and a test pins Terraform's region to the declared one (PC-10). Not compared against the live AWS account |
 | INV-EVIDENCE-INTEGRITY | `check_foundation.py` (no `externally_assessed`); `validate_governance_domains.py` (assurance, freshness); `scripts/compliance/record_evidence.py` | CI lane check | Freshness is enforced (PC-13). 18 controls with validators have internal evidence recorded 2026-12-23; it expires after 30 days and must be recorded again |
 | INV-POLICY-PRECEDENCE | `policy_precedence` in `config/governance_domains.yaml`: fence, consent, access, entitlement (PC-04) | `tests/unit/test_policy_precedence.py` | Proven for fences and fail-closed models. Fixed a path where `enforce=False` could relax a fail-closed model |
-| INV-SURFACE-ISOLATION | Tenant surface registry, cross-surface policy (`FEATURE_TENANT_SURFACES`) | Unit tests | Joins across surfaces in derived intelligence (PC-07) |
+| INV-SURFACE-ISOLATION | Tenant surface registry, cross-surface policy (`FEATURE_TENANT_SURFACES`) | Unit tests | Joins across surfaces in derived intelligence (PC-07); per-viewer views cover only the six fenced Profile360 sections |
 
 ## 4. Vocabulary alignment decisions
 
@@ -122,16 +123,16 @@ internal (validators run in this repository), not an external assessment.
 | --- | --- | --- | --- |
 | PC-00 CI, promotion, privileged agents | **Done (repo side)** | All 28 workflows declare `permissions:`; `.github/CODEOWNERS`; deploy workflows use GitHub environments; every third-party action pinned by commit SHA, kept so by `check_action_pins.py`; `.github/dependabot.yml` | Branch protection cannot be read from the repo |
 | PC-01 Inventory | **First pass** | This page; `inventory_sources` in the registry | Owner, classification and lifecycle on every source; an organizational-asset source |
-| PC-02 One control registry | **Done** | 24 controls with seven-dimension assurance; `readiness.py` is a view; internal evidence on the 18 controls that have validators | Validators for IR, PR, PT, TM and VM-dependency-audit |
-| PC-03 Audit integrity and isolation | **Partial** | Hash-chained audit ledger and chain verifier; `isolation_verifier.py` | No write-once copy of the ledger (no object-lock storage anywhere in the repo); no live isolation evidence per environment |
+| PC-02 One control registry | **Done** | 26 controls with seven-dimension assurance; `readiness.py` is a view; 22 controls have validators, 18 of them with internal evidence | Validators for IR, PR, PT and TM; evidence for REL-EVIDENCE-01, AU-audit-archive, AC-agent-operations and VM-dependency-audit |
+| PC-03 Audit integrity and isolation | **Partial** | Hash-chained audit ledger and chain verifier; `isolation_verifier.py`; write-once copy (2027-01-01): the `audit_archive` worker writes sealed, chained segments per tenant to an object-locked bucket (`aws_s3_bucket.audit_archive`, GOVERNANCE mode, 2555 days) with conditional writes and no delete, verifies them daily against the ledger (missing, altered or backdated rows, broken segment links) and raises a P1 on a mismatch; `audit_archive` in the tenant posture | The bucket is not applied and `STORAGE_AUDIT_ARCHIVE_BUCKET` is unset in every environment, so no copy is kept yet (AU-audit-archive: enforcement disabled); COMPLIANCE lock mode is an owner decision; no live isolation evidence per environment |
 | PC-04 Policy precedence | **Done** | Ordered precedence, proven by test | The two engines stay separate by decision; both must allow |
 | PC-05 Revocation | **Done** | Revocation epoch advanced by fence raises, erasure, consent withdrawal and tenant deletion | Long-running ML jobs are not checked |
 | PC-06 Non-resurrection | **Done (code)** | Replay honors erasure; offboarding receipts; erasure journal in object storage with an idempotent replay | The bucket is in Terraform (`aws_s3_bucket.object_store`) but not yet applied to staging or production |
-| PC-07 Derived data | **Partial** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality`; export manifests carry purpose and data use | No per-viewer redacted views |
-| PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference | Agent credential expiry and MCP operation review are not tied to a control |
+| PC-07 Derived data | **Partial** | Fences gate feature generation and inference; contamination escalation in `governance/data_quality`; export manifests carry purpose and data use; per-viewer views (2027-01-01): a tenant sets, per data category, the permission that sees a fenced Profile360 section in full and what others see (redacted, existence only or nothing) through `/v1/policy/viewer-rules` | Per-viewer views cover the six fenced Profile360 sections only, not aggregated or exported views |
+| PC-08 Agent, AI, ML | **Partial** | Model registry with `fail_closed_required`, inference gate, fences on inference; control AC-agent-operations (2027-01-01): every MCP tool and Access Kit operation has an entry in `config/agent_operation_review.yaml` checked in the fast lane, and no write tool is offered to delegated OAuth callers; service credentials expire (90 days by default, 365 at most) | The review entries are a baseline, not yet reviewed by a person; the platform agent key stays permanent by owner decision (read-only, owner approval on every change, revocable) |
 | PC-09 Processing records | **Drafted** | `config/privacy_processing.yaml` | Regions and transfer mechanisms unconfirmed; controller retention unset |
 | PC-10 Deployment and sovereignty | **Partial** | Declared vs effective region in the tenant posture; Terraform region pinned to the profile by test | No check against the live AWS account |
-| PC-11 Supply chain and resilience | **Partial** | `npm run security:deps` fails on uncovered critical advisories (`check_npm_audit.py`, expiring exceptions); Dependabot; CycloneDX SBOM in the release gate; the secret scan runs in every fast and PR plan | No accepted advisories (cross-spawn moved to 6.0.10 and 7.1.2 by override on 2026-12-24); high-severity advisories are reported, not blocking; SBOM only on release |
+| PC-11 Supply chain and resilience | **Partial** | `check_npm_audit.py` fails on uncovered critical advisories and, from 2027-01-01, on any high advisory not on the `known_high` ratchet or past its review date; it runs in the `dependency-supply-chain` CI check on every dependency change, nightly and in the release gate; a deterministic CycloneDX SBOM of both lockfiles is built and uploaded on those changes; Dependabot; the secret scan runs in every fast and PR plan | The 16 packages on `known_high` are untriaged (review by 2027-04-01); pip-audit is advisory and the Python SBOM is release-only |
 | PC-12 Subprocessors | **Drafted** | Register with a CI check that SDK imports are declared | Owner and counsel confirmation |
 | PC-13 Evidence | **Done** | Freshness rule, recorder, sensitive operations; evidence recorded for 18 controls | Re-record every 30 days (`operational_records`: `control-evidence-refresh`) |
 | PC-14 Framework mapping | **Done (GDPR)** | `gdpr_article_mapping` on every control | SOC 2 criteria mapping; `services/compliance/` retirement by 2027-06-30 |
@@ -161,8 +162,13 @@ internal (validators run in this repository), not an external assessment.
    record the access review, training, restore drill and breach tabletop.
 4. **PC-06.** Apply the Terraform that provisions the versioned object store
    (`aws_s3_bucket.object_store`) and sets `STORAGE_OBJECT_BUCKET`, so the
-   erasure journal is kept outside the primary database. **PC-03** still
-   needs its own write-once (object-locked) copy of the audit ledger; this
-   bucket is not locked, because erasure must be able to delete from it.
+   erasure journal is kept outside the primary database. For **PC-03**, apply
+   `aws_s3_bucket.audit_archive` (object-locked, separate from this bucket,
+   which is not locked because erasure must delete from it) and set
+   `STORAGE_AUDIT_ARCHIVE_BUCKET`; decide whether to move it from GOVERNANCE to
+   COMPLIANCE lock mode, which cannot be undone.
 5. **Impact assessments.** Review and sign off each draft.
 6. **Evidence.** Re-record control evidence every 30 days.
+7. **PC-08.** Review each entry in `config/agent_operation_review.yaml` and
+   mark it `reviewed` with a name and date.
+8. **PC-11.** Triage the `known_high` advisories by 2027-04-01.

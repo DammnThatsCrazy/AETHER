@@ -47,7 +47,7 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_schema_mapping.py": "sha256:e691acb7903a9758863e19c409d6e03847f40402191b557b39d68e7aa6f0d324"
   "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:5cd8ba5cb69c8ce31e3ba2dee9f858801f4318d18f94486ecb6e63d9ac43e55f"
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:fbe0314a760672d8863145c96d73ee63602bf2fbc1c62ef6caa26eabd88574e1"
-  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/config/settings.py": "sha256:6a2315e11e89eec4af016da360ec23c21761a8fab1162d6c7720858cd37c4aeb"
   "services/api/connectors/managed_integrations/": "sha256:fac8a76279d93c390bc21f93fe93c5728c445732dfa0584f0b38e151d68efd67"
   "services/api/governance/kyber/access/": "sha256:1088e82864d9f6bab23766f4622899dc56a50587f58ec57fb7c3ee52c7a6d8ab"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"

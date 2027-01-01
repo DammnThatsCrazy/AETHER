@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:fb8cd198e330fa84ae6d51e21672acfb881a91ba337378b89d000a9098fe1468"
+  "scripts/production_status.py": "sha256:3814a3e12c8156afb8d7f7c4861326f87b8eb4e20d12643e393578d8eb6fe95c"
 ---
 
 # AETHER Productization Audit
@@ -71,7 +71,8 @@ What the June 2026 audit found:
   blocks).  14/18 controls are now implemented; the remaining 4 (IR, PR, PT, TM)
   are documented-only and do not require code changes.
   *Update 2026-12-23:* those 18 controls now live in the one control catalog
-  (`config/control_catalog.yaml`, 24 controls), and
+  (`config/control_catalog.yaml`, 24 controls; 26 from 2027-01-01, with
+  AU-audit-archive and AC-agent-operations), and
   `scripts/compliance/readiness.py` is a view over it. Each control states its
   assurance per dimension, and its level (A0 to A4) is derived from those
   dimensions. Later the same day, internal evidence (validators run in this

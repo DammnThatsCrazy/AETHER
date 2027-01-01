@@ -864,9 +864,10 @@ release-gate: ## Full release gate: repo consistency (CI mode) + strict producti
 # ---------------------------------------------------------------------------
 # Supply-chain & security release gates
 #   Local commands are advisory; release commands fail closed (no `|| true`).
-#   Fail-closed policy: npm production CRITICAL vulns, high-confidence secrets,
-#   and SBOM generation. Advisory (surfaced, tracked): npm production HIGH vulns
-#   and pip-audit (which also reports base-image CVEs outside the app's control).
+#   Fail-closed policy: npm production CRITICAL vulns and any HIGH vuln not in
+#   the known_high ratchet (config/dependency_audit_exceptions.yaml), high-
+#   confidence secrets, and SBOM generation. Advisory (surfaced, tracked):
+#   pip-audit (which also reports base-image CVEs outside the app's control).
 # ---------------------------------------------------------------------------
 
 secret-scan: ## Fail-closed secret scan of tracked files
@@ -884,11 +885,12 @@ supply-chain-audit: ## Advisory supply-chain report (never fails)
 	-npm audit --omit=dev --audit-level=high
 	-$(GATE_PY) -m pip_audit --skip-editable --progress-spinner off
 
-supply-chain-check: ## Fail-closed supply-chain gate (npm prod criticals + SBOM required)
-	@echo "== npm production dependency audit — CRITICAL vulns fail =="
-	npm audit --omit=dev --audit-level=critical
-	@echo "== npm production HIGH-severity — advisory (tracked) =="
-	-npm audit --omit=dev --audit-level=high
+supply-chain-check: ## Fail-closed supply-chain gate (npm prod criticals + new highs, SBOMs required)
+	@echo "== npm production dependency audit — uncovered CRITICAL and new HIGH vulns fail =="
+	$(GATE_PY) scripts/security/check_npm_audit.py
+	@echo "== Lockfile CycloneDX SBOM (required) =="
+	@mkdir -p docs/reference/reports/sbom
+	$(GATE_PY) scripts/security/build_sbom.py --output docs/reference/reports/sbom/js-sbom.json
 	@echo "== Python dependency audit — advisory (base-image CVEs tracked) =="
 	-$(GATE_PY) -m pip_audit --skip-editable --progress-spinner off
 	@echo "== CycloneDX SBOM generation (required) =="
