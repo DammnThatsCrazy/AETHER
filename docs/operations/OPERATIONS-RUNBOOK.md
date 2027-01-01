@@ -127,6 +127,12 @@ it compares the copy with the ledger and raises a P1 `audit_archive_mismatch`
 alert if an archived event is missing or altered (its `created_at` included), a
 row dated inside a window already archived was
 written after it (a backdated insert: `inserted`), or a segment link is broken.
+S3 lifecycle expires a segment once it is past the bucket's retention. So the first
+segment left in a chain may name a predecessor that is gone: that is reported as
+`expired_before` (not a broken link) only when the predecessor is past
+`AUDIT_ARCHIVE_RETENTION_DAYS` (default 2555, the Terraform
+`audit_archive_retention_days`). Every later link is still checked. Keep the two
+values equal.
 
 It runs when the bucket is set, unless `AUDIT_ARCHIVE_ENABLED=0`. On demand:
 

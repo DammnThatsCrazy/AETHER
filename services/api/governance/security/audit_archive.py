@@ -38,6 +38,7 @@ import asyncio
 import hashlib
 import json
 import os
+from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import quote, unquote
@@ -68,6 +69,10 @@ _PAGE = 1000
 _SETTLE = timedelta(seconds=120)
 
 _ENABLED_ENV = "AUDIT_ARCHIVE_ENABLED"
+# The bucket's object-lock retention. S3 lifecycle expires a segment after it
+# (Terraform: audit_archive_retention_days), so the oldest segments go first.
+_RETENTION_ENV = "AUDIT_ARCHIVE_RETENTION_DAYS"
+_DEFAULT_RETENTION_DAYS = 2555
 _INTERVAL_ENV = "AUDIT_ARCHIVE_INTERVAL_SECONDS"
 _VERIFY_EVERY_ENV = "AUDIT_ARCHIVE_VERIFY_SECONDS"
 _DEFAULT_INTERVAL = 900
@@ -287,9 +292,23 @@ def _same_event(archived: dict, live: dict) -> bool:
         return False
 
 
+def _retention() -> timedelta:
+    try:
+        days = int(os.getenv(_RETENTION_ENV, ""))
+    except (TypeError, ValueError):
+        days = _DEFAULT_RETENTION_DAYS
+    return timedelta(days=max(1, days))
+
+
 async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
-                 repo: Optional[SecurityAuditEventRepository] = None) -> list[dict[str, Any]]:
-    """Compare the live audit table with the archive, one result per tenant chain."""
+                 repo: Optional[SecurityAuditEventRepository] = None,
+                 now: Optional[datetime] = None) -> list[dict[str, Any]]:
+    """Compare the live audit table with the archive, one result per tenant chain.
+
+    The first remaining segment may name a predecessor that is gone only when
+    that predecessor is past the archive's retention (lifecycle expiry); every
+    link after it is still checked.
+    """
     store = store if store is not None else archive_store()
     if store is None:
         raise RuntimeError("no audit archive is configured (STORAGE_AUDIT_ARCHIVE_BUCKET)")
@@ -297,31 +316,46 @@ async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
     chains = [_chain(tenant_id)] if tenant_id else _chains(store)
     live_rows = await _rows(repo, tenant_id)
     live = {row.get("audit_event_id") or row.get("id"): row for row in live_rows}
+    # Each row's instant parsed once, per chain and in order, so a segment's
+    # window is found by bisection instead of a scan of the whole history.
+    dated: dict[str, list[tuple[datetime, str]]] = {}
+    for row in live_rows:
+        created = coerce_utc_lenient(row.get("created_at"))
+        if created is not None:
+            dated.setdefault(_chain(row.get("tenant_id")), []).append(
+                (created, row.get("audit_event_id") or row.get("id")))
+    for rows in dated.values():
+        rows.sort(key=lambda pair: pair[0])
+    expired_before = (now or utc_now()) - _retention()
 
     results = []
     for chain in chains:
         result: dict[str, Any] = {"tenant_id": _tenant_of(chain), "segments": 0, "events_checked": 0,
                                   "missing": [], "altered": [], "inserted": [], "broken_links": []}
-        chain_rows = [row for row in live_rows if _chain(row.get("tenant_id")) == chain]
+        chain_rows = dated.get(chain, [])
+        instants = [created for created, _ in chain_rows]
         previous: Optional[bytes] = None
         previous_end: Optional[datetime] = None
         for key in _segment_keys(store, chain):
             data = store.get(key)
             body = json.loads(data)
             start, end = _segment_window(key)
-            expected = _sha256(previous) if previous is not None else None
-            if body.get("previous_segment_sha256") != expected or (
-                previous_end is not None and start != previous_end
+            if previous is None and body.get("previous_segment_sha256") is not None:
+                # The chain's first remaining segment follows one that is gone:
+                # retention, if that one is past it; otherwise a removal.
+                if start > expired_before:
+                    result["broken_links"].append(key)
+                else:
+                    result["expired_before"] = start.isoformat()
+            elif previous is not None and (
+                body.get("previous_segment_sha256") != _sha256(previous) or start != previous_end
             ):
                 result["broken_links"].append(key)
             sealed = {event.get("audit_event_id") for event in body.get("events", [])}
             # A row dated inside a sealed window that the segment does not hold
             # was written after the window closed: a backdated insert.
-            for row in chain_rows:
-                created = coerce_utc_lenient(row.get("created_at"))
-                row_id = row.get("audit_event_id") or row.get("id")
-                if created is not None and start < created <= end and row_id not in sealed:
-                    result["inserted"].append(row_id)
+            low, high = bisect_right(instants, start), bisect_right(instants, end)
+            result["inserted"].extend(row_id for _, row_id in chain_rows[low:high] if row_id not in sealed)
             for event in body.get("events", []):
                 event_id = event.get("audit_event_id")
                 row = live.get(event_id)
@@ -332,6 +366,7 @@ async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
                 result["events_checked"] += 1
             result["segments"] += 1
             previous, previous_end = data, end
+            await asyncio.sleep(0)  # let the worker's other tasks run
         result["intact"] = not (result["missing"] or result["altered"] or result["inserted"]
                                 or result["broken_links"])
         results.append(result)

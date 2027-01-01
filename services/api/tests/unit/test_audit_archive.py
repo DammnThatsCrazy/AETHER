@@ -263,3 +263,35 @@ async def test_a_claim_left_by_a_crashed_writer_is_finished_by_the_next_pass():
     assert report["segments"] == 1
     assert store.list("audit-archive/t1/") == [key]
     assert store.get(key).decode() == segment
+
+
+async def _two_segments_then_drop_the_first():
+    repo, ledger, store = await _setup()
+    await _record(ledger, "t1", "read")
+    await audit_archive.archive(store=store, repo=repo, now=_later())
+    second = await _record(ledger, "t1", "export")
+    repo._store[second.audit_event_id]["created_at"] = (_later() + timedelta(minutes=1)).isoformat()
+    await audit_archive.archive(store=store, repo=repo, now=_later() + timedelta(minutes=10))
+    first_key, second_key = store.list("audit-archive/t1/")
+    del store._objects[first_key]  # as S3 lifecycle expiry would
+    return repo, store, second_key
+
+
+async def test_a_segment_expired_by_retention_is_not_a_broken_link():
+    """Codex review: routine retention expiry must not raise a mismatch."""
+    repo, store, second_key = await _two_segments_then_drop_the_first()
+    start, _ = audit_archive._segment_window(second_key)
+    years_later = start + timedelta(days=2556)
+
+    [result] = await audit_archive.verify("t1", store=store, repo=repo, now=years_later)
+    assert result["broken_links"] == []
+    assert result["expired_before"] == start.isoformat()
+    # The first event's row is still in the ledger: that alone is not a fault.
+    assert result["intact"] is True
+
+
+async def test_a_recent_segment_that_is_gone_is_still_a_broken_link():
+    repo, store, second_key = await _two_segments_then_drop_the_first()
+    [result] = await audit_archive.verify("t1", store=store, repo=repo)
+    assert result["broken_links"] == [second_key]
+    assert result["intact"] is False
