@@ -197,8 +197,9 @@ def test_no_check_command_mixes_pytest_conftest_trees() -> None:
 
 def test_proof_package_change_selects_pnpm_check() -> None:
     c = {c["id"]: c for c in sel("tests/e2e/proof/packages/reporting/src/markdown.ts")["checks"]}
-    assert c["identity-proof-packages"]["pnpm"] is True
-    assert c["identity-proof-packages"]["node"] is False
+    assert c["functionality-proof"]["pnpm"] is True
+    assert c["functionality-proof"]["node"] is False
+    assert any("proof-reporting" in cmd and "run test" in cmd for cmd in c["functionality-proof"]["run"])
     assert sel("apps/kyber-web/src/a.tsx")["checks"][0]["pnpm"] is False
 
 

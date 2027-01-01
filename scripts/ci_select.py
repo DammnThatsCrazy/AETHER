@@ -152,7 +152,7 @@ def _result(mode, paths, selected, reasons, suites, checks=None, rules=None) -> 
     }
 
 
-SHARD_TARGET_SECONDS = 95  # registry `expected_runtime_seconds` budget per worker
+SHARD_TARGET_SECONDS = 130  # registry `expected_runtime_seconds` per worker, extra Node setup included
 FOLD_SECONDS = 20  # a group this short costs more to set up than to run
 NODE_SETUP_SECONDS = 45  # how much longer npm ci and the shared builds take than a Python install
 
@@ -217,13 +217,14 @@ def workers(result: dict, suites: dict, target: int = SHARD_TARGET_SECONDS,
     out = []
     for profile, ids in sorted(groups.items()):
         p = profiles[profile]
-        shards = _shard(ids, suites, target, split or {})
+        setup = NODE_SETUP_SECONDS if p.get("node") else 0
+        shards = _shard(ids, suites, max(1, target - setup), split or {})
         for n, (seconds, units) in enumerate(shards, 1):
             out.append({
                 "id": profile + (f"-{n}" if len(shards) > 1 else ""),
                 "suite_ids": [sid for sid, _, _ in units],
                 "shards": {sid: f"{part}/{parts}" for sid, part, parts in units if parts > 1},
-                "expected_seconds": seconds + (NODE_SETUP_SECONDS if p.get("node") else 0),
+                "expected_seconds": seconds + setup,
                 "dependency_profile": profile,
                 "runtime_class": max((suites[sid]["runtime_class"] for sid, _, _ in units), key=RUNTIME_CLASSES.index),
                 "node_required": bool(p.get("node")),

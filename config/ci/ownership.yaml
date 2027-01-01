@@ -89,7 +89,7 @@ checks:
     # Gates 1 and 6 (static) plus the Gate 2/3 tests that no registry suite runs.
     # Gates 2-5 and the pytest half of Gate 7 are already covered by the
     # backend-identity and backend-computation suites. The pnpm proof-package
-    # half of Gate 7 is the `identity-proof-packages` check below.
+    # half of Gate 7 is in the `functionality-proof` check below.
     include: ["services/api/identity/**", "services/api/tests/identity/**",
               "services/api/tests/providers/**", "packages/shared/contracts/identity/**",
               "apps/aether-web/src/features/identity/**", "scripts/generate_contracts.py",
@@ -105,19 +105,6 @@ checks:
           "python -m pytest services/api/tests/providers/test_identity_evidence.py services/api/tests/providers/test_commerce_identity_evidence.py -v",
           "python -m pytest tests/unit/test_identity_continuity_calibration_workflow.py -v",
           "python scripts/identity_confidence_calibration_evaluation.py --help > /dev/null"]
-  - id: identity-proof-packages
-    replaces: identity-continuity-gates.yml
-    # pnpm half of Gate 7: tsc builds of the proof packages plus the
-    # @aether/proof-reporting build and vitest run (no other workflow runs reporting).
-    include: ["tests/e2e/proof/**", "pnpm-lock.yaml", "pnpm-workspace.yaml",
-              "packages/shared/contracts/identity/**"]
-    node: false
-    pnpm: true
-    run: ["pnpm --filter @aether/proof-contracts build",
-          "pnpm --filter @aether/proof-fixtures build",
-          "pnpm --filter @aether/proof-runner build",
-          "pnpm --filter @aether/proof-reporting build",
-          "pnpm --filter @aether/proof-reporting test"]
   - id: functionality-proof
     replaces: functionality-proof.yml
     # The gating jobs of the legacy pipeline (lint, typecheck, test, contracts, sdk,
@@ -153,6 +140,10 @@ checks:
       - "pnpm --filter '@aether/proof-contracts' run test"
       - "pnpm --filter '@aether/proof-fixtures' run test"
       - "pnpm --filter '@aether/proof-runner' run test"
+      # Gate 7 of the legacy identity-continuity-gates.yml: the proof packages build in
+      # dependency order, and @aether/proof-reporting is tested nowhere else.
+      - "pnpm --filter '@aether/proof-contracts' --filter '@aether/proof-fixtures' --filter '@aether/proof-runner' --filter '@aether/proof-reporting' run build"
+      - "pnpm --filter '@aether/proof-reporting' run test"
       # demo/ui import @olympuslabs/aether-shared without declaring it, so pnpm's topological order
       # does not build it first; build it explicitly.
       - "pnpm --filter '@olympuslabs/aether-shared' run build"
