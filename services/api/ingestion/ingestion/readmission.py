@@ -162,6 +162,11 @@ async def _consent_current(tenant_id: str, payload: Mapping[str, Any], *, provid
         subject, anonymous = payload.get("subject_id"), None
         if not settings.ingress_consent.provider_runtime_consent_enforcement_enabled:
             purpose = None
+    elif payload.get("connector_ingress") is True:
+        # Set by the server for messages a connector delivered, which are asked about their recipient alone.
+        subject, anonymous = payload.get("user_id"), None
+        if not settings.ingress_consent.connector_comms_consent_enforcement_enabled:
+            purpose = None
     else:
         subject, anonymous = payload.get("user_id"), payload.get("anonymous_id")
     allowed, _reason, _decisions = await evaluate_ingress_decision(
