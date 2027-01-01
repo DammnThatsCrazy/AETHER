@@ -43,6 +43,8 @@ from connectors.integrations.connectors.service import connector_service
 catalog_router = APIRouter(
     prefix="/v1", tags=["Integrations — Unified Catalog"]
 )
+# A tenant's sources cover every intake path, so they are mounted without the connectors flag.
+sources_router = APIRouter(prefix=catalog_router.prefix, tags=catalog_router.tags)
 
 # product_id → catalog group token (mirrors catalog.py's four projection groups).
 _CATALOG_SOURCE_BY_PRODUCT: dict[str, str] = {
@@ -217,7 +219,7 @@ async def list_tenant_integrations(request: Request):
     ).to_dict()
 
 
-@catalog_router.get("/tenant-integrations/sources")
+@sources_router.get("/tenant-integrations/sources")
 async def list_tenant_sources(request: Request):
     """Every source of this workspace, whichever system connected it.
 
@@ -229,7 +231,7 @@ async def list_tenant_sources(request: Request):
     return APIResponse(data=await source_inventory(_tenant_id(request))).to_dict()
 
 
-@catalog_router.get("/tenant-integrations/source-authority")
+@sources_router.get("/tenant-integrations/source-authority")
 async def tenant_source_authority(
     request: Request, object_kind: str, object_id: str, as_of: Optional[datetime] = None,
     environment_id: Optional[str] = None,

@@ -166,10 +166,12 @@ async def test_the_tenant_route_is_scoped_and_not_taken_for_an_integration_id():
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
-    from connectors.integrations.connectors.catalog_endpoints import catalog_router
+    from connectors.integrations.connectors.catalog_endpoints import catalog_router, sources_router
 
     await _seed()
     app = FastAPI()
+    # main.py mounts both when connectors are on; the sources must win.
+    app.include_router(sources_router)
     app.include_router(catalog_router)
 
     @app.middleware("http")
@@ -180,6 +182,37 @@ async def test_the_tenant_route_is_scoped_and_not_taken_for_an_integration_id():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         answer = await client.get("/v1/tenant-integrations/sources", params={"tenant_id": OLYMPUS_SOURCE_TENANT_ID})
     assert answer.status_code == 200 and answer.json()["data"]["scope"] == "t"
+
+
+def test_source_views_do_not_wait_for_the_connector_switches():
+    """Off by default, those switches once hid every source view from operators."""
+    import main
+
+    paths, stack = set(), list(main.app.routes)
+    while stack:  # FastAPI keeps included routers nested
+        route = stack.pop()
+        paths.add(getattr(route, "path", None))
+        stack.extend(getattr(getattr(route, "original_router", None), "routes", ()))
+    for path in ("/v1/tenant-integrations/sources", f"{ADMIN}/sources", f"{ADMIN}/sources/operations",
+                 f"{ADMIN}/source-authority/rules"):
+        assert path in paths, path
+
+
+def test_every_operator_source_route_names_the_capability_it_needs():
+    """Undeclared, any operator, a read-only one too, could change which source decides."""
+    from connectors.integrations.connectors import routes
+    from governance.kyber.access.roles import ROLE_TEMPLATES
+    from governance.security.route_registry import match_declaration
+
+    for route in routes.sources_admin_router.routes:
+        for method in route.methods:
+            declared = match_declaration(route.path, method)
+            assert declared is not None, route.path
+            writes = method == "POST"
+            assert (declared.capability == "kyber.source_authority.manage") is writes, route.path
+            assert (declared.action_class >= 4) is writes, route.path
+    holders = {name for name, role in ROLE_TEMPLATES.items() if role.grants("kyber.source_authority.manage")}
+    assert holders == {"founder_operator", "emergency_root", "cto_engineering_command"}
 
 
 @pytest.fixture
@@ -201,9 +234,9 @@ async def operator(monkeypatch):
             raise ForbiddenError("operator only")
         return SimpleNamespace(actor_id="op-1")
 
-    monkeypatch.setattr(routes, "_require_operator", gate)
+    monkeypatch.setattr(routes, "require_kyber_operator", gate)
     app = FastAPI()
-    app.include_router(routes.admin_router)
+    app.include_router(routes.sources_admin_router)
     app.add_exception_handler(AetherError, lambda _request, error: JSONResponse(error.to_dict(), error.code.value))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         client.allowed = allowed

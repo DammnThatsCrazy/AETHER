@@ -683,7 +683,46 @@ export interface SourceInventoryView {
     readonly source_id: string; readonly provider: string; readonly capability: string; readonly hosting: string;
     readonly state: string; readonly last_activity_at: string | null;
     readonly rights: ReadonlyArray<{ readonly rights_source: string; readonly grant: string }>;
+    readonly accounts?: ReadonlyArray<{
+      readonly account_id: string | null; readonly access?: string | null;
+      readonly last_run?: {
+        readonly status: string | null; readonly completed_at: string | null; readonly records_received: number | null;
+        readonly records_rejected: number | null; readonly safe_error_code: string | null; readonly reconciliation_status: string | null;
+      } | null;
+    }>;
+    readonly streams?: ReadonlyArray<{
+      readonly stream: string; readonly state?: string | null; readonly through?: string | null; readonly installations?: number;
+      /** What a collector outside Aether says about itself. Aether only judges how old the statement is. */
+      readonly health?: {
+        readonly status: string; readonly reported_at: string; readonly through: string | null; readonly target: string | null;
+        readonly failures: number; readonly late: number; readonly new_source_fields: number; readonly schema_breaks: number;
+      };
+    }>;
   }>;
+}
+
+export interface SourceSnapshotsView {
+  readonly items: readonly string[];
+  readonly count: number;
+  readonly schedule_enabled: boolean;
+}
+
+/** What a tenant's sources delivered in a window, against the facts made from it. */
+export interface SourceReconciliationView {
+  readonly since: string; readonly until: string;
+  readonly bronze_rows: number; readonly facts_missing: number; readonly without_meaning: number;
+  readonly externalized: number; readonly refused: number; readonly more: number;
+}
+
+interface RuleTimes {
+  readonly domain: string; readonly valid_from: string | null; readonly valid_to: string | null; readonly tenant_id: string | null;
+}
+export interface SourceAuthorityRuleView extends RuleTimes {
+  readonly rule_id: string; readonly source_precedence: readonly string[]; readonly conflict_strategy: string;
+}
+export interface EquivalenceKeyView extends RuleTimes {
+  readonly key_id: string; readonly key_components: readonly string[]; readonly equivalence_window: string | null;
+  readonly semantic_dedupe_policy: string;
 }
 
 export const api = {
@@ -2206,6 +2245,35 @@ export const api = {
         operations: (tenantId?: string) =>
           restClient.get(`/v1/admin/kyber/connectors/sources/operations${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
             .then(r => r.data as SourceOperationsView),
+        snapshots: (tenantId?: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/sources/snapshots${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
+            .then(r => r.data as SourceSnapshotsView),
+        reconciliation: (tenantId: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/sources/reconciliation${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
+            .then(r => r.data as SourceReconciliationView),
+      },
+
+      // ── Which source decides (no tenant = rules for every tenant) ─────────
+      sourceAuthority: {
+        rules: (tenantId?: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/source-authority/rules${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
+            .then(r => r.data as { readonly items: readonly SourceAuthorityRuleView[] }),
+        keys: (tenantId?: string) =>
+          restClient.get(`/v1/admin/kyber/connectors/source-authority/equivalence-keys${buildQS({ tenant_id: tenantId })}`, wrap(unknownSchema))
+            .then(r => r.data as { readonly items: readonly EquivalenceKeyView[] }),
+        addRule: (body: {
+          readonly domain: string; readonly source_precedence: readonly string[]; readonly conflict_strategy: string; readonly tenant_id?: string;
+        }) => restClient.post('/v1/admin/kyber/connectors/source-authority/rules', wrap(unknownSchema), body).then(r => r.data),
+        addKey: (body: {
+          readonly domain: string; readonly key_components: readonly string[]; readonly semantic_dedupe_policy: string;
+          readonly equivalence_window?: string; readonly tenant_id?: string;
+        }) => restClient.post('/v1/admin/kyber/connectors/source-authority/equivalence-keys', wrap(unknownSchema), body).then(r => r.data),
+        closeRule: (ruleId: string, tenantId?: string) =>
+          restClient.post(`/v1/admin/kyber/connectors/source-authority/rules/${encodeURIComponent(ruleId)}/close${buildQS({ tenant_id: tenantId })}`,
+            wrap(unknownSchema), {}).then(r => r.data),
+        closeKey: (keyId: string, tenantId?: string) =>
+          restClient.post(`/v1/admin/kyber/connectors/source-authority/equivalence-keys/${encodeURIComponent(keyId)}/close${buildQS({ tenant_id: tenantId })}`,
+            wrap(unknownSchema), {}).then(r => r.data),
       },
 
       // ── Provider Runtime (Universal Provider Runtime; aggregate-only) ─────

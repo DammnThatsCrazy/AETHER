@@ -20,6 +20,7 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from governance.security.request_context import require_kyber_operator
 from shared.common.common import (
     APIResponse,
     BadRequestError,
@@ -36,6 +37,8 @@ logger = get_logger("aether.service.connectors.routes")
 
 router = APIRouter(prefix="/v1/integrations/connectors", tags=["Integrations — Connectors"])
 admin_router = APIRouter(prefix="/v1/admin/kyber/connectors", tags=["Admin — Kyber Connectors"])
+# Sources and source authority cover every intake path, so they are mounted without the connectors flag.
+sources_admin_router = APIRouter(prefix=admin_router.prefix, tags=["Admin — Kyber Sources"])
 # Public webhook router — no API key auth, signature-verified in the handler.
 # Mounted under PUBLIC_PATH_PREFIXES in feature_gate.py.
 webhook_public_router = APIRouter(prefix="/v1/integrations/webhooks", tags=["Integrations — Webhooks"])
@@ -627,7 +630,7 @@ async def feeders_health(request: Request, tenant_id: Optional[str] = None, limi
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
 
 
-@admin_router.get("/sources")
+@sources_admin_router.get("/sources")
 async def connector_sources(
     request: Request, tenant_id: Optional[str] = None, as_of: Optional[AwareDatetime] = None,
 ):
@@ -636,7 +639,7 @@ async def connector_sources(
     With ``as_of``, the last daily snapshot kept at or before that moment;
     ``taken_at`` says when it was made. Labels are not kept in snapshots.
     """
-    _require_operator(request)
+    require_kyber_operator(request)
     from connectors.integrations.source_inventory import source_inventory
     from connectors.integrations.source_operations import inventory_as_of
     from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
@@ -650,10 +653,10 @@ async def connector_sources(
     return APIResponse(data=kept).to_dict()
 
 
-@admin_router.get("/sources/snapshots")
+@sources_admin_router.get("/sources/snapshots")
 async def source_snapshots(request: Request, tenant_id: Optional[str] = None):
     """When the source inventory of this scope was kept, newest first."""
-    _require_operator(request)
+    require_kyber_operator(request)
     from config.settings import settings
     from connectors.integrations.source_operations import snapshot_days
     from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
@@ -663,17 +666,17 @@ async def source_snapshots(request: Request, tenant_id: Optional[str] = None):
                              "schedule_enabled": settings.provider_runtime.source_snapshots_enabled}).to_dict()
 
 
-@admin_router.get("/sources/operations")
+@sources_admin_router.get("/sources/operations")
 async def source_operations_view(request: Request, tenant_id: Optional[str] = None):
     """Recovery work, corrections, rights clean-up and the reach of each source. Changes nothing."""
-    _require_operator(request)
+    require_kyber_operator(request)
     from connectors.integrations.source_operations import source_operations
     from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
 
     return APIResponse(data=await source_operations(tenant_id or OLYMPUS_SOURCE_TENANT_ID)).to_dict()
 
 
-@admin_router.get("/sources/reconciliation")
+@sources_admin_router.get("/sources/reconciliation")
 async def source_reconciliation(request: Request, tenant_id: str, hours: int = 24):
     """Compare what one tenant's sources delivered with the semantic facts made from it. Changes nothing.
 
@@ -681,7 +684,7 @@ async def source_reconciliation(request: Request, tenant_id: str, hours: int = 2
     purpose: their person was erased, or consent or source rights were withdrawn.
     ``more`` is 1 when the window holds more rows than one answer reads.
     """
-    _require_operator(request)
+    require_kyber_operator(request)
     from datetime import datetime, timedelta, timezone
 
     from ingestion.ingestion.readmission import ReadmissionUnavailable
@@ -737,22 +740,22 @@ async def _audit_rule(actor: Any, tenant_id: Optional[str], rule_id: str, change
         tenant_id=tenant_id or OLYMPUS_SOURCE_TENANT_ID, metadata={"change": change})
 
 
-@admin_router.get("/source-authority/rules")
+@sources_admin_router.get("/source-authority/rules")
 async def list_source_authority_rules(
     request: Request, tenant_id: Optional[str] = None, domain: Optional[str] = None,
 ):
     """A tenant's rules together with the global ones that also apply to it."""
-    _require_operator(request)
+    require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore, rule_view
 
     rules = await SourceAuthorityStore().rules(tenant_id, domain)
     return APIResponse(data={"items": [rule_view(rule) for rule in rules], "count": len(rules)}).to_dict()
 
 
-@admin_router.post("/source-authority/rules")
+@sources_admin_router.post("/source-authority/rules")
 async def add_source_authority_rule(body: SourceAuthorityRuleBody, request: Request):
     """Add a rule for one tenant, or a global one without ``tenant_id``. Rules are closed, never edited."""
-    actor = _require_operator(request)
+    actor = require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore, rule_view
 
     try:
@@ -763,10 +766,10 @@ async def add_source_authority_rule(body: SourceAuthorityRuleBody, request: Requ
     return APIResponse(data=rule_view(rule)).to_dict()
 
 
-@admin_router.post("/source-authority/rules/{rule_id}/close")
+@sources_admin_router.post("/source-authority/rules/{rule_id}/close")
 async def close_source_authority_rule(rule_id: str, request: Request, tenant_id: Optional[str] = None):
     """End a rule now. Answers for earlier times keep using it."""
-    actor = _require_operator(request)
+    actor = require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore
 
     if not await SourceAuthorityStore().close_rule(rule_id, tenant_id=tenant_id):
@@ -775,20 +778,20 @@ async def close_source_authority_rule(rule_id: str, request: Request, tenant_id:
     return APIResponse(data={"rule_id": rule_id, "closed": True}).to_dict()
 
 
-@admin_router.get("/source-authority/equivalence-keys")
+@sources_admin_router.get("/source-authority/equivalence-keys")
 async def list_equivalence_keys(request: Request, tenant_id: Optional[str] = None, domain: Optional[str] = None):
     """A tenant's keys together with the global ones. A key says which statements are about one occurrence."""
-    _require_operator(request)
+    require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore, key_view
 
     keys = await SourceAuthorityStore().keys(tenant_id, domain)
     return APIResponse(data={"items": [key_view(key) for key in keys], "count": len(keys)}).to_dict()
 
 
-@admin_router.post("/source-authority/equivalence-keys")
+@sources_admin_router.post("/source-authority/equivalence-keys")
 async def add_equivalence_key(body: EquivalenceKeyBody, request: Request):
     """Add a key for one tenant, or a global one without ``tenant_id``. Keys are closed, never edited."""
-    actor = _require_operator(request)
+    actor = require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore, key_view
 
     try:
@@ -799,10 +802,10 @@ async def add_equivalence_key(body: EquivalenceKeyBody, request: Request):
     return APIResponse(data=key_view(key)).to_dict()
 
 
-@admin_router.post("/source-authority/equivalence-keys/{key_id}/close")
+@sources_admin_router.post("/source-authority/equivalence-keys/{key_id}/close")
 async def close_equivalence_key(key_id: str, request: Request, tenant_id: Optional[str] = None):
     """End a key now. Answers for earlier times keep using it."""
-    actor = _require_operator(request)
+    actor = require_kyber_operator(request)
     from shared.semantic.authority_store import SourceAuthorityStore
 
     if not await SourceAuthorityStore().close_key(key_id, tenant_id=tenant_id):

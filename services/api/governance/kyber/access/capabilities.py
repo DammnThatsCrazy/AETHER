@@ -213,6 +213,11 @@ CAPABILITIES: dict[str, Capability] = {
         _cap("kyber.policy.read", "governance", "read", "all_tenants_aggregate",
              ACTION_CLASS_READ, _D.D1_FLEET_AGGREGATE,
              "Read policy, consent coverage and disclosure decisions."),
+        # Which source decides when several disagree. One rule can change the
+        # answers of every tenant, so it is high impact and needs a fresh step-up.
+        _cap("kyber.source_authority.manage", "governance", "configure", "all_tenants_admin",
+             ACTION_CLASS_HIGH_IMPACT, _D.D4_EVENT_EVIDENCE,
+             "Add or end source-authority rules and equivalence keys."),
 
         # Reconciled control plane — operator-only convergence + decision
         # evidence over managed integrations (fleet inventory, change-set
