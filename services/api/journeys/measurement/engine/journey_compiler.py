@@ -29,6 +29,7 @@ from journeys.measurement.repositories.journey_step_repo import JourneyStepRepos
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 
 from shared.logger.logger import metrics
+from journeys.measurement.row_values import parse_ts
 
 logger = logging.getLogger("aether.measurement.journey_compiler")
 
@@ -709,7 +710,7 @@ def _touchpoint_ids(activities: list[dict[str, Any]]) -> list[str]:
 def _sort_deterministically(activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Stable canonical sort: occurred_at → sequence_key → activity_id."""
     def _key(a: dict[str, Any]) -> tuple:
-        ts = _parse_ts(a.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)
+        ts = parse_ts(a.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)
         seq = a.get("sequence_key") or ""
         uid = str(a.get("activity_id") or "")
         return (ts, seq, uid)
@@ -987,11 +988,11 @@ def _group_into_sessions(
 
     sessions: list[list[dict[str, Any]]] = []
     current_session: list[dict[str, Any]] = [activities[0]]
-    prev_ts = _parse_ts(activities[0].get("occurred_at"))
+    prev_ts = parse_ts(activities[0].get("occurred_at"))
 
     for act in activities[1:]:
         family = act.get("activity_family", "")
-        ts = _parse_ts(act.get("occurred_at")) or prev_ts
+        ts = parse_ts(act.get("occurred_at")) or prev_ts
 
         # Web3/x402 events don't break sessions
         if family not in _NON_SESSION_BREAKING_FAMILIES:
@@ -1037,13 +1038,13 @@ def _conversion_channel_sequence(
     """
     if not conversions:
         return None
-    times = [_parse_ts(c.get("occurred_at")) for c in conversions]
+    times = [parse_ts(c.get("occurred_at")) for c in conversions]
     if any(t is None for t in times):
         return None
     first = min(t for t in times if t is not None)
     before: list[dict[str, Any]] = []
     for act in activities:
-        at = _parse_ts(act.get("occurred_at"))
+        at = parse_ts(act.get("occurred_at"))
         if at is None:
             return None
         if at <= first:
@@ -1066,20 +1067,8 @@ def _time_gap_seconds(
     prev_ts: Any,
     curr_ts: Any,
 ) -> Optional[float]:
-    p = _parse_ts(prev_ts)
-    c = _parse_ts(curr_ts)
+    p = parse_ts(prev_ts)
+    c = parse_ts(curr_ts)
     if p is None or c is None:
         return None
     return (c - p).total_seconds()
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    try:
-        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except (ValueError, AttributeError):
-        return None

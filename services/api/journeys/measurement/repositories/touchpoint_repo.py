@@ -16,6 +16,7 @@ from shared.measurement.context import in_window as _in_window
 from repositories.repos import get_pool
 from journeys.measurement.repositories.report_snapshot import ReportSnapshot
 from journeys.traffic.generated_registry import canonical_source_class
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, to_decimal, uuid_or_none
 
 logger = get_logger("aether.measurement.touchpoint_repo")
 
@@ -69,7 +70,7 @@ _TIMESTAMP_COLUMNS = frozenset({
 # NUMERIC(18,6) money columns — never bound as a Python/SQL float. Mirrors
 # the representation used for every other money column in this migration
 # family (canonical_conversions.gross_value, revenue_adjustments.amount;
-# see services/api/journeys/measurement/repositories/conversion_repo.py::_to_decimal).
+# see services/api/journeys/measurement/repositories/conversion_repo.py::to_decimal).
 _MONEY_COLUMNS = frozenset({"revenue_usd"})
 
 _CLASSIFICATION_FIELDS: tuple[str, ...] = (
@@ -114,7 +115,7 @@ class TouchpointRepository:
         # backends persist and return the same Decimal type. Local mode never
         # runs values through _db_value(), so coercing only there would leave
         # revenue_usd as a raw float/str in the in-memory store.
-        row["revenue_usd"] = _to_decimal(row.get("revenue_usd"))
+        row["revenue_usd"] = to_decimal(row.get("revenue_usd"))
         if row.get("source_classifier_version"):
             row.setdefault("source_classification_id", str(uuid4()))
             row.setdefault("source_classified_at", row.get("received_at"))
@@ -162,8 +163,8 @@ class TouchpointRepository:
                         SET source_classification_id=$3
                         WHERE tenant_id=$1 AND touchpoint_id=$2
                         """,
-                        row.get("tenant_id"), _uuid_or_none(row.get("touchpoint_id")),
-                        _uuid_or_none(row.get("source_classification_id")),
+                        row.get("tenant_id"), uuid_or_none(row.get("touchpoint_id")),
+                        uuid_or_none(row.get("source_classification_id")),
                     )
                 persisted = await conn.fetchrow(
                     """
@@ -242,8 +243,7 @@ class TouchpointRepository:
                     )
                 )
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""))
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "touchpoint_id", limit=limit, cursor=cursor)
 
         identity_condition = (
             f"{identity_column} = $2"
@@ -266,15 +266,15 @@ class TouchpointRepository:
             params.append(campaign_ids)
             p += 1
         if cursor:
-            conditions.append(f"occurred_at > ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(occurred_at, touchpoint_id) > (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM silver_campaign_touchpoint_facts
             WHERE {' AND '.join(conditions)}
-            ORDER BY occurred_at ASC
+            ORDER BY occurred_at ASC, touchpoint_id ASC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -391,8 +391,7 @@ class TouchpointRepository:
                 and (touchpoint_type is None or r.get("touchpoint_type") == touchpoint_type)
                 and _in_window(r.get("occurred_at"), after_occurred, before_occurred)
             ]
-            rows.sort(key=lambda r: r.get("occurred_at", ""))
-            return rows[:limit]
+            return local_page(rows, "occurred_at", "touchpoint_id", limit=limit, cursor=cursor)
 
         conditions = ["tenant_id = $1", "campaign_id = $2"]
         params: list[Any] = [tenant_id, campaign_id]
@@ -414,15 +413,15 @@ class TouchpointRepository:
             params.append(touchpoint_type)
             p += 1
         if cursor:
-            conditions.append(f"occurred_at > ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(occurred_at, touchpoint_id) > (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM silver_campaign_touchpoint_facts
             WHERE {' AND '.join(conditions)}
-            ORDER BY occurred_at ASC
+            ORDER BY occurred_at ASC, touchpoint_id ASC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -835,7 +834,7 @@ class TouchpointRepository:
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM silver_campaign_touchpoint_facts WHERE tenant_id=$1 AND touchpoint_id=$2",
-                tenant_id, _uuid_or_none(touchpoint_id),
+                tenant_id, uuid_or_none(touchpoint_id),
             )
             return dict(row) if row else None
 
@@ -859,15 +858,15 @@ class TouchpointRepository:
                 and row.get("privacy_class") != "deleted"
             ]
             if start_at:
-                rows = [r for r in rows if (_parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)) >= start_at]
+                rows = [r for r in rows if (parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)) >= start_at]
             if end_at:
-                rows = [r for r in rows if (_parse_ts(r.get("occurred_at")) or datetime.max.replace(tzinfo=timezone.utc)) < end_at]
-            rows.sort(key=lambda r: (_parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc), str(r.get("touchpoint_id", ""))))
+                rows = [r for r in rows if (parse_ts(r.get("occurred_at")) or datetime.max.replace(tzinfo=timezone.utc)) < end_at]
+            rows.sort(key=lambda r: (parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc), str(r.get("touchpoint_id", ""))))
             if cursor_occurred_at:
                 cursor_key = (cursor_occurred_at, cursor_touchpoint_id or "")
                 rows = [
                     r for r in rows
-                    if ((_parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)), str(r.get("touchpoint_id", ""))) > cursor_key
+                    if ((parse_ts(r.get("occurred_at")) or datetime.min.replace(tzinfo=timezone.utc)), str(r.get("touchpoint_id", ""))) > cursor_key
                 ]
             return rows[:safe_limit]
 
@@ -889,7 +888,7 @@ class TouchpointRepository:
             params.extend(
                 [
                     cursor_occurred_at,
-                    _uuid_or_none(cursor_touchpoint_id)
+                    uuid_or_none(cursor_touchpoint_id)
                     or UUID("00000000-0000-0000-0000-000000000000"),
                 ]
             )
@@ -982,7 +981,7 @@ class TouchpointRepository:
             )
             return dict(row)
 
-        touchpoint_uuid = _uuid_or_none(touchpoint_id)
+        touchpoint_uuid = uuid_or_none(touchpoint_id)
         if touchpoint_uuid is None:
             raise ValueError("touchpoint_id must be a UUID")
         async with pool.acquire() as conn:
@@ -1037,7 +1036,7 @@ class TouchpointRepository:
                         SET is_current=FALSE, superseded_by=$3
                         WHERE tenant_id=$1 AND classification_id=$2
                         """,
-                        tenant_id, current["classification_id"], _uuid_or_none(classification_id),
+                        tenant_id, current["classification_id"], uuid_or_none(classification_id),
                     )
                     await conn.execute(
                         """
@@ -1045,7 +1044,7 @@ class TouchpointRepository:
                         SET is_current=TRUE
                         WHERE tenant_id=$1 AND classification_id=$2
                         """,
-                        tenant_id, _uuid_or_none(classification_id),
+                        tenant_id, uuid_or_none(classification_id),
                     )
                 else:
                     await _insert_revision(conn, revision)
@@ -1125,7 +1124,7 @@ class TouchpointRepository:
                 WHERE tenant_id=$1 AND touchpoint_id=$2
                 ORDER BY classified_at ASC, classification_id ASC
                 """,
-                tenant_id, _uuid_or_none(touchpoint_id),
+                tenant_id, uuid_or_none(touchpoint_id),
             )
             return [dict(row) for row in rows]
 
@@ -1143,8 +1142,8 @@ class TouchpointRepository:
                 and str(rev.get("touchpoint_id")) == touchpoint_id
                 and str(rev.get("classification_id")) == classification_id
             ][:2]
-        touchpoint_uuid = _uuid_or_none(touchpoint_id)
-        classification_uuid = _uuid_or_none(classification_id)
+        touchpoint_uuid = uuid_or_none(touchpoint_id)
+        classification_uuid = uuid_or_none(classification_id)
         if touchpoint_uuid is None or classification_uuid is None:
             return []
         async with pool.acquire() as conn:
@@ -1492,24 +1491,6 @@ def _derive_key(row: dict[str, Any]) -> str:
     return hashlib.sha256(src.encode()).hexdigest()
 
 
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        return datetime.fromisoformat(cursor)
-    except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
-
-
 def _classify_touchpoint(event_type: str) -> str:
     mapping = {
         "click": "click",
@@ -1533,44 +1514,17 @@ def _classify_touchpoint(event_type: str) -> str:
     return mapping.get(event_type, "page_view")
 
 
-def _uuid_or_none(value: Any) -> Optional[UUID]:
-    if value in (None, ""):
-        return None
-    if isinstance(value, UUID):
-        return value
-    try:
-        return UUID(str(value))
-    except (ValueError, TypeError, AttributeError):
-        return None
-
-
 def _db_value(column: str, value: Any) -> Any:
     if column in _JSON_COLUMNS:
         default: Any = [] if column in _JSON_LIST_COLUMNS else {}
         return json.dumps(default if value is None else value, default=str)
     if column in _UUID_COLUMNS:
-        return _uuid_or_none(value)
+        return uuid_or_none(value)
     if column in _TIMESTAMP_COLUMNS:
-        return _parse_ts(value)
+        return parse_ts(value)
     if column in _MONEY_COLUMNS:
-        return _to_decimal(value)
+        return to_decimal(value)
     return value
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    """Coerce to Decimal via str() — never via float() — to avoid binary
-    floating-point artifacts (e.g. Decimal(0.1) != Decimal('0.1')). Mirrors
-    services/api/journeys/measurement/repositories/conversion_repo.py::_to_decimal, the
-    canonical pattern for every other money column in this table family.
-    """
-    if value is None:
-        return None
-    if isinstance(value, Decimal):
-        return value
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
 
 
 def _classification_snapshot(row: dict[str, Any]) -> dict[str, Any]:
@@ -1625,7 +1579,7 @@ def _classification_revision(
         "previous_classification_id": previous_classification_id,
         "superseded_by": None,
         "is_current": True,
-        "classified_at": _parse_ts(row.get("source_classified_at")) or datetime.now(timezone.utc),
+        "classified_at": parse_ts(row.get("source_classified_at")) or datetime.now(timezone.utc),
     }
 
 
@@ -1644,9 +1598,9 @@ async def _insert_revision(conn: Any, revision: dict[str, Any]) -> None:
         ON CONFLICT (tenant_id, touchpoint_id, classifier_version, input_hash)
         DO NOTHING
         """,
-        _uuid_or_none(revision.get("classification_id")),
+        uuid_or_none(revision.get("classification_id")),
         revision.get("tenant_id"),
-        _uuid_or_none(revision.get("touchpoint_id")),
+        uuid_or_none(revision.get("touchpoint_id")),
         revision.get("classifier_version"),
         revision.get("input_hash"),
         json.dumps(revision.get("prior_classification"), default=str),
@@ -1654,10 +1608,10 @@ async def _insert_revision(conn: Any, revision: dict[str, Any]) -> None:
         json.dumps(revision.get("evidence") or {}, default=str),
         revision.get("confidence"), revision.get("verification_level"),
         revision.get("reason"), revision.get("job_id"),
-        _uuid_or_none(revision.get("previous_classification_id")),
-        _uuid_or_none(revision.get("superseded_by")),
+        uuid_or_none(revision.get("previous_classification_id")),
+        uuid_or_none(revision.get("superseded_by")),
         bool(revision.get("is_current", True)),
-        _parse_ts(revision.get("classified_at")),
+        parse_ts(revision.get("classified_at")),
     )
 
 

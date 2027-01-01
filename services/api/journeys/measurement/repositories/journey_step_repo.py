@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 from repositories.repos import get_pool
 from shared.logger.logger import get_logger
+from journeys.measurement.row_values import parse_ts
 
 logger = get_logger("aether.measurement.journey_step_repo")
 
@@ -433,7 +434,7 @@ def _step_params(s: dict[str, Any]) -> tuple:
         s.get("profile_id"),
         s.get("cluster_id"),
         s.get("step_position"),
-        _parse_ts(s.get("occurred_at")),
+        parse_ts(s.get("occurred_at")),
         _ensure_uuid(s.get("activity_id")),
         s.get("activity_family"),
         s.get("activity_type"),
@@ -497,17 +498,6 @@ def _ensure_optional_uuid(value: Any) -> Optional[UUID]:
         return value
     try:
         return UUID(str(value))
-    except (ValueError, AttributeError):
-        return None
-
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (ValueError, AttributeError):
         return None
 

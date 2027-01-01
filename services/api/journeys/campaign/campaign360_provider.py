@@ -42,6 +42,8 @@ from shared.intelligence_projections.generated_registry import (
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
 from shared.intelligence_projections.registry import ProviderRegistry
+from journeys.measurement.row_values import page_cursor, read_page_cursor
+from shared.common.common import BadRequestError
 from journeys.campaign.campaign_population_links import (
     CampaignPopulationLinkAuthority,
     CampaignPopulationLinkRead,
@@ -3647,8 +3649,8 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         cursor = page.cursor if page is not None else None
         if cursor is not None:
             try:
-                _parse_instant(cursor)
-            except ValueError:
+                read_page_cursor(cursor)
+            except BadRequestError:
                 slot_states[SLOT_TOUCHPOINTS].update(
                     state="unknown",
                     reason="touchpoint_cursor_invalid",
@@ -3799,10 +3801,9 @@ class Campaign360Provider(IntelligenceProjectionProvider):
         if unreferenced_rows:
             degraded_reasons.append("touchpoint_evidence_reference_missing")
         if has_more:
-            last_occurred = _string_or_none(rows[-1].get("occurred_at")) if rows else None
             page_info = PageInfo(
-                nextCursor=last_occurred,
-                hasNextPage=last_occurred is not None,
+                nextCursor=page_cursor(rows[-1], "occurred_at", "touchpoint_id"),
+                hasNextPage=True,
                 hasPreviousPage=cursor is not None,
             )
         else:

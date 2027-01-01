@@ -12,6 +12,7 @@ from shared.common.common import APIResponse, NotFoundError, BadRequestError
 from shared.logger.logger import get_logger
 from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
 from journeys.measurement.engine.attribution_engine import AttributionEngine
+from journeys.measurement.row_values import next_page_cursor
 
 logger = get_logger("aether.measurement.routes.attribution")
 router = APIRouter(prefix="/v1/attribution", tags=["Attribution"])
@@ -125,7 +126,7 @@ async def list_attribution_runs(
         limit=limit,
         cursor=cursor,
     )
-    next_cursor = runs[-1].get("created_at") if len(runs) == limit else None
+    next_cursor = next_page_cursor(runs, limit, "created_at", "attribution_run_id")
     return {
         "data": runs,
         "pagination": {

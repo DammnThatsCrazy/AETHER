@@ -18,6 +18,7 @@ from journeys.measurement.repositories.journey_repo import JourneyRepository
 from journeys.measurement.repositories.journey_step_repo import JourneyStepRepository
 from journeys.measurement.engine.journey_compiler import JourneyCompiler
 from journeys.measurement.contracts import ActivityStatus
+from journeys.measurement.row_values import next_page_cursor
 
 logger = get_logger("aether.measurement.routes.journeys")
 router = APIRouter(prefix="/v1/journeys", tags=["Journeys"])
@@ -150,7 +151,8 @@ async def list_journeys(
             cursor=cursor,
         )
 
-    next_cursor = journeys[-1].get("computed_at") if len(journeys) == limit else None
+    # One profile's journeys are all returned at once: there is no next page.
+    next_cursor = None if profile_id else next_page_cursor(journeys, limit, "computed_at", "journey_version_id")
     return {
         "data": journeys,
         "pagination": {

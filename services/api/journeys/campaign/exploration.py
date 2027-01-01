@@ -15,8 +15,11 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from shared.common.common import BadRequestError
 from shared.logger.logger import get_logger
+from journeys.measurement.repositories.journey_repo import CAMPAIGN_ORDER
 from journeys.measurement.repositories.report_snapshot import ReportSnapshot, campaign_snapshot
+from journeys.measurement.row_values import next_page_cursor, page_cursor
 from shared.measurement.context import MeasurementContext
 from shared.graph.graph import VertexType
 
@@ -264,6 +267,7 @@ class CampaignPopulationExplorer:
                 limit=limit,
                 cursor=cursor,
             )
+            next_cursor = next_page_cursor(rows, limit, "occurred_at", "touchpoint_id")
             items = _touchpoints_to_population_rows(rows, population)
         elif population == "converted":
             rows = await self._cv.list_by_campaign(
@@ -276,6 +280,7 @@ class CampaignPopulationExplorer:
                 limit=limit,
                 cursor=cursor,
             )
+            next_cursor = next_page_cursor(rows, limit, "occurred_at", "conversion_id")
             items = _conversions_to_population_rows(rows)
         else:
             # attributed / incremental — from attribution credits
@@ -286,9 +291,10 @@ class CampaignPopulationExplorer:
                 model_type=attribution_model, attribution_run_id=attribution_run_id, channel=channel,
             )
             credits = credit_summary.get("credits", [])
-            items = _credits_to_population_rows(credits[:limit])
+            start = _credit_offset(cursor)
+            next_cursor = str(start + limit) if len(credits) > start + limit else None
+            items = _credits_to_population_rows(credits[start:start + limit])
 
-        next_cursor = items[-1].get("last_activity_at") if len(items) == limit else None
         return {
             "campaign_id": campaign_id,
             "population": population,
@@ -325,13 +331,18 @@ class CampaignPopulationExplorer:
 
         # Deduplicate by canonical entity id
         seen: dict[str, dict[str, Any]] = {}
-        for row in rows:
+        next_cursor = next_page_cursor(rows, limit * 5, "occurred_at", "touchpoint_id")
+        for position, row in enumerate(rows):
             eid = row.get("profile_id") or row.get("cluster_id") or row.get("anonymous_id")
             if not eid:
                 continue
             etype = _infer_entity_type(row)
             if entity_types and etype not in entity_types:
                 continue
+            if eid not in seen and len(seen) == limit:
+                # The page is full: the next one starts at this touchpoint.
+                next_cursor = page_cursor(rows[position - 1], "occurred_at", "touchpoint_id")
+                break
             if eid not in seen:
                 seen[eid] = {
                     "canonical_id": eid,
@@ -351,8 +362,7 @@ class CampaignPopulationExplorer:
                 row.get("occurred_at") or "",
             ) or None
 
-        items = list(seen.values())[:limit]
-        next_cursor = items[-1].get("last_activity_at") if len(items) == limit else None
+        items = list(seen.values())
         return {
             "campaign_id": campaign_id,
             "items": items,
@@ -437,7 +447,7 @@ class CampaignPopulationExplorer:
                 "completed_at": j.get("ended_at"),
             })
 
-        next_cursor = items[-1].get("journey_id") if len(items) == limit else None
+        next_cursor = next_page_cursor(journeys, limit, CAMPAIGN_ORDER, "journey_version_id")
         return {
             "campaign_id": campaign_id,
             "items": items,
@@ -704,6 +714,15 @@ def _infer_vertex_type(row: dict[str, Any]) -> str:
     if row.get("account_id"):
         return VertexType.ORGANIZATION
     return VertexType.USER
+
+
+def _credit_offset(cursor: Optional[str]) -> int:
+    """Credits come from one summary read, so their cursor is how many were shown."""
+    if not cursor:
+        return 0
+    if not cursor.isdecimal():
+        raise BadRequestError("the page cursor cannot be read")
+    return int(cursor)
 
 
 def _touchpoints_to_population_rows(

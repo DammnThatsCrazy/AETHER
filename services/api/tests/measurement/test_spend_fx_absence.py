@@ -38,7 +38,7 @@ async def test_the_write_path_records_an_unknown_rate_as_null(monkeypatch):
     def unpriced(src, norm):
         return {"unpriced": True, "exchange_rate": None, "conversion_source": None, "method": "none",
                 "priced_at": None}
-    monkeypatch.setattr(R, "_resolve_conversion_rate", unpriced)
+    monkeypatch.setattr(R, "resolve_conversion_rate", unpriced)
 
     class _Pool:
         async def fetchrow(self, sql, *args):

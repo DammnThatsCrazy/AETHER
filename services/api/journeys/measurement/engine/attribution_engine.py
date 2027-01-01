@@ -21,6 +21,7 @@ from journeys.measurement.repositories.conversion_repo import (
 from journeys.measurement.repositories.journey_repo import JourneyRepository
 from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
 from shared.common.common import parse_event_time
+from journeys.measurement.row_values import next_page_cursor
 
 logger = logging.getLogger("aether.measurement.attribution_engine")
 
@@ -544,9 +545,9 @@ class AttributionEngine:
                     failed += 1
                     logger.warning("Backfill skip: conversion=%s error=%s", conv_id, exc)
 
-            if len(batch) < 50:
+            cursor = next_page_cursor(batch, 50, "occurred_at", "conversion_id")
+            if cursor is None:
                 break
-            cursor = batch[-1].get("occurred_at")
 
         return {
             "tenant_id": tenant_id,
@@ -851,15 +852,6 @@ def _decimal_str_or_none(value: Optional[Decimal]) -> Optional[str]:
 def _scaled(weight: Decimal, amount: Optional[Decimal]) -> Optional[str]:
     """``weight * amount`` as a decimal string; None stays None (unconverted)."""
     return None if amount is None else str(weight * amount)
-
-
-def _to_decimal(value: Any) -> Optional[Decimal]:
-    if value is None:
-        return None
-    try:
-        return Decimal(str(value))
-    except Exception:
-        return None
 
 
 async def _identity_touchpoints(

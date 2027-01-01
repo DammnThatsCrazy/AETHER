@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
+from journeys.measurement.row_values import uuid_or_none
 
 logger = get_logger("aether.measurement.connector_repo")
 
@@ -36,13 +37,6 @@ _TIMESTAMP_FIELDS = (
 def _reset_local_connectors() -> None:
     """Test helper — clear the in-memory connector store between cases."""
     _local_connectors.clear()
-
-
-def _uuid_or_none(value: Any) -> Optional[UUID]:
-    try:
-        return UUID(str(value))
-    except (ValueError, TypeError, AttributeError):
-        return None
 
 
 def _iso(value: Any) -> Any:
@@ -171,7 +165,7 @@ class MeasurementConnectorRepository:
         if pool is None:
             record = _local_connectors.get(f"{tenant_id}:{connector_id}")
             return _normalize(record) if record else None
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return None
         async with pool.acquire() as conn:
@@ -237,7 +231,7 @@ class MeasurementConnectorRepository:
             record["updated_at"] = now.isoformat()
             return _normalize(record)
 
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return None
         async with pool.acquire() as conn:
@@ -263,7 +257,7 @@ class MeasurementConnectorRepository:
             record["next_sync_at"] = now
             record["updated_at"] = now
             return True
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return False
         async with pool.acquire() as conn:
@@ -292,7 +286,7 @@ class MeasurementConnectorRepository:
             record["updated_at"] = datetime.now(timezone.utc).isoformat()
             return True
 
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return False
         async with pool.acquire() as conn:
@@ -316,7 +310,7 @@ class MeasurementConnectorRepository:
             record["updated_at"] = datetime.now(timezone.utc).isoformat()
             return True
 
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return False
         async with pool.acquire() as conn:
@@ -356,7 +350,7 @@ class MeasurementConnectorRepository:
                 record["next_sync_at"] = next_sync_at.isoformat()
             return True
 
-        cid = _uuid_or_none(connector_id)
+        cid = uuid_or_none(connector_id)
         if cid is None:
             return False
 

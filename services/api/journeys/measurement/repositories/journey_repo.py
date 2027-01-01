@@ -11,8 +11,12 @@ from uuid import UUID, uuid4
 from shared.freshness.source_watermarks import advances_watermark
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
+from journeys.measurement.row_values import local_page, parse_ts, read_page_cursor, uuid_or_none
 
 logger = get_logger("aether.measurement.journey_repo")
+
+# A journey with no recorded start is placed by when it was compiled.
+CAMPAIGN_ORDER = ("started_at", "computed_at")
 
 _local_store: dict[str, dict[str, Any]] = {}  # keyed by journey_version_id
 
@@ -115,7 +119,7 @@ class JourneyRepository:
                         ORDER BY computed_at DESC LIMIT 1
                         """,
                         journey.get("tenant_id"),
-                        _uuid_or_none(journey_id),
+                        uuid_or_none(journey_id),
                         journey.get("identity_version"),
                         journey.get("rebuild_reason"),
                     )
@@ -127,7 +131,7 @@ class JourneyRepository:
                     SET is_current = FALSE
                     WHERE tenant_id = $1 AND journey_id = $2 AND is_current = TRUE
                     """,
-                    journey.get("tenant_id"), _uuid_or_none(journey_id),
+                    journey.get("tenant_id"), uuid_or_none(journey_id),
                 )
                 await conn.execute(
                     """
@@ -152,17 +156,17 @@ class JourneyRepository:
                         $31,$32,$33,$34,$35,$36
                     )
                     """,
-                    _uuid_or_none(version_id), _uuid_or_none(journey_id), journey.get("tenant_id"),
+                    uuid_or_none(version_id), uuid_or_none(journey_id), journey.get("tenant_id"),
                     journey.get("profile_id"), journey.get("cluster_id"),
                     journey.get("account_id"), journey.get("organization_id"),
                     journey.get("wallet_id"), journey.get("agent_id"),
                     journey.get("journey_type", "profile"),
                     journey.get("journey_state", "open"),
-                    _parse_ts(journey.get("started_at")),
-                    _parse_ts(journey.get("ended_at")),
-                    _parse_ts(journey.get("converted_at")),
-                    _uuid_or_none(journey.get("entry_touchpoint_id")),
-                    _uuid_or_none(journey.get("exit_touchpoint_id")),
+                    parse_ts(journey.get("started_at")),
+                    parse_ts(journey.get("ended_at")),
+                    parse_ts(journey.get("converted_at")),
+                    uuid_or_none(journey.get("entry_touchpoint_id")),
+                    uuid_or_none(journey.get("exit_touchpoint_id")),
                     json.dumps(journey.get("conversion_ids", []), default=str),
                     json.dumps(journey.get("event_ids", []), default=str),
                     json.dumps(journey.get("touchpoint_ids", []), default=str),
@@ -170,12 +174,12 @@ class JourneyRepository:
                     json.dumps(journey.get("device_ids", []), default=str),
                     json.dumps(journey.get("campaign_ids", []), default=str),
                     json.dumps(journey.get("channel_sequence", []), default=str),
-                    _uuid_or_none(journey.get("previous_version_id")),
+                    uuid_or_none(journey.get("previous_version_id")),
                     journey.get("rebuild_reason"),
                     journey.get("identity_version"),
-                    _parse_ts(journey.get("data_watermark")),
+                    parse_ts(journey.get("data_watermark")),
                     journey.get("compiler_version", "1.0"),
-                    _parse_ts(journey.get("computed_at")),
+                    parse_ts(journey.get("computed_at")),
                     True,
                     journey.get("step_count", 0),
                     list(journey.get("web3_activity_ids") or []),
@@ -215,7 +219,7 @@ class JourneyRepository:
                 SELECT * FROM journey_versions
                 WHERE tenant_id=$1 AND journey_id=$2 AND is_current=TRUE
                 """,
-                tenant_id, _uuid_or_none(journey_id),
+                tenant_id, uuid_or_none(journey_id),
             )
             return dict(row) if row else None
 
@@ -230,7 +234,7 @@ class JourneyRepository:
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM journey_versions WHERE tenant_id=$1 AND journey_version_id=$2",
-                tenant_id, _uuid_or_none(journey_version_id),
+                tenant_id, uuid_or_none(journey_version_id),
             )
             return dict(row) if row else None
 
@@ -248,7 +252,7 @@ class JourneyRepository:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT * FROM journey_versions WHERE tenant_id=$1 AND journey_id=$2 ORDER BY computed_at DESC",
-                tenant_id, _uuid_or_none(journey_id),
+                tenant_id, uuid_or_none(journey_id),
             )
             return [dict(r) for r in rows]
 
@@ -436,8 +440,7 @@ class JourneyRepository:
                 and v.get("is_current")
                 and (journey_state is None or v.get("journey_state") == journey_state)
             ]
-            rows.sort(key=lambda v: v.get("computed_at", ""), reverse=True)
-            return rows[:limit]
+            return local_page(rows, "computed_at", "journey_version_id", limit=limit, cursor=cursor, newest_first=True)
 
         conditions = ["tenant_id = $1", "is_current = TRUE"]
         params: list[Any] = [tenant_id]
@@ -447,15 +450,15 @@ class JourneyRepository:
             params.append(journey_state)
             p += 1
         if cursor:
-            conditions.append(f"computed_at < ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(computed_at, journey_version_id) < (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM journey_versions
             WHERE {' AND '.join(conditions)}
-            ORDER BY computed_at DESC
+            ORDER BY computed_at DESC, journey_version_id DESC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -483,8 +486,7 @@ class JourneyRepository:
                 and (after_started is None or (v.get("started_at") or "") > after_started.isoformat())
                 and (before_started is None or (v.get("started_at") or "") < before_started.isoformat())
             ]
-            rows.sort(key=lambda v: v.get("started_at", ""), reverse=True)
-            return rows[:limit]
+            return local_page(rows, CAMPAIGN_ORDER, "journey_version_id", limit=limit, cursor=cursor, newest_first=True)
 
         conditions = [
             "tenant_id = $1",
@@ -502,15 +504,15 @@ class JourneyRepository:
             params.append(before_started)
             p += 1
         if cursor:
-            conditions.append(f"started_at < ${p}")
-            params.append(_decode_cursor(cursor))
-            p += 1
+            conditions.append(f"(COALESCE(started_at, computed_at), journey_version_id) < (${p}, ${p + 1})")
+            params.extend(read_page_cursor(cursor))
+            p += 2
         params.append(limit)
 
         sql = f"""
             SELECT * FROM journey_versions
             WHERE {' AND '.join(conditions)}
-            ORDER BY started_at DESC
+            ORDER BY COALESCE(started_at, computed_at) DESC, journey_version_id DESC
             LIMIT ${p}
         """
         async with pool.acquire() as conn:
@@ -519,31 +521,3 @@ class JourneyRepository:
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-def _parse_ts(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except (ValueError, AttributeError):
-        return datetime.now(timezone.utc)
-
-
-def _uuid_or_none(value: Any) -> Optional[UUID]:
-    if value in (None, ""):
-        return None
-    if isinstance(value, UUID):
-        return value
-    try:
-        return UUID(str(value))
-    except (ValueError, TypeError, AttributeError):
-        return None
-
-
-def _decode_cursor(cursor: str) -> datetime:
-    try:
-        return datetime.fromisoformat(cursor)
-    except ValueError:
-        return datetime.now(timezone.utc)
