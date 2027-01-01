@@ -37,13 +37,18 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read  # look up the pull-request run that verified this tree
     outputs:
       mode: ${{ steps.select.outputs.mode }}
       workers: ${{ steps.select.outputs.workers }}
-      has_workers: ${{ steps.select.outputs.has_workers }}
+      has_workers: ${{ steps.verified.outputs.run_url == '' && steps.select.outputs.has_workers || 'false' }}
       checks: ${{ steps.select.outputs.checks }}
-      has_checks: ${{ steps.select.outputs.has_checks }}
+      has_checks: ${{ steps.verified.outputs.run_url == '' && steps.select.outputs.has_checks || 'false' }}
       base: ${{ steps.select.outputs.base }}
+      evidence_key: ${{ steps.evidence.outputs.key }}
+      verified_by: ${{ steps.verified.outputs.run_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -81,6 +86,22 @@ jobs:
           for r in d["reasons"][:20]:
               print(f"- reason: {r}")
           PY
+      - name: Name this tree's evidence
+        id: evidence
+        run: echo "key=$(python scripts/ci_verified_tree.py key --selection selection.json)" >> "$GITHUB_OUTPUT"
+      # Merging an up-to-date pull request pushes the very tree its run passed.
+      # Development only: staging and main are verified again before they deliver.
+      - name: Reuse the pull request's result for an identical tree
+        id: verified
+        if: github.event_name == 'push' && github.ref == 'refs/heads/development'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          url="$(python scripts/ci_verified_tree.py find --selection selection.json)"
+          echo "run_url=$url" >> "$GITHUB_OUTPUT"
+          if [ -n "$url" ]; then
+            echo "Identical tree and file list already passed in $url; nothing is run again." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   suites:
     name: suites (${{ matrix.worker.id }})
@@ -210,6 +231,7 @@ jobs:
           HAS_CHECKS: ${{ needs.classify.outputs.has_checks }}
           HAS_WORKERS: ${{ needs.classify.outputs.has_workers }}
           MODE: ${{ needs.classify.outputs.mode }}
+          VERIFIED_BY: ${{ needs.classify.outputs.verified_by }}
         run: |
           if [ "$DRAFT" = true ]; then
             echo "draft pull request: accumulation phase, verification starts at ready_for_review"
@@ -217,6 +239,11 @@ jobs:
           fi
           echo "classify=$CLASSIFY suites=$SUITES checks=$CHECKS has_workers=$HAS_WORKERS has_checks=$HAS_CHECKS mode=$MODE"
           [ "$CLASSIFY" = success ] || { echo "classification did not succeed"; exit 1; }
+          if [ -n "$VERIFIED_BY" ]; then
+            [ "$SUITES" = skipped ] && [ "$CHECKS" = skipped ] || { echo "unexpected jobs for a verified tree"; exit 1; }
+            echo "identical tree already verified by $VERIFIED_BY"
+            exit 0
+          fi
           if [ "$HAS_CHECKS" = true ]; then
             [ "$CHECKS" = success ] || { echo "selected checks: $CHECKS"; exit 1; }
           else
@@ -241,5 +268,14 @@ jobs:
         continue-on-error: true
         with:
           name: ci-verdict-evidence
+          path: ci-evidence/ci-verdict.json
+          retention-days: 7
+      # Lets the push that merges this exact tree reuse the result. Without it
+      # (quota, expiry) that push is simply verified in full.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        with:
+          name: ${{ needs.classify.outputs.evidence_key }}
           path: ci-evidence/ci-verdict.json
           retention-days: 7

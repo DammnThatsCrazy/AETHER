@@ -11,11 +11,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # alembic is required at runtime for the /v1/ready migrations-head check and
 # the RUN_MIGRATIONS=1 entrypoint opt-in.
 COPY pyproject.toml .
+# xgboost pulls in NVIDIA's NCCL (337 MB), which it loads only to train across
+# several GPUs. This image runs on CPUs, so NCCL is removed in the same layer.
 # The root packaging metadata discovers a small package set under services/api.
 # Keep dependency installation metadata-only here, but provide its declared
 # discovery root before setuptools generates egg-info in this builder stage.
 RUN mkdir -p services/api && \
-    pip install --no-cache-dir ".[all,ads,noesis]" "alembic>=1.13" "croniter>=2" tzdata
+    pip install --no-cache-dir ".[all,ads,noesis]" "alembic>=1.13" "croniter>=2" tzdata && \
+    pip uninstall -y nvidia-nccl-cu12
 
 # ---------------------------------------------------------------------------
 # Optional: install onnxruntime for ML_SERVING_INLINE=true.

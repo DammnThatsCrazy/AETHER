@@ -6,7 +6,7 @@ visibility: I
 audience: [dev-senior, ops]
 status: stable
 since_version: "0.1.0"
-source_files: [.github/workflows/ci.yml, .github/workflows/release-gate.yml, .github/workflows/repo-health.yml, config/ci/ownership.yaml, scripts/ci_select.py, scripts/ci_control_gates.py, scripts/ci_build_selected.py, scripts/suite_worker.py, scripts/verification_disposition.py, scripts/lib/processes.py, scripts/staging_preflight.py, scripts/lib/preflight_dynamodb.py]
+source_files: [.github/workflows/ci.yml, .github/workflows/release-gate.yml, .github/workflows/repo-health.yml, config/ci/ownership.yaml, scripts/ci_select.py, scripts/ci_verified_tree.py, scripts/ci_control_gates.py, scripts/ci_build_selected.py, scripts/suite_worker.py, scripts/verification_disposition.py, scripts/lib/processes.py, scripts/staging_preflight.py, scripts/lib/preflight_dynamodb.py]
 canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 3
@@ -32,12 +32,20 @@ pushes to `development`, `staging` and `main`, and on demand. A manual
 `workflow_dispatch` replay chooses its own diff base, so it publishes under the
 name `ci / verdict (manual replay)` and can never satisfy the required context.
 
+A push to `development` whose git tree and changed-file list are exactly those a
+pull request's run already passed is not run again: `classify` finds that run
+through its `ci-verified-<tree>-<files>` artifact (`scripts/ci_verified_tree.py`)
+and `verdict` passes with a link to it. This is the usual case when an up-to-date
+pull request merges. If anything differs, the artifact is missing or the lookup
+fails, the push is verified in full. `staging` and `main` always run in full.
+
 The jobs, in order:
 
 1. **`classify`** — checks out full history and runs `scripts/ci_select.py`
    against the base SHA. The selector reads `config/ci/ownership.yaml` and the
    suite registry `config/test_suites.yaml`, selects the PR-lane suites a diff
-   affects (a path it cannot classify falls back to every PR-lane suite),
+   affects (a path it cannot classify falls back to every PR-lane suite, except
+   `self_contained` ones none of whose inputs changed: today the Solidity jobs),
    groups them into workers, and emits the non-suite `checks` to run. A
    selector error fails the job and therefore the verdict.
 2. **`suites`** — a matrix of workers. Suites that share a dependency profile

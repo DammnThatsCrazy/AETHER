@@ -40,3 +40,15 @@ def test_main_module_and_migrations_are_copied() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     assert 'COPY ["services/api/main.py", "./services/api/main.py"]' in text
     assert "services/api/alembic/" in text
+
+
+def test_the_multi_gpu_library_is_left_out_of_cpu_installs() -> None:
+    """xgboost's NCCL dependency is 337 MB and only used to train across several GPUs."""
+    install = next(
+        step for step in re.split(r"\n(?=RUN |COPY |FROM )", DOCKERFILE.read_text(encoding="utf-8"))
+        if 'pip install --no-cache-dir ".[all' in step
+    )
+    # Same RUN step: removing it in a later one would leave it in the layer below.
+    assert "pip uninstall -y nvidia-nccl-cu12" in install
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "override-dependencies = [\"nvidia-nccl-cu12 ; sys_platform == 'never'\"]" in pyproject

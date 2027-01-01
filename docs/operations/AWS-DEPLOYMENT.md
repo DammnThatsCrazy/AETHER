@@ -108,7 +108,7 @@ source_hashes:
   "scripts/release/release_changed_amplify_apps.py": "sha256:e74d2aa68e37867d3b25e3305345d7053b7a0e9f1231e1420d1f830042c12ca7"
   "scripts/release/verify_effective_staging_apply_policy.py": "sha256:e06d55ce02df622bdf9dc4ae986361d1fcf2292eae9f7133be2219dd7853046a"
   "scripts/release/verify_terraform_state_role.py": "sha256:05ac020c4551cdc2c5ae07b00c5e2ef8d88ae33db7fcb0fa5439f9be238222f0"
-  "services/api/Dockerfile": "sha256:0d12affa76e264c49d91ff24e45b8a83632807e9d2a67ef547265fb46e6458fe"
+  "services/api/Dockerfile": "sha256:bd35c43328059ac322d993322aecdb601346382be2eba25619166cb0f6f04851"
 ---
 
 # AWS Deployment — Infrastructure Reference
@@ -324,6 +324,9 @@ the Redis key when that backend is enabled. Express-mode Aurora contributes no
 customer-managed database key. This list is assembled by the root module and
 is checked by the Terraform wiring tests, so adding a profile backend requires
 its key to be named explicitly rather than widening the execution role to `*`.
+
+The backend image runs on CPUs, so its build removes NVIDIA's NCCL, a 337 MB library
+that xgboost installs on Linux and loads only to train across several GPUs.
 
 The backend image preserves the repository-relative source depth used by its
 canonical asset readers and explicitly ships the root `config/`, shared JSON

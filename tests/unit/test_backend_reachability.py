@@ -213,5 +213,6 @@ def test_a_failing_or_dying_worker_fails_the_scan() -> None:
 
 
 def test_a_result_that_cannot_be_sent_back_names_the_reason() -> None:
-    with pytest.raises(RuntimeError, match="[Pp]ickle"):
+    # Python 3.13 names the object it could not pickle instead of pickling.
+    with pytest.raises(RuntimeError, match="[Pp]ickle|local object"):
         forked_map(lambda n: (lambda: n), range(8), workers=2, min_items=0)
