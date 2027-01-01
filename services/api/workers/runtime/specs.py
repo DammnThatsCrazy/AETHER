@@ -504,9 +504,10 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         Closes the §32 loop on a cadence: stale managed integrations are
         reconciled, actionable drift is planned, and planned changes ride the
-        §34/§35 governed execution path with the default (fail-closed) actuator
-        registry — nothing auto-applies until authorities are admitted, and the
-        loop self-stops when the flags flip OFF. Rides the existing
+        §34/§35 governed execution path. The Provider Runtime is the one admitted
+        authority: it registers its connections, reports their state and can test
+        a failed one again for an approved change. Every other actuator still
+        fails closed. The loop self-stops when the flags flip OFF. Rides the existing
         ``maintenance`` role like the other single periodic loops; gated on the
         plane master switch AND the scheduler kill-switch (default OFF).
         """
@@ -514,7 +515,18 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             build_reconcile_scheduler_coro,
         )
 
-        return build_reconcile_scheduler_coro()()
+        from connectors.managed_integrations.actuators import registry_with_authorities
+        from connectors.provider_runtime.control_plane import (
+            ConnectionRecovery,
+            connection_evidence,
+            register_missing_connections,
+        )
+
+        return build_reconcile_scheduler_coro(
+            registry=registry_with_authorities({"provider_runtime_change": ConnectionRecovery()}),
+            evidence_loader=connection_evidence,
+            register_missing=register_missing_connections,
+        )()
 
     # ── specs (registration order mirrors the old lifespan start order) ───
 

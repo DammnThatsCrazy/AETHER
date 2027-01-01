@@ -514,6 +514,28 @@ class ManagedIntegrationRepository:
         return [_mi_from(dict(r)) for r in records]
 
 
+    async def sweep_page(
+        self, *, after: str = "", tenant_id: Optional[str] = None, limit: int = 200
+    ) -> list[dict]:
+        """Registrations in key order after ``after``, for a sweep that misses none."""
+        pool = await self._ensure()
+        if pool is None:
+            keys = sorted(
+                key for key, row in self._store.items()
+                if key > after and (tenant_id is None or row.get("tenant_id") == tenant_id)
+            )[:limit]
+            return [_mi_from(self._store[key]) for key in keys]
+        records = await pool.fetch(
+            f"SELECT {_MANAGED_INTEGRATION_COLUMNS} FROM managed_integrations "
+            "WHERE managed_integration_id > $1 AND ($2::text IS NULL OR tenant_id = $2) "
+            "ORDER BY managed_integration_id LIMIT $3",
+            after,
+            tenant_id,
+            limit,
+        )
+        return [_mi_from(dict(r)) for r in records]
+
+
 class ReconcileRunRepository:
     """Tenant-scoped durable ``reconcile_runs`` store (evidence, not state)."""
 
