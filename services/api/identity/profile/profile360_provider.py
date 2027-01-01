@@ -1619,18 +1619,42 @@ async def canonical_activity_dimension(
     return {**base, "state": "observed", **summary}
 
 
+async def source_standing_dimension(
+    tenant_id: str, actor_ids: list[str], as_of: Optional[str],
+) -> dict[str, Any]:
+    """Whether the values on the subject's newest objects rest on one source, on several, or are disputed."""
+    base = {"id": "source_standing", "authority": "source_authority_rules"}
+    moment = None
+    if as_of:
+        try:
+            moment = datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))
+            moment = moment if moment.tzinfo else assume_utc(moment)
+        except ValueError:
+            return {**base, "state": "unknown", "reason": "invalid_as_of"}
+    try:
+        from shared.semantic.authority_store import standing_for_actors
+
+        summary = await standing_for_actors(tenant_id, actor_ids, as_of=moment)
+    except Exception as exc:  # noqa: BLE001 - a read gap is reported, never hidden
+        return {**base, "state": "degraded", "reason": f"source_authority_unavailable:{type(exc).__name__}"}
+    if not summary["objects"]:
+        return {**base, "state": "unknown", "reason": "no_valued_facts_for_subject"}
+    return {**base, "state": "observed", **summary}
+
+
 async def _with_canonical_activity(
     result: Any, request: ProjectionRequest, temporal: "_TemporalRequest", identity: "ProfileRead",
 ) -> Any:
     record = identity.record or {}
     actor_ids = [request.subject.id, record.get("user_id"), record.get("canonical_user_id")]
-    dimension = await canonical_activity_dimension(
-        request.tenantId, [str(a) for a in actor_ids if a], temporal.as_of)
+    actors = [str(a) for a in actor_ids if a]
+    dimensions = [await canonical_activity_dimension(request.tenantId, actors, temporal.as_of),
+                  await source_standing_dimension(request.tenantId, actors, temporal.as_of)]
     sections = []
     for section in result.sections:
         if section.id == "state" and isinstance(section.content, dict):
             content = dict(section.content)
-            content["dimensions"] = [*(content.get("dimensions") or []), dimension]
+            content["dimensions"] = [*(content.get("dimensions") or []), *dimensions]
             section = section.model_copy(update={"content": content})
         sections.append(section)
     return result.model_copy(update={"sections": sections})

@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from shared.semantic import fact_from_provider_event, fact_from_sdk_event
-from shared.semantic.authority_store import SourceAuthorityStore, assess_object
+from shared.semantic.authority_store import SourceAuthorityStore, assess_object, key_view, standing_for_actors
 from shared.semantic.source_authority import (
     AuthorityRule, EquivalenceKey, Statement, assess, effective_rule, parse_window,
 )
@@ -119,10 +119,18 @@ def test_a_window_keeps_separate_occurrences_apart():
     assert ask(pays, keys=[replace(key, candidate_types=("refunded",))])[0]["equivalence_key_id"] is None
 
 
+def test_a_key_counts_only_while_it_is_in_force():
+    pays = [said("a", "5 USD", "stripe"), said("c", "9 USD", "stripe", at=60)]
+    key = EquivalenceKey("k", "order", window=parse_window("PT10M"), valid_from=T0 + timedelta(days=1),
+                         valid_to=T0 + timedelta(days=5))
+    assert [len(ask(pays, keys=[key], as_of=T0 + timedelta(days=day))) for day in (0.5, 2, 5)] == [1, 2, 1]
+
+
 @pytest.mark.parametrize("broken", [
     lambda: rule(conflict_strategy="vote"), lambda: rule(precedence=()), lambda: rule(precedence=("a", "a")),
     lambda: rule(valid_from=T0, valid_to=T0), lambda: rule(valid_from=datetime(2027, 1, 1)),
     lambda: EquivalenceKey("k", "order", key_components=("email",)), lambda: parse_window("10 minutes"),
+    lambda: EquivalenceKey("k", "order", valid_from=T0, valid_to=T0),
     lambda: EquivalenceKey("k", "order", window=timedelta(0)), lambda: parse_window("P"),
 ])
 def test_a_rule_that_cannot_work_is_refused(broken):
@@ -188,3 +196,48 @@ async def test_stored_facts_are_judged_by_stored_rules(stores):
     assert added.rule_id not in {item.rule_id for item in await rules.rules("somebody-else")}
     assert (await assess_object("somebody-else", object_kind=web.object.kind, object_id=web.object.id,
                                 facts=facts, store=rules))["observations"] == []
+
+
+async def test_a_persons_objects_show_their_standing_and_a_stored_key_ends(stores):
+    facts, rules = stores
+    tenant, person = f"t-{uuid4().hex}", f"p-{uuid4().hex}"
+
+    def order(key, ref, amount, at=T0):
+        return fact_from_sdk_event({
+            "id": key, "type": "order_completed", "timestamp": at.isoformat(), "receivedAt": at.isoformat(),
+            "userId": person, "context": {}, "properties": {
+                "orderId": ref, "commerceOrderRef": ref, "revenue": amount, "currency": "USD"}}, tenant_id=tenant)
+
+    def by_shop(fact, amount, at=T0):
+        provenance = fact.provenance.model_copy(update={"provider": "shopify", "source_type": "provider"})
+        return fact.model_copy(update={
+            "fact_id": uuid4().hex, "provenance": provenance,
+            "value": fact.value.model_copy(update={"amount": amount}),
+            "time": fact.time.model_copy(update={"occurred_at": at, "observed_at": at})})
+
+    agreed, open_ = order(uuid4().hex, "o1", "5"), order(uuid4().hex, "o2", "5", T0 + timedelta(hours=1))
+    await facts.upsert_many([agreed, by_shop(agreed, "5"), open_, by_shop(open_, "9", T0 + timedelta(hours=1))])
+
+    async def standing(**options):
+        return await standing_for_actors(tenant, [person], facts=facts, store=rules, **options)
+
+    found = await standing()
+    assert (found["objects"], found["complete"], found["byStanding"]) == (2, True, {"corroborated": 1, "disputed": 1})
+    assert [item["object_id"] for item in found["disputed"]] == ["o2"] and found["disputed"][0]["reason"] == "no_rule"
+    first = await standing(limit=1)
+    assert (first["objects"], first["complete"], first["byStanding"]) == (1, False, {"disputed": 1})
+    assert (await standing(as_of=T0 + timedelta(minutes=1)))["byStanding"] == {"corroborated": 1}
+    assert (await standing_for_actors("other", [person], facts=facts, store=rules))["objects"] == 0
+    assert (await standing_for_actors(tenant, [], facts=facts, store=rules))["objects"] == 0
+
+    added = await rules.add_key(
+        domain=open_.object.kind, key_components=["object_id", "action"], candidate_types=[],
+        equivalence_window="PT10M", normalization_rules=[], semantic_dedupe_policy="collapse", valid_from=None,
+        valid_to=None, tenant_id=tenant, environment_id=None)
+    stored, = [key for key in await rules.keys(tenant) if key.key_id == added.key_id]
+    assert key_view(stored) == key_view(added) and key_view(added)["equivalence_window"] == "PT600S"
+    assert not await rules.close_key(added.key_id, tenant_id="other")
+    assert not await rules.close_key(added.key_id, tenant_id=None)
+    assert await rules.close_key(added.key_id, tenant_id=tenant)
+    assert not await rules.close_key(added.key_id, tenant_id=tenant)
+    assert [key.valid_to is not None for key in await rules.keys(tenant) if key.key_id == added.key_id] == [True]

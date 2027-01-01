@@ -305,6 +305,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return run_financial_account_loop()
 
+    def _source_snapshots() -> Coroutine[Any, Any, None]:
+        from connectors.integrations.source_operations import run_source_snapshot_loop
+
+        return run_source_snapshot_loop()
+
     def _rights_deletion_executor() -> Coroutine[Any, Any, None]:
         """Execute the deletions the Rights Authority retention seam schedules.
 
@@ -684,6 +689,13 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="financial_account_sync",
             factory=_financial_account_sync,
             enabled=lambda: bool(settings.agentic_observability.financial_account_sync_enabled),
+        ),
+        # Keeps one source inventory per workspace and day, so as-of reads have a past
+        # to show. Internal reads only. OFF unless AETHER_SOURCE_SNAPSHOTS_ENABLED.
+        WorkerSpec(
+            name="source_snapshots",
+            factory=_source_snapshots,
+            enabled=lambda: bool(settings.provider_runtime.source_snapshots_enabled),
         ),
         # Agent behavior snapshots, drift and Risk360 evidence assembly. Derived
         # caches only; OFF unless AETHER_AGENT_BEHAVIOR_JOBS_ENABLED. Not required:

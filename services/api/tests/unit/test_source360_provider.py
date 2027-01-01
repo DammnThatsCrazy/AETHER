@@ -598,6 +598,41 @@ async def test_as_of_request_stays_unknown_without_source_history_authority() ->
     assert "historical_source_snapshot_unavailable" in result.degradedReasons
 
 
+async def test_as_of_request_shows_the_connection_as_the_last_snapshot_had_it(monkeypatch) -> None:
+    from connectors.integrations import source_operations
+
+    kept = {"scope": TENANT, "as_of": "2026-10-16T10:00:00+00:00", "taken_at": "2026-10-15T00:00:00+00:00",
+            "complete": True, "count": 1, "systems": {}, "items": [{
+                "system": "provider_connection", "connection_id": "conn-1", "provider": "shopify",
+                "capability": "orders", "state": "paused", "last_activity_at": None}]}
+    asked = []
+
+    async def read(tenant, moment):
+        asked.append((tenant, moment.isoformat()))
+        return kept
+
+    monkeypatch.setattr(source_operations, "inventory_as_of", read)
+
+    async def ask(**subject):
+        request = _request(asOf="2026-10-16T10:00:00+00:00", temporalMode="as_of")
+        request = request.model_copy(update={"subject": request.subject.model_copy(update=subject)})
+        source = FakeSource()
+        result = await Source360Provider(source).project(request, _context())
+        assert source.connection_calls == []
+        return result, next(section for section in result.sections if section.id == "state")
+
+    for subject in ({"kind": "connection", "id": "conn-1"}, {"kind": "source", "id": "shopify.orders"}):
+        result, state = await ask(**subject)
+        assert state.state == "available" and state.content["snapshotTakenAt"] == kept["taken_at"]
+        assert [item["state"] for item in state.content["lifecycleRecords"]] == ["paused"]
+        assert all(section.state == "unknown" for section in result.sections if section.id != "state")
+    _, state = await ask(kind="connection", id="conn-9")
+    assert state.state == "missing" and state.content["lifecycleRecords"] == []
+    kept["complete"] = False
+    assert (await ask(kind="connection", id="conn-9"))[1].state == "degraded"
+    assert set(asked) == {(TENANT, "2026-10-16T10:00:00+00:00")}
+
+
 async def test_repository_adapter_filters_connection_and_bronze_reads_by_tenant_source_and_rights() -> (
     None
 ):

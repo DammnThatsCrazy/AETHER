@@ -231,7 +231,8 @@ async def source_inventory(tenant_id: str) -> dict[str, Any]:
         entries, truncated = result
         systems[name] = {"status": "read", "count": len(entries), "complete": not truncated}
         for entry in entries:
-            items.append({**entry, "rights": _rights(entry.pop("_rights_sources"), grants)})
+            sources = entry.pop("_rights_sources")
+            items.append({**entry, "rights": _rights(sources, grants)})
     items.sort(key=lambda item: (item["provider"], item["source_id"]))
     return {"scope": tenant_id, "items": items, "count": len(items), "systems": systems,
             "complete": grants is not None and all(system["complete"] for system in systems.values())}

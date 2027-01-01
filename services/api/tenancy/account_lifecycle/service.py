@@ -486,6 +486,11 @@ class AccountLifecycleService:
             count = await disconnect_all(tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
+        if name == "source_snapshots":
+            from connectors.integrations.source_operations import SourceSnapshotRepository
+            count = await SourceSnapshotRepository().delete_by_entity("tenant_id", tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
         if name == "web3_campaign_policy":
             from journeys.measurement.web3_policy import Web3PolicyRepository
             count = int(await Web3PolicyRepository().forget(tenant_id))

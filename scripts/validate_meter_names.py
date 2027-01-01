@@ -74,6 +74,9 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_observation_envelope_gateway_rejected_total",
     "ingestion_observation_envelope_skipped_total",
     "ingestion_observation_envelope_build_failed_total",
+    "server_observation_envelope_failed_total",
+    "source_operations_unavailable_total",
+    "source_snapshot_errors_total",
     # Ingestion-level replay (WS-B4): replay.py runner + adapters/replay.py +
     # workers.py Bronze-writer skip — original-time re-drive of durable Bronze
     "ingestion_replay_scanned_total",

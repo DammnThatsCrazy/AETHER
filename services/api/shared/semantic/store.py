@@ -109,6 +109,30 @@ class SemanticFactStore:
             "AND COALESCE(observed_at, occurred_at) <= $4 ORDER BY occurred_at DESC, fact_id DESC LIMIT $5",
             tenant_id, object_kind, object_id, known_at, limit)]
 
+    async def valued_objects(
+        self, tenant_id: str, actor_ids: list[str], *, known_at: datetime, limit: int,
+    ) -> list[tuple[str, str]]:
+        """Objects the actors gave or got a value on, known at ``known_at``, newest first."""
+        wanted = sorted({str(actor) for actor in actor_ids if actor})
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            newest: dict[tuple[str, str], datetime] = {}
+            for (tenant, _), row in self._memory.items():
+                if (tenant == tenant_id and (row["actor_id"] in wanted or row["on_behalf_of_id"] in wanted)
+                        and row["value_amount"] is not None and row["object_id"]
+                        and (row["observed_at"] or row["occurred_at"]) <= known_at):
+                    key = row["object_kind"], row["object_id"]
+                    newest[key] = max(newest.get(key, row["occurred_at"]), row["occurred_at"])
+            return sorted(newest, key=lambda key: (newest[key], key), reverse=True)[:limit]
+        return [(row["object_kind"], row["object_id"]) for row in await pool.fetch(
+            f"SELECT object_kind, object_id FROM {TABLE} WHERE tenant_id = $1 "
+            "AND (actor_id = ANY($2::text[]) OR on_behalf_of_id = ANY($2::text[])) AND value_amount IS NOT NULL "
+            "AND object_id IS NOT NULL AND object_id <> '' AND COALESCE(observed_at, occurred_at) <= $3 "
+            "GROUP BY object_kind, object_id ORDER BY MAX(occurred_at) DESC, object_kind DESC, object_id DESC LIMIT $4",
+            tenant_id, wanted, known_at, limit)]
+
     async def count_by_actor(
         self, tenant_id: str, actor_ids: list[str], action: str, *,
         object_kind: Optional[str] = None, object_id: Optional[str] = None,

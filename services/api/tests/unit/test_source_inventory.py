@@ -195,10 +195,56 @@ async def test_an_operator_reads_sources_and_keeps_authority_rules(operator):
         assert (await operator.post(f"{ADMIN}/source-authority/rules", json=bad)).status_code in (400, 422)
 
 
+async def test_an_operator_keeps_equivalence_keys(operator, monkeypatch):
+    from governance.security.audit_ledger import audit_ledger
+    from shared.semantic.authority_store import SourceAuthorityStore
+
+    monkeypatch.setattr(SourceAuthorityStore, "_keys", {})
+    keys = f"{ADMIN}/source-authority/equivalence-keys"
+    made = (await operator.post(keys, json={
+        "domain": "order", "equivalence_window": "PT10M", "tenant_id": "t"})).json()["data"]
+    assert made["equivalence_window"] == "PT600S" and made["valid_from"] and made["key_components"] == [
+        "object_id", "action"]
+    assert (await operator.get(keys)).json()["data"]["count"] == 0
+    assert (await operator.get(keys, params={"tenant_id": "t"})).json()["data"]["items"] == [made]
+    assert (await operator.post(f"{keys}/{made['key_id']}/close")).status_code == 404
+    assert (await operator.post(f"{keys}/{made['key_id']}/close", params={"tenant_id": "t"})).json()["data"]["closed"]
+    for bad in ({}, {"domain": "order", "equivalence_window": "ten"}, {"domain": "order", "key_components": ["email"]},
+                {"domain": "order", "valid_from": "2027-01-01T00:00:00"}):
+        assert (await operator.post(keys, json=bad)).status_code in (400, 422)
+    kept = await audit_ledger._repo.find_many(filters={"tenant_id": "t", "resource_id": made["key_id"]})
+    assert {event["event_type"] for event in kept} == {
+        "source_authority.equivalence_key_added", "source_authority.equivalence_key_closed"}
+
+
+async def test_an_operator_reads_operations_and_an_earlier_day(operator):
+    from datetime import datetime, timedelta, timezone
+
+    from connectors.integrations.source_operations import capture
+
+    await _seed()
+    now = datetime.now(timezone.utc)
+    await capture("t", now=now - timedelta(days=1))
+    seen = (await operator.get(f"{ADMIN}/sources/operations", params={"tenant_id": "t"})).json()["data"]
+    assert seen["scope"] == "t" and set(seen) >= {"recovery", "corrections", "withdrawals", "impact"}
+    assert SECRET not in str(seen)
+    days = (await operator.get(f"{ADMIN}/sources/snapshots", params={"tenant_id": "t"})).json()["data"]
+    assert len(days["items"]) == 1
+    then = await operator.get(f"{ADMIN}/sources", params={"tenant_id": "t", "as_of": now.isoformat()})
+    assert then.json()["data"]["count"] == 7 and then.json()["data"]["taken_at"] == days["items"][0]
+    early = (now - timedelta(days=3)).isoformat()
+    assert (await operator.get(f"{ADMIN}/sources", params={"tenant_id": "t", "as_of": early})).status_code == 404
+    assert (await operator.get(f"{ADMIN}/sources", params={"as_of": "2027-01-01T00:00:00"})).status_code == 422
+
+
 async def test_source_operations_are_closed_to_everyone_else(operator):
     operator.allowed["operator"] = False
     for call in (operator.get(f"{ADMIN}/sources"), operator.get(f"{ADMIN}/source-authority/rules"),
                  operator.get(f"{ADMIN}/sources/reconciliation", params={"tenant_id": "t"}),
                  operator.post(f"{ADMIN}/source-authority/rules", json={"domain": "o", "source_precedence": ["a"]}),
-                 operator.post(f"{ADMIN}/source-authority/rules/x/close")):
+                 operator.post(f"{ADMIN}/source-authority/rules/x/close"),
+                 operator.get(f"{ADMIN}/sources/operations"), operator.get(f"{ADMIN}/sources/snapshots"),
+                 operator.get(f"{ADMIN}/source-authority/equivalence-keys"),
+                 operator.post(f"{ADMIN}/source-authority/equivalence-keys", json={"domain": "o"}),
+                 operator.post(f"{ADMIN}/source-authority/equivalence-keys/x/close")):
         assert (await call).status_code == 403

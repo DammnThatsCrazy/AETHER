@@ -1389,6 +1389,8 @@ class ProviderRuntimeConfig:
     # Interval cadence in seconds when the scheduler is interval-driven.
     provider_sync_interval_seconds: int = _env_int("AETHER_PROVIDER_SYNC_INTERVAL_SECONDS", 3600)
     # The scheduler is interval-driven only; there is no cron setting.
+    # Keeps one source inventory per workspace and day for as-of reads. Internal reads only.
+    source_snapshots_enabled: bool = _env_bool("AETHER_SOURCE_SNAPSHOTS_ENABLED", False)
     provider_migrations_enabled: bool = _env_bool("AETHER_PROVIDER_MIGRATIONS_ENABLED", False)
     provider_legacy_decommission: bool = _env_bool("AETHER_PROVIDER_LEGACY_DECOMMISSION", False)
     # Gates the Kyber operator provider-connections UI (read/monitor + certify).

@@ -635,6 +635,25 @@ class GraphMutationLedgerRepository:
         )
         return [_normalize_row(dict(r)) for r in rows]
 
+    async def aggregates_by_source_event(self, tenant_id: str, event_ids: list[str]) -> dict[str, set[str]]:
+        """Which graph nodes and edges rest on each of these source events."""
+        found: dict[str, set[str]] = {}
+        if not event_ids:
+            return found
+        pool = await get_pool()
+        if pool is None:
+            wanted = set(event_ids)
+            rows: Any = [row for row in _MEM_LEDGER.values()
+                         if row["tenant_id"] == tenant_id and row.get("source_event_id") in wanted]
+        else:
+            await self._ensure_schema(pool)
+            rows = await pool.fetch(
+                "SELECT DISTINCT source_event_id, aggregate_id FROM graph_mutation_ledger "
+                "WHERE tenant_id = $1 AND source_event_id = ANY($2::text[])", tenant_id, list(event_ids))
+        for row in rows:
+            found.setdefault(row["source_event_id"], set()).add(row["aggregate_id"])
+        return found
+
     async def list_records_known_as_of(
         self,
         tenant_id: str,

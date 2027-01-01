@@ -3200,6 +3200,25 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
+  # One source inventory per workspace and day (/v1/admin/kyber/connectors/sources?as_of=). No label, credential or person.
+  # Kept 400 days.
+  - resource_type: source_inventory_snapshots
+    authoritative_store: postgres
+    metadata_store: postgres
+    projection_stores: []
+    codec: none
+    format: row
+    cache_ttl_seconds: 0
+    materialization_mode: none
+    retention_class: standard
+    delete_behavior: hard_delete
+    legal_hold_supported: true
+    allow_adaptive_materialization: false
+    allow_object_externalization: false
+    allow_historical_table_storage: true
+    requires_consent_invalidation: false
+    requires_permission_hash: false
+
   # Sealed case files (/v1/choice360/case-files) and their releases to a named outside person. Kept until an admin deletes them.
   # The agent_case_files DSR component removes the person from both.
   - resource_type: agent_case_files

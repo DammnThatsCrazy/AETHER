@@ -628,13 +628,49 @@ async def feeders_health(request: Request, tenant_id: Optional[str] = None, limi
 
 
 @admin_router.get("/sources")
-async def connector_sources(request: Request, tenant_id: Optional[str] = None):
-    """Sources of one tenant, or Aether's own (the ``olympus`` scope) without ``tenant_id``."""
+async def connector_sources(
+    request: Request, tenant_id: Optional[str] = None, as_of: Optional[AwareDatetime] = None,
+):
+    """Sources of one tenant, or Aether's own (the ``olympus`` scope) without ``tenant_id``.
+
+    With ``as_of``, the last daily snapshot kept at or before that moment;
+    ``taken_at`` says when it was made. Labels are not kept in snapshots.
+    """
     _require_operator(request)
     from connectors.integrations.source_inventory import source_inventory
+    from connectors.integrations.source_operations import inventory_as_of
     from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
 
-    return APIResponse(data=await source_inventory(tenant_id or OLYMPUS_SOURCE_TENANT_ID)).to_dict()
+    scope = tenant_id or OLYMPUS_SOURCE_TENANT_ID
+    if as_of is None:
+        return APIResponse(data=await source_inventory(scope)).to_dict()
+    kept = await inventory_as_of(scope, as_of)
+    if kept is None:
+        raise NotFoundError("source snapshot at or before this time")
+    return APIResponse(data=kept).to_dict()
+
+
+@admin_router.get("/sources/snapshots")
+async def source_snapshots(request: Request, tenant_id: Optional[str] = None):
+    """When the source inventory of this scope was kept, newest first."""
+    _require_operator(request)
+    from config.settings import settings
+    from connectors.integrations.source_operations import snapshot_days
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    days = await snapshot_days(tenant_id or OLYMPUS_SOURCE_TENANT_ID)
+    return APIResponse(data={"items": days, "count": len(days),
+                             "schedule_enabled": settings.provider_runtime.source_snapshots_enabled}).to_dict()
+
+
+@admin_router.get("/sources/operations")
+async def source_operations_view(request: Request, tenant_id: Optional[str] = None):
+    """Recovery work, corrections, rights clean-up and the reach of each source. Changes nothing."""
+    _require_operator(request)
+    from connectors.integrations.source_operations import source_operations
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    return APIResponse(data=await source_operations(tenant_id or OLYMPUS_SOURCE_TENANT_ID)).to_dict()
 
 
 @admin_router.get("/sources/reconciliation")
@@ -676,13 +712,28 @@ class SourceAuthorityRuleBody(BaseModel):
     policy_ref: Optional[str] = Field(None, max_length=256)
 
 
-async def _audit_rule(actor: Any, tenant_id: Optional[str], rule_id: str, change: str) -> None:
+class EquivalenceKeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domain: str = Field(min_length=1, max_length=64)
+    key_components: list[str] = Field(default_factory=lambda: ["object_id", "action"], min_length=1, max_length=10)
+    candidate_types: list[str] = Field(default_factory=list, max_length=50)
+    equivalence_window: Optional[str] = Field(None, max_length=64)
+    normalization_rules: list[str] = Field(default_factory=list, max_length=10)
+    semantic_dedupe_policy: Literal["collapse", "keep"] = "collapse"
+    valid_from: Optional[AwareDatetime] = None
+    valid_to: Optional[AwareDatetime] = None
+    tenant_id: Optional[str] = Field(None, min_length=1, max_length=256)
+    environment_id: Optional[str] = Field(None, min_length=1, max_length=64)
+
+
+async def _audit_rule(actor: Any, tenant_id: Optional[str], rule_id: str, change: str, *,
+                      what: str = "rule") -> None:
     from governance.security.audit_ledger import audit_ledger
     from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
 
     await audit_ledger.record(
-        actor_id=str(actor.actor_id), actor_type="olympus_operator", event_type=f"source_authority.rule_{change}",
-        resource_type="source_authority_rule", resource_id=rule_id, action="configure", outcome="allowed",
+        actor_id=str(actor.actor_id), actor_type="olympus_operator", event_type=f"source_authority.{what}_{change}",
+        resource_type=f"source_authority_{what}", resource_id=rule_id, action="configure", outcome="allowed",
         tenant_id=tenant_id or OLYMPUS_SOURCE_TENANT_ID, metadata={"change": change})
 
 
@@ -722,6 +773,42 @@ async def close_source_authority_rule(rule_id: str, request: Request, tenant_id:
         raise NotFoundError("open source-authority rule")
     await _audit_rule(actor, tenant_id, rule_id, "closed")
     return APIResponse(data={"rule_id": rule_id, "closed": True}).to_dict()
+
+
+@admin_router.get("/source-authority/equivalence-keys")
+async def list_equivalence_keys(request: Request, tenant_id: Optional[str] = None, domain: Optional[str] = None):
+    """A tenant's keys together with the global ones. A key says which statements are about one occurrence."""
+    _require_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, key_view
+
+    keys = await SourceAuthorityStore().keys(tenant_id, domain)
+    return APIResponse(data={"items": [key_view(key) for key in keys], "count": len(keys)}).to_dict()
+
+
+@admin_router.post("/source-authority/equivalence-keys")
+async def add_equivalence_key(body: EquivalenceKeyBody, request: Request):
+    """Add a key for one tenant, or a global one without ``tenant_id``. Keys are closed, never edited."""
+    actor = _require_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, key_view
+
+    try:
+        key = await SourceAuthorityStore().add_key(**body.model_dump())
+    except ValueError as error:
+        raise BadRequestError(str(error)) from None
+    await _audit_rule(actor, body.tenant_id, key.key_id, "added", what="equivalence_key")
+    return APIResponse(data=key_view(key)).to_dict()
+
+
+@admin_router.post("/source-authority/equivalence-keys/{key_id}/close")
+async def close_equivalence_key(key_id: str, request: Request, tenant_id: Optional[str] = None):
+    """End a key now. Answers for earlier times keep using it."""
+    actor = _require_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore
+
+    if not await SourceAuthorityStore().close_key(key_id, tenant_id=tenant_id):
+        raise NotFoundError("open equivalence key")
+    await _audit_rule(actor, tenant_id, key_id, "closed", what="equivalence_key")
+    return APIResponse(data={"key_id": key_id, "closed": True}).to_dict()
 
 
 @admin_router.get("/tenants/{tenant_id}")

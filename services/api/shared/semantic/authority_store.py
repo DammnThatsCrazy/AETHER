@@ -9,7 +9,7 @@ row without ``tenant_id`` is a global rule.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
 from uuid import uuid4
@@ -42,7 +42,23 @@ def _key(row: dict[str, Any]) -> EquivalenceKey:
         key_id=row["key_id"], domain=row["domain"], key_components=_list(row["key_components"]),
         candidate_types=_list(row["candidate_types"]), window=parse_window(row["equivalence_window"]),
         normalization_rules=_list(row["normalization_rules"]), dedupe_policy=row["semantic_dedupe_policy"] or "collapse",
-        tenant_id=row["tenant_id"], environment_id=row["environment_id"])
+        tenant_id=row["tenant_id"], environment_id=row["environment_id"],
+        valid_from=row.get("valid_from"), valid_to=row.get("valid_to"))
+
+
+def _window_text(window: Optional[timedelta]) -> Optional[str]:
+    return window and f"PT{int(window.total_seconds())}S"
+
+
+def key_view(key: EquivalenceKey) -> dict[str, Any]:
+    return {
+        "key_id": key.key_id, "domain": key.domain, "key_components": list(key.key_components),
+        "candidate_types": list(key.candidate_types), "equivalence_window": _window_text(key.window),
+        "normalization_rules": list(key.normalization_rules), "semantic_dedupe_policy": key.dedupe_policy,
+        "valid_from": key.valid_from and key.valid_from.isoformat(),
+        "valid_to": key.valid_to and key.valid_to.isoformat(),
+        "tenant_id": key.tenant_id, "environment_id": key.environment_id,
+    }
 
 
 def rule_view(rule: AuthorityRule) -> dict[str, Any]:
@@ -117,19 +133,52 @@ class SourceAuthorityStore:
 
     async def close_rule(self, rule_id: str, *, tenant_id: Optional[str], at: Optional[datetime] = None) -> bool:
         """End an open rule now. False when this scope has no such open rule."""
+        return await self._close("source_authority_rules", "rule_id", self._rules, rule_id, tenant_id, at)
+
+    async def add_key(
+        self, *, domain: str, key_components: list[str], candidate_types: list[str],
+        equivalence_window: Optional[str], normalization_rules: list[str], semantic_dedupe_policy: str,
+        valid_from: Optional[datetime], valid_to: Optional[datetime], tenant_id: Optional[str],
+        environment_id: Optional[str],
+    ) -> EquivalenceKey:
+        """Keys are closed and never edited, like rules, and start now unless a time is given."""
+        row = {
+            "key_id": f"oek_{uuid4().hex}", "domain": domain, "key_components": list(key_components),
+            "candidate_types": list(candidate_types), "equivalence_window": equivalence_window,
+            "normalization_rules": list(normalization_rules), "semantic_dedupe_policy": semantic_dedupe_policy,
+            "tenant_id": tenant_id, "environment_id": environment_id,
+            "valid_from": valid_from or datetime.now(timezone.utc), "valid_to": valid_to}
+        key = _key(row)
+        pool = await self._pool()
+        if pool is None:
+            self._keys[key.key_id] = row
+            return key
+        await pool.execute(
+            "INSERT INTO observation_equivalence_keys (key_id, domain, key_components, candidate_types, "
+            "equivalence_window, normalization_rules, semantic_dedupe_policy, tenant_id, environment_id, valid_from, "
+            "valid_to) VALUES ($1,$2,$3::jsonb,$4::jsonb,$5,$6::jsonb,$7,$8,$9,$10,$11)",
+            *(json.dumps(value) if isinstance(value, list) else value for value in row.values()))
+        return key
+
+    async def close_key(self, key_id: str, *, tenant_id: Optional[str], at: Optional[datetime] = None) -> bool:
+        """End an open key now. False when this scope has no such open key."""
+        return await self._close("observation_equivalence_keys", "key_id", self._keys, key_id, tenant_id, at)
+
+    async def _close(self, table: str, column: str, memory: dict, row_id: str, tenant_id: Optional[str],
+                     at: Optional[datetime]) -> bool:
         at = at or datetime.now(timezone.utc)
         pool = await self._pool()
         if pool is None:
-            row = self._rules.get(rule_id)
+            row = memory.get(row_id)
             if (row is None or row["tenant_id"] != tenant_id or (row["valid_to"] and row["valid_to"] <= at)
                     or (row["valid_from"] and row["valid_from"] >= at)):
                 return False
             row["valid_to"] = at
             return True
         return await pool.fetchval(
-            "UPDATE source_authority_rules SET valid_to = $3 WHERE rule_id = $1 AND tenant_id IS NOT DISTINCT FROM $2 "
-            "AND (valid_to IS NULL OR valid_to > $3) AND (valid_from IS NULL OR valid_from < $3) RETURNING rule_id",
-            rule_id, tenant_id, at) is not None
+            f"UPDATE {table} SET valid_to = $3 WHERE {column} = $1 AND tenant_id IS NOT DISTINCT FROM $2 "
+            f"AND (valid_to IS NULL OR valid_to > $3) AND (valid_from IS NULL OR valid_from < $3) RETURNING {column}",
+            row_id, tenant_id, at) is not None
 
 
 def _statement(row: dict[str, Any]) -> Optional[Statement]:
@@ -168,4 +217,26 @@ async def assess_object(
             "complete": len(rows) <= MAX_FACTS, "observations": answers}
 
 
-__all__ = ["SourceAuthorityStore", "assess_object", "rule_view"]
+async def standing_for_actors(
+    tenant_id: str, actor_ids: list[str], *, as_of: Optional[datetime] = None, limit: int = 10,
+    facts: Optional[SemanticFactStore] = None, store: Optional[SourceAuthorityStore] = None,
+) -> dict[str, Any]:
+    """How well the values on a person's newest objects are supported. Counts and object ids, no values."""
+    as_of = as_of or datetime.now(timezone.utc)
+    facts, store = facts or SemanticFactStore(), store or SourceAuthorityStore()
+    objects = await facts.valued_objects(tenant_id, actor_ids, known_at=as_of, limit=limit + 1)
+    by_standing: dict[str, int] = {}
+    disputed = []
+    for kind, object_id in objects[:limit]:
+        answer = await assess_object(tenant_id, object_kind=kind, object_id=object_id, as_of=as_of, facts=facts,
+                                     store=store)
+        for observation in answer["observations"]:
+            by_standing[observation["standing"]] = by_standing.get(observation["standing"], 0) + 1
+            if observation["standing"] == "disputed":
+                disputed.append({"object_kind": kind, "object_id": object_id, "action": observation["action"],
+                                 "reason": observation["reason"]})
+    return {"objects": len(objects[:limit]), "complete": len(objects) <= limit, "byStanding": by_standing,
+            "disputed": disputed}
+
+
+__all__ = ["SourceAuthorityStore", "assess_object", "key_view", "rule_view", "standing_for_actors"]

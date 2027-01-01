@@ -97,6 +97,14 @@ class Statement:
         return frozenset(names)
 
 
+def _check_period(start: Optional[datetime], end: Optional[datetime]) -> None:
+    for moment in (start, end):
+        if moment is not None and moment.tzinfo is None:
+            raise ValueError("times need a time zone")
+    if start and end and start >= end:
+        raise ValueError("the end must be after the start")
+
+
 @dataclass(frozen=True)
 class AuthorityRule:
     rule_id: str
@@ -119,11 +127,7 @@ class AuthorityRule:
             raise ValueError("a precedence rule needs at least one source")
         if len(set(self.source_precedence)) != len(self.source_precedence):
             raise ValueError("a source can have one place in a rule")
-        for moment in (self.valid_from, self.valid_to):
-            if moment is not None and moment.tzinfo is None:
-                raise ValueError("rule times need a time zone")
-        if self.valid_from and self.valid_to and self.valid_from >= self.valid_to:
-            raise ValueError("a rule must end after it starts")
+        _check_period(self.valid_from, self.valid_to)
 
 
 @dataclass(frozen=True)
@@ -138,8 +142,11 @@ class EquivalenceKey:
     dedupe_policy: str = "collapse"
     tenant_id: Optional[str] = None
     environment_id: Optional[str] = None
+    valid_from: Optional[datetime] = None
+    valid_to: Optional[datetime] = None
 
     def __post_init__(self) -> None:
+        _check_period(self.valid_from, self.valid_to)
         for given, known, what in (
             (self.key_components, KEY_COMPONENTS, "component"), ((self.dedupe_policy,), DEDUPE_POLICIES, "policy"),
             (self.normalization_rules, NORMALIZATIONS, "normalization"),
@@ -171,6 +178,10 @@ def _applies(item: Any, domain: str, tenant_id: str, environment_id: Optional[st
             and item.environment_id in (None, environment_id))
 
 
+def _in_force(item: Any, as_of: datetime) -> bool:
+    return (item.valid_from is None or item.valid_from <= as_of) and (item.valid_to is None or as_of < item.valid_to)
+
+
 def _closeness(item: Any) -> tuple[bool, bool]:
     return item.tenant_id is not None, item.environment_id is not None
 
@@ -183,7 +194,7 @@ def effective_rule(
     found = [
         rule for rule in rules
         if rule.property_path == property_path and _applies(rule, domain, tenant_id, environment_id)
-        and (rule.valid_from is None or rule.valid_from <= as_of) and (rule.valid_to is None or as_of < rule.valid_to)
+        and _in_force(rule, as_of)
     ]
     if not found:
         return None, "no_rule"
@@ -280,6 +291,7 @@ def assess(
     known = [statement for statement in statements if statement.observed_at <= as_of]
     rule, missing = effective_rule(rules, domain=domain, property_path=property_path, tenant_id=tenant_id,
                                    environment_id=environment_id, as_of=as_of)
+    keys = [key for key in keys if _in_force(key, as_of)]
     answers = []
     for group, key in group_observations(known, keys, domain=domain, tenant_id=tenant_id,
                                          environment_id=environment_id):
