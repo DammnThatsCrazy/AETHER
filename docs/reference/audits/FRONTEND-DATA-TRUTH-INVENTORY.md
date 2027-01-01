@@ -23,7 +23,7 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/": "sha256:a23a53b10614936d501ea5eccb8b7593f25f77325da04a74f9d0e63ea2c5ef96"
+  "apps/aether-web/": "sha256:e69e2bb6d73fbafc1d6dd3869ee0e3cdc7e0156e35f1f37c08d8d4bdd312d579"
   "apps/demo/": "sha256:3ac6a6e98824000241d9e03ba38cfb251190a6e86a8c1abfddfd0b384b091902"
   "apps/kyber-web/": "sha256:3f83c461ba5594f1e75ff05497399269b58f9f6ad4030adbe265e687215e00cb"
   "scripts/docs_extract/extract_frontend_data_truth_inventory.py": "sha256:e51b21de00c3d6a4b38993c3aa40c3988477edf2c9987b5bf3b987d11b27dd47"
