@@ -536,10 +536,11 @@ async def forget_keys(tenant: str, connections: list[str]) -> None:
 
 
 async def sync_due(now: datetime | None = None) -> int:
-    now, done, repository = now or datetime.now(timezone.utc), 0, FinancialConnectionRepository()
+    done, repository = 0, FinancialConnectionRepository()
     for tenant in await repository.distinct_tenant_ids():
         for row in await repository.all(tenant):
-            if _due(row, now):
+            # Earlier accounts can take minutes, so each claim starts at its own time.
+            if _due(row, now or datetime.now(timezone.utc)):
                 done += await sync(tenant, row["id"], now=now, seconds=PASS_S, only_due=True) is not None
     return done
 

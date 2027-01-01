@@ -227,9 +227,31 @@ async def solana_leg(rpc, signature: str) -> dict:
                 names(child)
 
     inner = [i for group in meta.get("innerInstructions") or [] for i in group["instructions"]]
-    for step in (*message["instructions"], *inner):
+    steps = [*message["instructions"], *inner]
+    for step in steps:
         names([step.get("programId"), step.get("accounts"), (step.get("parsed") or {}).get("info")
                if isinstance(step.get("parsed"), dict) else None])
+
+    # Who holds each token account of this transaction.
+    accounts = {keys[row["accountIndex"]]: (row.get("owner"), row["mint"])
+                for side in ("preTokenBalances", "postTokenBalances") for row in meta.get(side) or []
+                if "accountIndex" in row}
+    transfers: list[tuple[str | None, str | None, str | None, int]] = []
+    for step in steps:
+        parsed = step.get("parsed")
+        if not isinstance(parsed, dict) or not str(parsed.get("type")).startswith("transfer"):
+            continue
+        info = parsed.get("info") or {}
+        if "source" not in info or "destination" not in info:
+            continue
+        if step.get("program") == "system":
+            transfers.append((info["source"], info["destination"], None, int(info["lamports"])))
+        elif step.get("program") in {"spl-token", "spl-token-2022"}:
+            payer, mint = accounts.get(info["source"], (None, None))
+            payee, paid = accounts.get(info["destination"], (None, None))
+            if mint is not None and mint == paid:
+                units = info["amount"] if "amount" in info else info["tokenAmount"]["amount"]
+                transfers.append((payer, payee, mint, int(units)))
 
     def holdings(side) -> dict[tuple[str, str], int]:
         totals: dict[tuple[str, str], int] = {}
@@ -243,6 +265,7 @@ async def solana_leg(rpc, signature: str) -> dict:
     lamports[keys[0]] += meta["fee"]  # The network fee is not part of the action.
     return {
         "tx": signature, "sender": keys[0], "named": named & set(keys), "lamports": lamports,
+        "transfers": transfers,
         "programs": {step.get("programId") for step in message["instructions"]},
         "tokens": {key: after.get(key, 0) - before.get(key, 0) for key in before.keys() | after.keys()},
         "decimals": {row["mint"]: row["uiTokenAmount"]["decimals"]
@@ -264,9 +287,13 @@ def check_solana(rule: Rule, leg: dict) -> dict:
     spent = -(leg["lamports"][sender] if token is None else leg["tokens"].get((sender, token), 0))
     if rule.kind == "transfer":
         got = leg["lamports"].get(rule.contract, 0) if token is None else leg["tokens"].get((rule.contract, token), 0)
-        # Rent for a new token account can leave the wallet too, so the amount is what the recipient gained.
-        require(0 < got <= spent, "unsupported")
-        return {"units": got, "index": None}
+        # Others can pay in the same transaction, so the wallet's own transfer has to be there.
+        sent = [units for payer, payee, moved, units in leg["transfers"]
+                if (payer, payee, moved) == (sender, rule.contract, token) and units > 0]
+        require(bool(sent) and got > 0, "unsupported")
+        require(len(sent) == 1, "ambiguous_transfer")
+        # A token can keep part of a transfer as its fee, so the recipient may gain less.
+        return {"units": min(sent[0], got), "index": None}
     received = {mint: units for (owner, mint), units in leg["tokens"].items()
                 if owner == sender and mint != token and units > 0}
     if rule.kind == "mint":

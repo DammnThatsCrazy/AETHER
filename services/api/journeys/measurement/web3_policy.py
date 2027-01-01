@@ -83,7 +83,7 @@ async def check_tenant(tenant: str, now: datetime, *, repository=None, worker=Re
     try:
         async with asyncio.timeout(PASS_S):
             result["counts"] = await refresh_window(
-                job, now - timedelta(hours=row["window_hours"]), now, skip_settled=True)
+                job, now - timedelta(hours=row["window_hours"]), now, scheduled=True)
         result["state"] = "partial" if result["counts"].keys() & {"unavailable", "malformed"} else "complete"
     except TimeoutError:
         result["state"] = "continues"
@@ -102,9 +102,10 @@ async def check_tenant(tenant: str, now: datetime, *, repository=None, worker=Re
 
 
 async def check_once(now: datetime | None = None, **options) -> int:
-    now, done = now or datetime.now(timezone.utc), 0
+    done = 0
     for tenant in await Web3PolicyRepository().distinct_tenant_ids():
-        done += await check_tenant(tenant, now, **options) is not None
+        # Earlier tenants can take minutes, so each check starts at its own time.
+        done += await check_tenant(tenant, now or datetime.now(timezone.utc), **options) is not None
     return done
 
 

@@ -24,6 +24,7 @@ SOL_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4"
 SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 SOL_OTHER = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
 SOL_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+TOKEN_ACCOUNTS = [SOL_WALLET, SOL_OTHER]
 SIGNATURE = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"
 
 
@@ -58,20 +59,30 @@ class EVM:
         pass
 
 
+def sends(source, target, units, token=True):
+    """One parsed transfer, as the node describes it."""
+    info = ({"source": "account-" + source, "destination": "account-" + target, "amount": str(units)} if token
+            else {"source": source, "destination": target, "lamports": units})
+    return {"program": "spl-token" if token else "system", "programId": SOL_PROGRAM,
+            "parsed": {"type": "transfer", "info": info}}
+
+
 class Solana:
     """USDC for another token through an approved program."""
 
     def __init__(self, before=None, after=None, lamports=(10_000_000, 9_995_000), error=None, **message):
         def side(rows):
-            return [{"owner": owner, "mint": mint, "uiTokenAmount": {"amount": str(units), "decimals": decimals}}
+            return [{"accountIndex": TOKEN_ACCOUNTS.index(owner) + 2, "owner": owner, "mint": mint,
+                     "uiTokenAmount": {"amount": str(units), "decimals": decimals}}
                     for owner, mint, units, decimals in rows]
         self.tx = {
             "slot": 7, "blockTime": int(NOW.timestamp()),
-            "meta": {"err": error, "fee": 5_000, "preBalances": [lamports[0], 0], "postBalances": [lamports[1], 0],
+            "meta": {"err": error, "fee": 5_000, "preBalances": [lamports[0], 0, 0, 0], "postBalances": [lamports[1], 0, 0, 0],
                      "preTokenBalances": side(before or []), "postTokenBalances": side(after or []),
                      "innerInstructions": []},
             "transaction": {"signatures": [SIGNATURE], "message": {
-                "accountKeys": [{"pubkey": SOL_WALLET, "signer": True}, {"pubkey": SOL_PROGRAM, "signer": False}],
+                "accountKeys": [{"pubkey": SOL_WALLET, "signer": True}, {"pubkey": SOL_PROGRAM, "signer": False},
+                                *({"pubkey": "account-" + owner, "signer": False} for owner in TOKEN_ACCOUNTS)],
                 "instructions": [{"programId": SOL_PROGRAM, "accounts": [SOL_WALLET], "data": ""}], **message}},
         }
         self.genesis = _GENESIS
@@ -210,9 +221,35 @@ async def test_solana_swap_mint_stake_and_transfer():
     assert (await read(Solana([], [(SOL_WALLET, SOL_MINT, 1, 0)]), minted))["quantity"] == "1"
     resale = Solana([(SOL_OTHER, SOL_MINT, 1, 0)], [(SOL_WALLET, SOL_MINT, 1, 0)])
     assert (await read(resale, minted))["status"] == "unsupported"
-    paid = Solana(HELD, [(SOL_WALLET, SOL_USDC, 7_000_000, 6), (SOL_OTHER, SOL_USDC, 2_000_000, 6)])
+    paid = Solana(HELD, [(SOL_WALLET, SOL_USDC, 7_000_000, 6), (SOL_OTHER, SOL_USDC, 2_000_000, 6)],
+                  instructions=[sends(SOL_WALLET, SOL_OTHER, 2_000_000)])
     direct = rule("transfer", chain=SOLANA, contract=SOL_OTHER, token=SOL_USDC)
     assert (await read(paid, direct))["amount"] == "2.000000"
+    # A token that keeps a fee: the recipient's gain counts.
+    paid.tx["transaction"]["message"]["instructions"] = [sends(SOL_WALLET, SOL_OTHER, 2_100_000)]
+    assert (await read(paid, direct))["amount"] == "2.000000"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("inner", [False, True])
+async def test_solana_transfer_of_another_signer_is_not_credited_to_the_fee_payer(inner):
+    """The wallet pays somebody else while a second signer pays the approved recipient."""
+    coin = rule("transfer", chain=SOLANA, contract=SOL_PROGRAM, token=None, decimals=9)
+
+    async def read(*legs):
+        client = Solana([], [], (3_000_005_000, 1_000_000_000))
+        client.tx["meta"]["postBalances"][1] = 1_000_000_000
+        if inner:
+            client.tx["meta"]["innerInstructions"] = [{"index": 0, "instructions": list(legs)}]
+        else:
+            client.tx["transaction"]["message"]["instructions"] = list(legs)
+        return await outcome(client, coin, chain=SOLANA, tx=SIGNATURE)
+
+    elsewhere = sends(SOL_WALLET, SOL_OTHER, 2_000_000_000, token=False)
+    assert (await read(elsewhere, sends("second", SOL_PROGRAM, 1_000_000_000, token=False)))["status"] == "unsupported"
+    mine = sends(SOL_WALLET, SOL_PROGRAM, 1_000_000_000, token=False)
+    assert (await read(elsewhere, mine))["amount"] == "1.000000000"
+    assert (await read(mine, mine))["status"] == "ambiguous_transfer"
 
 
 @pytest.mark.asyncio
@@ -353,6 +390,28 @@ async def test_a_policy_made_again_does_not_reuse_what_the_deleted_one_decided(m
     made = await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule(contract=GATEWAY)])), "admin")
     assert made["revision"] == 1
     assert (await check_tenant("tenant", now + timedelta(hours=1), worker=build))["counts"]["finalized"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_network_removed_from_the_policy_stops_counting(monkeypatch):
+    from datetime import timedelta
+
+    from graph.web3.registries import Web3ObservationRepository
+    from journeys.measurement.web3_policy import PolicyInput, check_tenant
+    from journeys.measurement.web3_receipts import evidence_id
+
+    client, repository, build = await prepared(monkeypatch)
+    now = NOW + timedelta(hours=2)
+    assert (await check_tenant("tenant", now, worker=build))["counts"]["finalized"] == 1
+    await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule(chain="10")])), "admin")
+    client.calls.clear()
+    assert (await check_tenant("tenant", now + timedelta(hours=1), worker=build))["counts"] == {"unsupported": 1}
+    stored = await Web3ObservationRepository().for_tenant("tenant").find_by_id(evidence_id("tenant", "1", TX))
+    assert stored["observation"]["status"] == "unsupported" and "amount" not in stored["observation"]
+    assert not client.calls
+    # Approving the network again reads the chain again.
+    await repository.save("tenant", PolicyInput(policy=Policy(actions=[rule()])), "admin")
+    assert (await check_tenant("tenant", now + timedelta(hours=2), worker=build))["counts"]["finalized"] == 1
 
 
 @pytest.mark.asyncio

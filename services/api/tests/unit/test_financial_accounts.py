@@ -306,6 +306,27 @@ async def test_a_long_history_continues_at_the_next_check(bridge, monkeypatch):
     assert await accounts.sync_due(NOW + timedelta(hours=1)) == 1
 
 
+async def test_every_scheduled_account_is_claimed_at_its_own_time(bridge, monkeypatch):
+    await connected()
+    await connected()
+    clock, claims = [NOW], []
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock[0]
+
+    async def slow(tenant, row, save, now, seconds):
+        claims.append(datetime.fromisoformat(row["claimed_until"]) - clock[0])
+        clock[0] += timedelta(minutes=12)
+        return ["current"]
+
+    monkeypatch.setattr(accounts, "datetime", Clock)
+    monkeypatch.setattr(accounts, "_pass", slow)
+    assert await accounts.sync_due() == 2
+    assert claims == [accounts.CLAIM, accounts.CLAIM]
+
+
 async def test_a_pass_cut_short_inside_the_overlap_goes_on_from_there(bridge, monkeypatch):
     provider = accounts.PROVIDERS["bridge"]
     monkeypatch.setitem(accounts.PROVIDERS, "bridge", replace(

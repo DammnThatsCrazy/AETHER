@@ -311,6 +311,19 @@ class ReceiptWorker:
                 done.add(chain_tx)
         return done
 
+    async def retire(self, left: set[tuple[str, str]]) -> int:
+        """Stop counting actions on networks the policy no longer names. Returns how many."""
+        repository, count = self.observations.for_tenant(self.tenant), 0
+        for row in await repository.find_by_ids([evidence_id(self.tenant, chain, tx) for chain, tx in left]):
+            proof = row.get("observation") or {}
+            if proof.get("status") == "finalized":
+                kept = {name: proof[name] for name in ("tx", "chain", "sender", "time") if name in proof}
+                await repository.upsert(row["observation_id"], {
+                    **row, "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "observation": {**kept, "policy": self.rules, "status": "unsupported"}}, self.tenant)
+                count += 1
+        return count
+
     async def refresh(self, tx: str, chain: str | None = None) -> dict:
         chain = chain or self.policy.chains[0]
         tx = tx_key(tx, chain) or tx
