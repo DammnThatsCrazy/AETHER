@@ -168,7 +168,8 @@ def test_only_the_solidity_jobs_are_self_contained() -> None:
 
 @pytest.mark.parametrize("path", ["packages/contracts/smart-contracts/contracts/AnalyticsRewards.sol",
                                   "packages/contracts/smart-contracts/package-lock.json",
-                                  ".github/workflows/ci.yml", "config/ci/ownership.yaml", "scripts/ci_select.py"])
+                                  ".github/workflows/ci.yml", "config/ci/ownership.yaml", "scripts/ci_select.py",
+                                  "config/test_suites.yaml", "config/dependency_profiles.yaml"])
 def test_a_self_contained_job_runs_when_an_input_changes(path: str) -> None:
     r = sel("scripts/x.py", path)
     assert PR <= set(r["suites"])

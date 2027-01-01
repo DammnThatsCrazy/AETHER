@@ -53,7 +53,8 @@ self_contained:
   - suites: [smart-contracts]
     checks: [contracts-slither]
     inputs: ["packages/contracts/smart-contracts/**", ".github/workflows/ci.yml",
-             "config/ci/**", "scripts/ci_select.py", "scripts/suite_worker.py",
+             "config/ci/**", "config/test_suites.yaml", "config/dependency_profiles.yaml",
+             "scripts/ci_select.py", "scripts/suite_worker.py",
              "scripts/lib/test_suites.py"]
 
 # Extra path -> suite mappings for source the registry `paths` do not cover.
