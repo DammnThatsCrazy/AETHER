@@ -386,7 +386,7 @@ Each feature is measured across independent dimensions. Implementation completio
 - **Productionization:** 50% of in-scope productionization controls for the Program A+B plus first Program C slice
 - **Repository ceiling:** CODE_COMPLETE (achieved: yes)
 - **Activation:** NO_EXTERNAL_BLOCKER
-- **Remaining repository work:** Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
+- **Remaining repository work:** Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
 - **Confidence:** MODERATE — gap: No credentialed staging/production evidence.
 - **Environment evidence:** local=VERIFIED, ci=NOT_ATTEMPTED, staging=NOT_ATTEMPTED, production=NOT_ATTEMPTED
 - **Release-profile dispositions:** local=BLOCKED_BY_CODE, staging=BLOCKED_BY_CODE, pilot=NOT_IN_PROFILE, production=NOT_IN_PROFILE, production-scale=NOT_IN_PROFILE

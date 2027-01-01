@@ -81,6 +81,58 @@ class SemanticFactStore:
         )
         return len(rows)
 
+    async def existing_ids(self, tenant_id: str, fact_ids: list[str]) -> set[str]:
+        """Which of these facts are stored for the tenant."""
+        if not fact_ids:
+            return set()
+        pool = await self._pool()
+        if pool is None:
+            return {fact_id for fact_id in fact_ids if (tenant_id, fact_id) in self._memory}
+        rows = await pool.fetch(
+            f"SELECT fact_id FROM {TABLE} WHERE tenant_id = $1 AND fact_id = ANY($2::text[])",
+            tenant_id, list(fact_ids),
+        )
+        return {row["fact_id"] for row in rows}
+
+    async def for_object(
+        self, tenant_id: str, object_kind: str, object_id: str, *, known_at: datetime, limit: int,
+    ) -> list[dict[str, Any]]:
+        """Facts about one object that were known at ``known_at``, newest first."""
+        pool = await self._pool()
+        if pool is None:
+            rows = [row for (tenant, _), row in self._memory.items()
+                    if tenant == tenant_id and row["object_kind"] == object_kind and row["object_id"] == object_id
+                    and (row["observed_at"] or row["occurred_at"]) <= known_at]
+            return sorted(rows, key=lambda row: (row["occurred_at"], row["fact_id"]), reverse=True)[:limit]
+        return [dict(row) for row in await pool.fetch(
+            f"SELECT * FROM {TABLE} WHERE tenant_id = $1 AND object_id = $3 AND object_kind = $2 "
+            "AND COALESCE(observed_at, occurred_at) <= $4 ORDER BY occurred_at DESC, fact_id DESC LIMIT $5",
+            tenant_id, object_kind, object_id, known_at, limit)]
+
+    async def valued_objects(
+        self, tenant_id: str, actor_ids: list[str], *, known_at: datetime, limit: int,
+    ) -> list[tuple[str, str]]:
+        """Objects the actors gave or got a value on, known at ``known_at``, newest first."""
+        wanted = sorted({str(actor) for actor in actor_ids if actor})
+        if not tenant_id or not wanted:
+            return []
+        pool = await self._pool()
+        if pool is None:
+            newest: dict[tuple[str, str], datetime] = {}
+            for (tenant, _), row in self._memory.items():
+                if (tenant == tenant_id and (row["actor_id"] in wanted or row["on_behalf_of_id"] in wanted)
+                        and row["value_amount"] is not None and row["object_id"]
+                        and (row["observed_at"] or row["occurred_at"]) <= known_at):
+                    key = row["object_kind"], row["object_id"]
+                    newest[key] = max(newest.get(key, row["occurred_at"]), row["occurred_at"])
+            return sorted(newest, key=lambda key: (newest[key], key), reverse=True)[:limit]
+        return [(row["object_kind"], row["object_id"]) for row in await pool.fetch(
+            f"SELECT object_kind, object_id FROM {TABLE} WHERE tenant_id = $1 "
+            "AND (actor_id = ANY($2::text[]) OR on_behalf_of_id = ANY($2::text[])) AND value_amount IS NOT NULL "
+            "AND object_id IS NOT NULL AND object_id <> '' AND COALESCE(observed_at, occurred_at) <= $3 "
+            "GROUP BY object_kind, object_id ORDER BY MAX(occurred_at) DESC, object_kind DESC, object_id DESC LIMIT $4",
+            tenant_id, wanted, known_at, limit)]
+
     async def count_by_actor(
         self, tenant_id: str, actor_ids: list[str], action: str, *,
         object_kind: Optional[str] = None, object_id: Optional[str] = None,

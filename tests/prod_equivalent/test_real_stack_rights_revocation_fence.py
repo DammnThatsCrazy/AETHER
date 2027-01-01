@@ -134,3 +134,8 @@ def test_a_write_after_a_committed_revocation_is_denied(profile):
 @pytest.mark.parametrize("profile", PROFILES)
 def test_no_record_is_retained_after_revocation_returns(profile):
     _run_scenario("no_record_is_retained_after_revocation_returns", profile)
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_accounts_sharing_a_native_id_keep_one_record_each(profile):
+    _run_scenario("accounts_sharing_a_native_id_keep_one_record_each", profile)

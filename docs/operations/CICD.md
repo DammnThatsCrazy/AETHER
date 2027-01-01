@@ -39,7 +39,7 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:2473a08ec51502e1bdba163321308f500f0feb5a598dbbebb7316b0d74604a96"
+  ".github/workflows/": "sha256:786963888bd5b468b72c881e4241adb28a5955d06602f5fd4c60a9a1656e579a"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
@@ -78,7 +78,8 @@ least 20 completed adaptive PR authority runs are available, so local timing
 must not be presented as hosted timing evidence.
 
 `connector-compatibility.yml` runs weekly and on demand. It reads each public
-financial source once, without credentials, and fails when a source changed its
+financial source once, without provider credentials (the run's own `github.token`
+raises GitHub's limit for security advisories), and fails when a source changed its
 format. A source that is blocked, throttled or down is only reported.
 
 `repo-health.yml` keeps documentation and PR-size signals advisory on finalized pull requests

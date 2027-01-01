@@ -84,7 +84,7 @@ reviewed_source_commits:
   - {'commit': 'e6213d83', 'reason': 'Reviewed e6213d8: the generated agent catalog in packages/shared labels communications.* reads with the agent_behavior server permission and drops them from delegated OAuth tools. Catalog content only; the architecture described here is unchanged.'}
   - {'commit': '72488fd56', 'reason': 'Reviewed 72488fd56..HEAD (Workstream C): middleware.py registers the ads.sources, campaigns.list and visibility overview/gaps capabilities and keeps them off the delegated-MCP read allowlist; packages/shared gains the regenerated agent catalog and the additive ProjectionSection.slotContents type. The body now documents slotContents beside slotStates; nothing else here changed.'}
 source_hashes:
-  "packages/shared/": "sha256:f9649cdeac72c98ffa397deefb4a11f91207c99423afd2cd8987e241534b1230"
+  "packages/shared/": "sha256:0865f040d27e03c598b58e0e40c4b3e0ace96dd36defe1aec6bc7493e687cd1f"
   "scripts/generate_feature_surface_manifest.py": "sha256:baca9bd5637a23a07455ff7a6a75555a90b25eb3dfee6717e5d3261623c7e674"
   "services/api/actions/agent/agent360_provider.py": "sha256:c5e218728897055a802c8990331fd4688bc291cb2982786effdbd16e6006784f"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
@@ -101,12 +101,12 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:caae48102a9cf1c53153d04de6107cd233abd5e775dc170f6dc65f8b86b215a3"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:1a5b6b82b092fff513b9d9cf1edb9dddbc147b9e93d1cc9f21bb599e414d9812"
-  "services/api/ingestion/ingestion/replay.py": "sha256:06d2fd9779a440efe0b39d0d646458a6b09ef7e60e4d07f0d7a2d4e91b74064f"
-  "services/api/ingestion/ingestion/replay_routes.py": "sha256:5ce3f7c1d9f09cbb51e39ae223f9d502a1854f48b12a144472dc5b78c1ebc752"
+  "services/api/ingestion/ingestion/replay.py": "sha256:2f30178f74fd77a8161fd33ff3b663a6807fd1217c9bfcf9f804ef80067dbde9"
+  "services/api/ingestion/ingestion/replay_routes.py": "sha256:043f59665f3c17c1294cbccc24979ff53a42161ca0aa8b4f608a58f58349856f"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/intelligence/fraud_networks/risk360_projection.py": "sha256:4ad7ac91c78b7f66f66e9abd986a723453a721e4868584fa1e349723d6cd306c"
   "services/api/intelligence/risk360/provider.py": "sha256:658580a5d845ebdbde01b28687a42eb10fd542804c77b2fd71602d487660bcbf"
@@ -114,7 +114,7 @@ source_hashes:
   "services/api/journeys/communication360/participant_writer.py": "sha256:26ebbb76e6c1dd928b4f047371e248e73f58892c6439954ed4c19a91dac6c142"
   "services/api/journeys/communication360/provider.py": "sha256:4ed3a2b713fdd8b81dbfdd0f3e379b707ac8863138ec4bf7e2a06b253535f2d9"
   "services/api/journeys/support360/": "sha256:9d1540ed346857dc38d1c505b782f047c1e294eb7540fc9dc770b815fb0f6634"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/middleware/middleware.py": "sha256:3ab067c75460c103a56bb47593eb552de6e798416e222ddd621c21e361df4768"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/shared/events/events.py": "sha256:cd4d3732d7fd66cb5aa51787b50723a7c4b4a1dbac9ae89c15fb5886ab035e32"
@@ -126,7 +126,7 @@ source_hashes:
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
 ---
 # Aether vNext — Architecture Guide
 
@@ -513,7 +513,7 @@ replacement compatibility path is implemented and proves tenant scope.
 |---|---|---|
 | `/v1/batch` | POST | Canonical batched raw events (ALL SDKs — web, iOS, Android, RN) |
 | `/v1/ingest/events[/batch]` | POST | Deprecated server-to-server connector aliases — converged (WS-B2) onto the canonical `/v1/batch` spine (same validation/consent/scrub/Bronze/idempotency/publish path + `write` auth); retire with HTTP 410 when `AETHER_KILL_DEPRECATED_INGEST_ALIASES=true` |
-| `/v1/kyber/ingest/replay/*` | POST/GET | Kyber-operator Bronze-ingestion replay (WS-B4) — re-deliver a tenant's durable Bronze SDK events with original-time preservation; timezone-qualified occurrence bounds compare in UTC and exclude rows without a valid original time; `POST /v1/kyber/ingest/replay/events` dry-runs by default (zero publishes); rows of a subject erased after they arrived are never replayed; live publishing requires `AETHER_INGESTION_REPLAY_ENABLED` and is available only with explicit `AETHER_ENV=local`, in-memory storage, and an in-memory event bus (otherwise HTTP 403 when disabled or 503 when the runtime is not local); a local publish run may end as `partial` on row errors and its process-local journal prevents the same run ID from silently replaying rows on retry; `GET /v1/kyber/ingest/replay/status` reports the feature-flag state |
+| `/v1/kyber/ingest/replay/*` | POST/GET | Kyber-operator Bronze-ingestion replay (WS-B4) — re-deliver a tenant's durable Bronze SDK events with original-time preservation; timezone-qualified occurrence bounds compare in UTC and exclude rows without a valid original time; `POST /v1/kyber/ingest/replay/events` dry-runs by default (zero publishes); rows of a subject erased after they arrived are never replayed; rows whose consent or source rights were withdrawn are refused; live publishing requires `AETHER_INGESTION_REPLAY_ENABLED` (otherwise HTTP 403); with a database a real run is a durable job (`ingestion.replay`) that queues deliveries in the event outbox, and the relay publishes them; a run with rows that failed or could not be read ends `partial`; `GET /v1/kyber/ingest/replay/runs/{job_id}` reports progress; without a database (local development) the run stays in the request with a process-local journal; `GET /v1/kyber/ingest/replay/status` reports the feature-flag state |
 | `/v1/kyber/ingest/observability*` | GET | Kyber-operator ingestion-funnel telemetry + Observation Inspector (WS-E; flag-gated `AETHER_INGESTION_OBSERVABILITY_ENABLED`, default OFF — while OFF the routes stay mounted but report `enabled: false` / empty, never an error) |
 | `/v1/health/pipeline` | GET | Ingestion funnel health summary (`healthy`/`degraded`/`disabled`; `enabled: false` + zeroed counters while the observability flag is OFF) |
 | `/v1/config/sdk/versions` | GET | SDK version-compatibility tier manifest (supported / deprecated / read-compatible / blocked-after-date + per-band capabilities; static non-secret policy data, always served — the `/v1/batch` ingress consultation rides `AETHER_SDK_VERSION_COMPAT_ENABLED` / `_MODE` (`off`/`shadow`/`warn`/`enforce`), default OFF) |

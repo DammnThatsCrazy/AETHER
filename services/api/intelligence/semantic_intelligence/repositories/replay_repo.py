@@ -16,7 +16,7 @@ from repositories.repos import _IN_MEMORY_STORES, get_pool
 
 _TABLE = "semantic_replay_jobs"
 
-TERMINAL_STATUSES = frozenset({"completed", "cancelled", "failed"})
+TERMINAL_STATUSES = frozenset({"completed", "partial", "cancelled", "failed"})
 
 
 class SemanticReplayJobRepository:
@@ -37,7 +37,7 @@ class SemanticReplayJobRepository:
             "status": "queued",
             "dry_run": dry_run,
             "filters": filters or {},
-            "progress": {"scanned": 0, "replayed": 0, "skipped": 0},
+            "progress": {"scanned": 0, "replayed": 0, "skipped": 0, "failed": 0},
             "created_at": now,
             "updated_at": now,
         }

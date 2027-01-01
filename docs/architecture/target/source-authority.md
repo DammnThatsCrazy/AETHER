@@ -8,8 +8,8 @@ status: experimental
 source_files: [services/api/shared/integration_contracts/source_relationship.py, services/api/connectors/provider_runtime/rights_admission.py, services/api/connectors/integrations/data_rights/service.py, services/api/tenancy/rights_authority/source_lineage.py]
 since_version: "0.1.0"
 source_hashes:
-  "services/api/connectors/integrations/data_rights/service.py": "sha256:329e509fb684a110fbfe212df329c2b6f06acc644849d70b2373bc06eaacf2e9"
-  "services/api/connectors/provider_runtime/rights_admission.py": "sha256:2f73758b8ac901b65c5d63b311ab4f3017be6070fcd509bc127386023ca64cb5"
+  "services/api/connectors/integrations/data_rights/service.py": "sha256:b3b7a5b3b5bba29c7537ec7c2d4a038159eeefa2e1855ee04369e8ddc48941a1"
+  "services/api/connectors/provider_runtime/rights_admission.py": "sha256:15e6f6c7d65acb21212cfe952d1bf5af06def4b29a2250cde1121157908d3327"
   "services/api/shared/integration_contracts/source_relationship.py": "sha256:9dce3c9e3424b976f4edea041ae39eedd82c9e8a7a25b57da20aa340c0d241f1"
   "services/api/tenancy/rights_authority/source_lineage.py": "sha256:4224f6a22e5d7b58925329370fcbfff1d4537e88fd71f6c1a9264fc0eba1a252"
 ---
@@ -41,6 +41,15 @@ None of them is a "connector type".
 - PR #774: merged 2026-10-15 into Development. PR #775: merged 2026-10-15 into Development. #775 overlap is Access Kit only: it delegates source, rights, graph and action authority and owns none of them.
 - No `SourceInstance` registry exists; `source_instance` stays a reference field.
 - Provider manifest availability (`tenant_self_service`, `kyber_managed`, `olympus_system`) means provisioning availability only, never data ownership.
+
+## Reading the authority
+
+A denial and an authority that cannot be read are different. Every writer treats
+both as a denial. A replay refuses the first and retries the second
+(`ProviderRightsAuthorityUnavailable`).
+
+Which source's value is believed when two disagree is a separate question, owned
+by `services/api/shared/semantic/source_authority.py`. Rights never decide it.
 
 ## Ownership boundaries
 

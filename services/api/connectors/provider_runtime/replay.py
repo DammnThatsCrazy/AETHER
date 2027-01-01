@@ -309,6 +309,17 @@ class ProviderRawReplayService:
             raise ReplayIntegrityError("pinned provider normalizer version is unavailable")
         return engine
 
+    @staticmethod
+    async def _erased(tenant_id: str, event: Any, raw: RawProviderRecord) -> bool:
+        from governance.consent.erasure_fence import erasure_fences_event
+
+        erased = await erasure_fences_event(
+            tenant_id, user_id=event.subject_id, anonymous_id=None, received_at=raw.observed_at,
+        )
+        if erased:
+            metrics.increment("provider_raw_replay_erased_total")
+        return erased
+
     def _bridge(self):
         if self.bridge is None:
             from connectors.provider_runtime.bridge import EventBridge
@@ -432,6 +443,7 @@ class ProviderRawReplayService:
                 if result.normalizer_version != scope.normalizer_version:
                     raise ReplayIntegrityError("normalizer version changed during replay")
                 event_ids: set[str] = set()
+                current_events = []
                 for event in result.events:
                     if (
                         event.tenant_id != scope.tenant_id
@@ -446,10 +458,14 @@ class ProviderRawReplayService:
                             "normalized event escaped pinned replay contract"
                         )
                     event_ids.add(event.event_id)
+                    # The raw record predates the replay: a person erased since
+                    # it was received must not come back through it.
+                    if not await self._erased(scope.tenant_id, event, item.record):
+                        current_events.append(event)
                 if scope.dry_run:
                     admitted = 0
                     # Mirrors the bridge: Olympus-scope events never enter the tenant pipeline.
-                    events = [] if scope.tenant_id == OLYMPUS_SOURCE_TENANT_ID else result.events
+                    events = [] if scope.tenant_id == OLYMPUS_SOURCE_TENANT_ID else current_events
                     for event in events:
                         if await self._bridge()._consent_allows(scope.tenant_id, event):
                             admitted += 1
@@ -458,7 +474,7 @@ class ProviderRawReplayService:
                     # The bridge owns ingress consent and atomic canonical
                     # Bronze/outbox writes; a duplicate from a retry is safe.
                     accepted = await self._bridge().ingest_events(
-                        scope.tenant_id, result.events, raw_records=[item.record]
+                        scope.tenant_id, current_events, raw_records=[item.record]
                     )
                     admitted = 0
                 totals["scanned"] += 1

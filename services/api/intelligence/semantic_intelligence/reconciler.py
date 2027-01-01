@@ -11,6 +11,11 @@ only decides *which* subjects to re-derive and whether the stored projection
 still agrees. Repair reuses ``reducers.recompute_entity_state`` /
 ``recompute_entity_sentiment`` (idempotent, version-checked upserts), so a
 reconciler pass can never write a projection the normal event path would not.
+
+The same worker closes the gap one layer down: the stream projector does not fail
+an event whose canonical ``semantic_facts`` row could not be stored, so
+:func:`reconcile_facts_once` compares recent evidence with the stored facts and
+stores the missing ones.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from shared.logger.logger import get_logger, metrics
@@ -29,6 +35,9 @@ logger = get_logger("aether.semantic.reconciler")
 
 _UNKNOWN_SUBJECT = "unknown_subject"
 _RECONCILE_INTERVAL_S = int(os.getenv("SEMANTIC_RECONCILER_INTERVAL_S", str(6 * 3600)))
+
+#: Evidence younger than this may still be in the stream projector.
+_FACT_SETTLE = timedelta(minutes=15)
 
 
 @dataclass
@@ -177,6 +186,34 @@ async def reconcile_once() -> list[ReconcileReport]:
     return reports
 
 
+async def reconcile_facts_once(
+    *, now: Optional[datetime] = None, window: Optional[timedelta] = None,
+) -> dict[str, dict[str, int]]:
+    """Store canonical facts whose write failed while their event was projected.
+
+    Covers evidence received in the last two reconcile intervals, leaving out
+    the newest minutes, which the stream projector may still be working on. One
+    tenant's failure is counted and does not stop the others.
+    """
+    from shared.semantic.backfill import reconcile_tenant_facts, tenants_with_evidence
+
+    until = (now or datetime.now(timezone.utc)) - _FACT_SETTLE
+    since = until - (window or timedelta(seconds=2 * _RECONCILE_INTERVAL_S))
+    results: dict[str, dict[str, int]] = {}
+    for tenant_id in await tenants_with_evidence(since):
+        try:
+            counts = await reconcile_tenant_facts(tenant_id, since=since, until=until)
+        except Exception as exc:
+            metrics.increment("semantic_fact_reconcile_error_total")
+            logger.error("semantic fact reconcile failed for a tenant: %s", exc, exc_info=True)
+            continue
+        results[tenant_id] = counts
+        if counts["facts_missing"]:
+            metrics.increment("semantic_facts_missing_total", counts["facts_missing"])
+            logger.warning("semantic facts were missing and stored: %s", counts)
+    return results
+
+
 async def run_semantic_reconciler_loop(interval_seconds: Optional[int] = None) -> None:
     """Supervised loop: recompute Gold from Silver on a fixed interval."""
     interval = int(
@@ -185,6 +222,13 @@ async def run_semantic_reconciler_loop(interval_seconds: Optional[int] = None) -
     logger.info("semantic reconciler worker started interval=%ss", interval)
     while True:
         try:
+            # Facts first, in their own guard: a Gold failure must not keep
+            # missing facts from being stored.
+            try:
+                await reconcile_facts_once()
+            except Exception as exc:
+                metrics.increment("semantic_fact_reconcile_error_total")
+                logger.error("semantic fact reconcile pass failed: %s", exc, exc_info=True)
             await reconcile_once()
         except asyncio.CancelledError:
             raise

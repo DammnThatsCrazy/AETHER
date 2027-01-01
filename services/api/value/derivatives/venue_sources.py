@@ -213,6 +213,7 @@ class VenueSourceProvisioner:
             tenant_lake_allowed=True,
             tenant_graph_allowed=True,
             tenant_insights_allowed=True,
+            tenant_export_allowed=owner == "tenant",  # a person's own account is not the tenant's to export
             legal_basis=LegalBasis.CONSENT.value,
             consent_basis=consent_receipt_id,
             subject_ref=subject_id if personal else None,

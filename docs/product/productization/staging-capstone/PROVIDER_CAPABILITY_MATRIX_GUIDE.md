@@ -16,8 +16,8 @@ source_files:
 canonical_owner: platform@aether
 source_hashes:
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
-  "docs/_generated/financial-capability-matrix.json": "sha256:d552a55d1de78f5bb5f515e7468b8aa807a61d8ece50c224cb59df7d428c070a"
-  "services/api/shared/certification/capability_records.py": "sha256:f1aa839e3b693dae77e44816c3fac6c21b8207f3c2a980957621dcd34701ed1b"
+  "docs/_generated/financial-capability-matrix.json": "sha256:b58b2c5a6fc49b3f34ee8129922b34823f243a3fb052b920eabbbe4b647858f9"
+  "services/api/shared/certification/capability_records.py": "sha256:d514b963ab9f76d5b5cd079c39cb29fc74b1be4a5f6d43d02a368abc98cbe14d"
   "services/api/shared/certification/descriptor.py": "sha256:9b4a90d83b4304d4cf5be2a98df1db3abd971841b91565bc10cd4f17b0c0a198"
   "services/api/shared/certification/readiness.py": "sha256:313478219b358e356847b4468b6e174620950dd12b90eeb68ab03856556bda6d"
   "services/api/shared/certification/registry.py": "sha256:38b3c65829db1ac44f2c422b3e540fd7e8f56f0b0a86bf5c3c314a5de2fdee08"

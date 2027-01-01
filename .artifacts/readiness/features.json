@@ -5364,7 +5364,7 @@
         "completion_percent": 80.0,
         "denominator": "in-scope repository controls for the Program A+B plus first Program C slice",
         "remaining_work": [
-          "Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime",
+          "Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler",
           "Program D \u2014 recovery, continuity and interruption reconciliation",
           "Program E \u2014 operator command surface for governed transitions",
           "Program F \u2014 security/scale review and credentialed staging proof",
@@ -5439,7 +5439,7 @@
         "evidence_gaps": [
           "No credentialed staging/production evidence.",
           "The Postgres transition path is migration- and parity-checked, but no live local database test exercised concurrent CAS writers.",
-          "The scheduler consumes effective activation and SDK manifest requests are planned through RCP, but request execution/rollout projection and Provider Runtime changes still bypass RCP (remaining Program C)."
+          "The scheduler consumes effective activation and SDK manifest requests are planned through RCP, but SDK request execution/rollout projection still bypasses RCP (remaining Program C)."
         ]
       },
       "release_profiles": {
@@ -5452,7 +5452,7 @@
           "environment_state": "VERIFIED",
           "hard_blockers": [
             "implementation completion 80% (< 100% of in-scope repository controls for the Program A+B plus first Program C slice)",
-            "open repository work: Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime; Program D \u2014 recovery, continuity and interruption reconciliation; Program E \u2014 operator command surface for governed transitions; Program F \u2014 security/scale review and credentialed staging proof; Program G \u2014 staged production activation with rollback evidence"
+            "open repository work: Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler; Program D \u2014 recovery, continuity and interruption reconciliation; Program E \u2014 operator command surface for governed transitions; Program F \u2014 security/scale review and credentialed staging proof; Program G \u2014 staged production activation with rollback evidence"
           ],
           "external_blockers": [],
           "warnings": []
@@ -5466,7 +5466,7 @@
           "environment_state": "NOT_ATTEMPTED",
           "hard_blockers": [
             "implementation completion 80% (< 100% of in-scope repository controls for the Program A+B plus first Program C slice)",
-            "open repository work: Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime; Program D \u2014 recovery, continuity and interruption reconciliation; Program E \u2014 operator command surface for governed transitions; Program F \u2014 security/scale review and credentialed staging proof; Program G \u2014 staged production activation with rollback evidence"
+            "open repository work: Program C \u2014 execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler; Program D \u2014 recovery, continuity and interruption reconciliation; Program E \u2014 operator command surface for governed transitions; Program F \u2014 security/scale review and credentialed staging proof; Program G \u2014 staged production activation with rollback evidence"
           ],
           "external_blockers": [],
           "warnings": []

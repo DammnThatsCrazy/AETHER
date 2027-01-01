@@ -27,6 +27,9 @@ jobs:
         run: python examples/mcp/check_connectors.py
       - name: Read public sources
         working-directory: packages/sdk/python
+        env:
+          # GitHub limits anonymous advisory reads from shared runner addresses.
+          GITHUB_ADVISORIES_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           python examples/mcp/check_connectors.py --live | tee "$RUNNER_TEMP/sources.jsonl"

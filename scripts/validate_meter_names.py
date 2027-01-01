@@ -74,6 +74,9 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_observation_envelope_gateway_rejected_total",
     "ingestion_observation_envelope_skipped_total",
     "ingestion_observation_envelope_build_failed_total",
+    "server_observation_envelope_failed_total",
+    "source_operations_unavailable_total",
+    "source_snapshot_errors_total",
     # Ingestion-level replay (WS-B4): replay.py runner + adapters/replay.py +
     # workers.py Bronze-writer skip — original-time re-drive of durable Bronze
     "ingestion_replay_scanned_total",
@@ -83,6 +86,10 @@ CANONICAL_NAMES: frozenset[str] = frozenset({
     "ingestion_replay_published_total",
     "ingestion_replay_adapter_skipped_total",
     "ingestion_bronze_replay_skip_total",
+    "ingestion_replay_refused_total",
+    "ingestion_replay_runs_total",
+    "source_inventory_unavailable_total",
+    "data_rights_cleanup_queue_failed_total",
     # Consent-on-every-path (WS-B3): feed ingress seam consent/data-policy deny
     "ingestion_feed_consent_blocked_total",
     # Canonical semantic fact store (C6): best-effort derived write from the

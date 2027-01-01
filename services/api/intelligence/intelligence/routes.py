@@ -88,6 +88,7 @@ from intelligence.intelligence.repositories import (
 )
 from ingestion.lake.features import materialize_wallet_features
 from governance.security.request_context import require_kyber_operator
+from tenancy.rights_authority.projection_shadow import govern_export
 
 from intelligence.intelligence.solution_packages import (
     AUDIT_EXPORT_TYPES,
@@ -2182,6 +2183,7 @@ async def create_audit_export(body: AuditExportRequest, request: Request):
         raise BadRequestError("Unknown audit export type")
     if body.format not in export_type.supported_formats:
         raise BadRequestError("Unsupported format for export type")
+    await govern_export(request, body.export_type)
     payload = await _build_audit_payload(tenant.tenant_id, body)
     requested_by = getattr(tenant, "user_id", None) or getattr(tenant, "actor_id", None) or "tenant_user"
     record = make_export_record(tenant_id=tenant.tenant_id, requested_by=requested_by, request=body, payload=payload)
@@ -2211,6 +2213,7 @@ async def download_audit_export(export_id: str, request: Request):
     if record.get("tenant_id") != tenant.tenant_id:
         from shared.common.common import NotFoundError
         raise NotFoundError("audit export")
+    await govern_export(request, str(record.get("export_type") or "unknown"), artifact_id=export_id)
     return APIResponse(data={"export_id": export_id, "format": record.get("format"), "integrity_hash": record.get("integrity_hash"), "payload": record.get("payload")}).to_dict()
 
 

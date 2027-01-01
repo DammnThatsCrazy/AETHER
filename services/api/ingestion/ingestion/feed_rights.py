@@ -153,6 +153,28 @@ async def resolve_source_rights(
     return FeedRights(outcome="denied", source_id=source_id)
 
 
+async def current_source_rights(tenant_id: str, source_id: str) -> FeedRights:
+    """Rights of a source the tenant connected itself, such as a financial account.
+
+    The tenant's own admin connected it, so a source without any grant works as
+    ``legacy``: unclassified and confined to the tenant lake. Once a grant has
+    existed, only a grant that allows the tenant lake today keeps it open.
+    Unlike :func:`resolve_source_rights` an unreadable authority raises, so a
+    caller can tell "refused" from "ask again".
+    """
+    from connectors.integrations.data_rights.service import data_rights_service
+
+    grant = await data_rights_service.get_effective_grant(tenant_id, source_id)
+    if grant is not None and grant.tenant_lake_allowed:
+        return FeedRights(
+            outcome="granted", source_id=source_id,
+            source_relationship=str(grant.source_relationship or UNCLASSIFIED),
+            grant_id=grant.data_rights_grant_id,
+        )
+    governed = grant is not None or await data_rights_service.has_any_grant(tenant_id, source_id)
+    return FeedRights(outcome="denied" if governed else "legacy", source_id=source_id)
+
+
 async def resolve_feed_rights(tenant_id: str, source: str, *, grant_required: bool = True) -> FeedRights:
     return await resolve_source_rights(
         tenant_id,
@@ -162,4 +184,4 @@ async def resolve_feed_rights(tenant_id: str, source: str, *, grant_required: bo
     )
 
 
-__all__ = ["FeedRights", "feed_source_id", "resolve_feed_rights", "resolve_source_rights"]
+__all__ = ["FeedRights", "current_source_rights", "feed_source_id", "resolve_feed_rights", "resolve_source_rights"]

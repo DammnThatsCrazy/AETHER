@@ -634,6 +634,11 @@ replay delivery/outbox identity and consumer idempotency boundary remain open
 before hosted replay can be enabled. See the architecture reset proof ledger
 for focused local evidence and limitations.
 
+**2027-01-01:** hosted replay is now a durable job over `event_outbox`
+(`services/api/ingestion/ingestion/replay_jobs.py`) with a saved cursor, stable
+delivery ids and a fresh rights check per row. Delivery is at least once. The
+flag is still off by default, and no hosted run has been made.
+
 An occurrence-window follow-up normalizes both requested bounds and Bronze
 occurrence timestamps to UTC instants before filtering. Requested bounds must
 include a timezone and be ordered; a bounded replay excludes rows with an

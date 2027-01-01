@@ -14,6 +14,7 @@ from shared.common.common import (
     NotFoundError,
     ServiceUnavailableError,
 )
+from tenancy.rights_authority.projection_shadow import govern_export
 from value.derivatives import counters
 from value.derivatives.product import product_service
 
@@ -117,6 +118,7 @@ async def derivatives_meter_usage(body: MeterUsageRequest, request: Request) -> 
 async def derivatives_export_evidence(request: Request) -> dict:
     _require_derivatives_export(request)
     tenant_id = _tenant_id(request)
+    await govern_export(request, "derivatives_evidence", tenant_id=tenant_id)
     return APIResponse(data={
         "tenant_id": tenant_id,
         "export_type": "derivatives_evidence",

@@ -20,12 +20,13 @@ import surface breaks that cycle while leaving routes.py untouched.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, Request
 
 from shared.certification.readiness import readiness_rank
-from shared.common.common import APIResponse, NotFoundError
+from shared.common.common import APIResponse, BadRequestError, NotFoundError
 from shared.integration_contracts.catalog import (
     ALL_MANIFESTS,
     manifest_by_family,
@@ -42,6 +43,8 @@ from connectors.integrations.connectors.service import connector_service
 catalog_router = APIRouter(
     prefix="/v1", tags=["Integrations — Unified Catalog"]
 )
+# A tenant's sources cover every intake path, so they are mounted without the connectors flag.
+sources_router = APIRouter(prefix=catalog_router.prefix, tags=catalog_router.tags)
 
 # product_id → catalog group token (mirrors catalog.py's four projection groups).
 _CATALOG_SOURCE_BY_PRODUCT: dict[str, str] = {
@@ -214,6 +217,37 @@ async def list_tenant_integrations(request: Request):
     return APIResponse(
         data={"tenant_id": tenant_id, "count": len(items), "items": items}
     ).to_dict()
+
+
+@sources_router.get("/tenant-integrations/sources")
+async def list_tenant_sources(request: Request):
+    """Every source of this workspace, whichever system connected it.
+
+    One entry per connection, with its accounts and streams. ``systems`` says
+    which stores were read, so a store that did not answer is not an empty one.
+    """
+    from connectors.integrations.source_inventory import source_inventory
+
+    return APIResponse(data=await source_inventory(_tenant_id(request))).to_dict()
+
+
+@sources_router.get("/tenant-integrations/source-authority")
+async def tenant_source_authority(
+    request: Request, object_kind: str, object_id: str, as_of: Optional[datetime] = None,
+    environment_id: Optional[str] = None,
+):
+    """Which source's value stands for one object, and whether others confirm or contradict it."""
+    from shared.semantic.authority_store import assess_object
+    from tenancy.rights_authority.projection_shadow import require_governed_read
+
+    if as_of is not None and as_of.tzinfo is None:
+        raise BadRequestError("as_of needs a time zone")
+    tenant_id = _tenant_id(request)
+    # The answer holds the values of any source, so every source is decided, as for a 360 read.
+    await require_governed_read(request, scope_id="source_authority", subject_kind="object", subject_id=object_id)
+    return APIResponse(data=await assess_object(
+        tenant_id, object_kind=object_kind, object_id=object_id, as_of=as_of,
+        environment_id=environment_id)).to_dict()
 
 
 @catalog_router.get("/tenant-integrations/{integration_id}")

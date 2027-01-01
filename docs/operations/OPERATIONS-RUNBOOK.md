@@ -57,19 +57,19 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/provider_runtime/": "sha256:342a2f2e226e53101231cb018ecc0a15e2f8b503b4b9f61ef029c93f62f4e522"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/provider_runtime/": "sha256:3b2a0642dc3f3fa0f03e6f5bb5f93dd828b502a37f257ada8469daccaae4eaf0"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:19298353ed250633350fb16bfed920d930465fb6c837ccdf1cd6f171b2e774e3"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
+  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -760,6 +760,7 @@ Two additional routers mount conditionally in `main.py` (all default OFF):
 ```
 AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED=true  → mounts services/api/actions/agent/deployment_routes at /v1/agent/deployments
 AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED=true     → the financial_account_sync worker reads each connected financial account once an hour with its own read-only key (off by default; "Check now" works without it; alert on financial_account_sync_errors_total)
+AETHER_SOURCE_SNAPSHOTS_ENABLED=true          → the source_snapshots worker keeps one source inventory per workspace and day for 400 days (off by default; alert on source_snapshot_errors_total)
 AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED=true      → the web3_campaign_refresh worker rechecks approved on-chain campaign actions at each tenant's interval (off by default; needs a node for each network used)
 KYBER_EXTERNAL_AGENT_TELEMETRY_ENABLED=true    → mounts Kyber diagnostics at /v1/admin/kyber/agent-telemetry
 AETHER_AGENT_MARKETPLACE_CATALOG_ENABLED=true  → starts the public xAI catalog observer and mounts its read route
@@ -1098,15 +1099,23 @@ universal ingestion gateway with **original occurrence times preserved**
 
 - `POST /v1/kyber/ingest/replay/events` — Kyber-operator run/preview.
   `dry_run` defaults to **true** (counts only, zero publishes). A real run
-  (`dry_run=false`) is refused with HTTP 403 until the flag is ON. When enabled,
-  live publishing is still restricted to an explicitly local, in-memory
-  backend with no database URL or initialized database pool; hosted and durable
-  backends fail closed as unavailable. The process-local `replay_run_id`
-  journal is not durable delivery identity or a downstream idempotency guarantee.
+  (`dry_run=false`) is refused with HTTP 403 until the flag is ON. With a
+  database it becomes a durable job that queues deliveries in `event_outbox`;
+  the outbox relay (`OUTBOX_RELAY_ENABLED`) publishes them, so nothing leaves
+  while the relay is off. A worker that takes over after a crash continues from
+  the saved page, and a repeated page queues nothing twice. A preview reads at
+  most 10,000 rows and says when it stopped there. Without a database (local
+  development) the run stays in the request with a process-local journal.
+  Every row is checked again: erased people, withdrawn consent and withdrawn
+  source rights are not replayed. If one of those stores cannot be read, the
+  page is retried instead of skipped.
   Optional `occurred_from` and `occurred_to` are inclusive original-occurrence
   bounds with required timezones. Malformed or reversed bounds fail before
   publishing; rows with no valid original occurrence are excluded from a
-  bounded run. Preview the same bounds before a local live run.
+  bounded run. Preview the same bounds before a live run.
+- `GET /v1/kyber/ingest/replay/runs/{job_id}?tenant_id=` — counts, failed event
+  ids and outcome of one hosted run. `partial` means some rows `failed` or were
+  `unreadable`; fix the cause and start a new run over the same bounds.
 - `GET /v1/kyber/ingest/replay/status` — kill-switch state and the
   `source_service` replayed events carry.
 
@@ -1119,6 +1128,42 @@ does not skip replays: it inserts the analytics `events` row only if absent
 (tenant-scoped `(tenant_id, event_id)` id), so a replay backfills events the
 analytics API is missing and is a no-op (`analytics_events_duplicate_total`)
 for events already recorded.
+
+## Source reconciliation and source authority (Kyber operator)
+
+- `GET /v1/admin/kyber/connectors/sources?tenant_id=` lists every source of one
+  tenant with its connections, accounts and recorded rights. Without a tenant it
+  lists the sources Olympus runs for itself. A system that could not be read has
+  the status `unavailable` under `systems`, never shown as empty.
+- These routes are mounted without the connector switches. Once operator
+  authorization is enforced, an operator without the named capability gets `403`,
+  and changing a rule or key needs a fresh step-up.
+- A collector the tenant runs can say how it is doing. `silent` means its own
+  statement is overdue, `failing` that its last reads failed, `paused` that someone
+  paused it there. Aether cannot restart it: tell the tenant.
+- `GET /v1/admin/kyber/connectors/sources/reconciliation?tenant_id=&hours=24`
+  compares delivered evidence with the semantic facts made from it and changes
+  nothing. `facts_missing` should be 0. To store missing facts, run
+  `python scripts/backfill_semantic_facts.py` for the window, or turn on
+  `SEMANTIC_RECONCILER_ENABLED`, which does it on a schedule.
+- `/v1/admin/kyber/connectors/source-authority/rules` keeps the rules that decide
+  which source is believed when several contradict each other. A rule starts now
+  unless a time is given, and is closed rather than edited, so an answer for an
+  earlier time does not change. Two open rules of the same scope and start time
+  decide nothing (`ambiguous_rules`); close one.
+- `/v1/admin/kyber/connectors/source-authority/equivalence-keys` keeps the keys
+  that say which statements are about one occurrence. They are closed, like rules.
+- `GET /v1/admin/kyber/connectors/sources/operations?tenant_id=` shows what is
+  repeated, stuck, corrected or still to be cleaned up, and what rests on each
+  source. Kyber shows the same on **System Sources**. Look first at
+  `dead_letter` in the event outbox, `drift` in provider syncs, `blocked` in the
+  clean-up and `graph_shows_replaced`, which should be 0. If it is not, replay the
+  window: a replay restates the corrected report.
+- `?as_of=` on `/sources` answers from daily snapshots. They exist from the day
+  `AETHER_SOURCE_SNAPSHOTS_ENABLED` was turned on and are never filled in later.
+  A day on which one system could not be read is tried again each hour and
+  otherwise left out, so a broken store never looks like removed sources. A
+  workspace that removed its last source keeps an empty day from then on.
 
 ## Ingestion Funnel Observability & SDK Version Tiers (WS-E)
 

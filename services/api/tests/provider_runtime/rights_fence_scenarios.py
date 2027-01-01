@@ -246,3 +246,29 @@ ALL = (
     a_write_after_a_committed_revocation_is_denied,
     no_record_is_retained_after_revocation_returns,
 )
+
+
+async def accounts_sharing_a_native_id_keep_one_record_each(env: Env) -> None:
+    """Concurrent deliveries of the same native id: one row per account, never one for both."""
+    grant = await env.grant()
+    other = f"{ACCOUNT}-2"
+
+    def record(account: str):
+        return make_raw_record(
+            provider_identity=env.provider, provider_record_id="order-shared",
+            provider_record_type="order", tenant_id=env.tenant, connection_id=env.connection,
+            account_id=account, stream_id="orders", payload={"id": "order-shared"},
+        )
+
+    store = env.store(FencedAdmission(grant, grant_service=env.service))
+    outcomes = await asyncio.wait_for(asyncio.gather(*(
+        store.ingest([record(account)]) for account in (ACCOUNT, other) * 4
+    )), 30)
+    assert sum(was_new for ((_stored, was_new),) in outcomes) == 2
+    assert {stored.account_id for ((stored, _new),) in outcomes} == {ACCOUNT, other}
+    assert len({stored.record_id for ((stored, _new),) in outcomes}) == 2
+    assert await env.rows() == 2
+    for ((stored, _new),) in outcomes:
+        row = await BronzeRepository("provider_records").find_provider_raw(
+            env.tenant, stored.record_id)
+        assert row is not None and row["payload"]["account_id"] == stored.account_id

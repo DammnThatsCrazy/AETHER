@@ -20,7 +20,7 @@ three and describe each source in a small mapping.
 
 The example pack includes 28 public reads, 314 starter mappings across 233 source names,
 16 experimental account history readers, seven blockchain readers, three live
-trade streams, account snapshots for nine venues, one payment history reader,
+trade streams and one liquidation stream not yet read live, account snapshots for ten venues, one payment history reader,
 23 detailed fixture mappings
 and a two-report relationship example. OpenAPI, GraphQL and SQL sources use
 a plan you draft or write yourself. The MCP tool names and fixture
@@ -347,6 +347,10 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --plan custom
 ```
 
 The check reads the configured sources and may consume provider quota.
+A public reader waits up to 30 seconds when its source asks for a pause, tries
+three times and then reports the limit. GitHub often refuses anonymous reads of
+its security advisories from shared addresses: set `GITHUB_ADVISORIES_TOKEN` to
+a token without any permission. Only that reader sends it, only to GitHub.
 It sends nothing to Aether. It prints counts and fixed status codes.
 Only `ok` for every source returns exit code zero. An `empty` source
 returned no rows. For `review`, check missing units and overlapping
@@ -780,6 +784,20 @@ python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health d
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health demo.sqlite3 --resume openai_agents_sdk
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --checkpoint demo.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --hours 12 --recheck
 ```
+
+Aether cannot look at a collector that you run. Without more, a stopped one
+looks like a source where nothing happened. Let it say how it is doing:
+
+```bash
+python examples/mcp/workflow.py --plan PLAN --health STATE --report-health --expect-every 7200
+```
+
+`--report-health` also works with a sending `--checkpoint` run. Aether keeps
+the newest statement of each stream: state, times and counts, no rows and no
+error texts. It shows in your source list, and turns `silent` when no new
+statement arrives within `--expect-every` seconds (one day by default).
+Remove a collector you took down with
+`DELETE /v1/observability/mcp/collector-health/{integration_id}`.
 
 Health reads the local file. A nonzero exit flags failed, stale or
 behind-schedule active sources. Pause applies between windows. Read

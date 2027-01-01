@@ -74,11 +74,12 @@ def register_semantic_replay_handler() -> None:
         status = result.get("status")
         await ctx.emit_event(
             "semantic.replay.progress",
-            {"replay_job_id": replay_job_id, **{k: result.get(k) for k in ("status", "scanned", "replayed", "skipped")}},
+            {"replay_job_id": replay_job_id, **{k: result.get(k) for k in ("status", "scanned", "replayed", "skipped", "failed")}},
         )
         if status == "completed":
             return JobOutcome(status="succeeded", result=result)
-        if status in ("paused", "cancelled"):
+        if status in ("partial", "paused", "cancelled"):
+            # partial: some rows failed and are listed in the result.
             # Operator-controlled early stop: the run did real durable work and
             # stopped on request; a resume enqueues a fresh job from the cursor.
             return JobOutcome(status="partially_succeeded", result=result)

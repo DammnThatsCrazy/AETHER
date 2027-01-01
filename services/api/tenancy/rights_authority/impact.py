@@ -197,8 +197,12 @@ def compute_rights_impact(
                 f"{dimension} derived from {grant_id or artifact_ref or '?'} — "
                 f"recompute_or_delete after verified source deletion"
             )
+        # One row per grant and dimension: revoking twice, or through two routes,
+        # must not list the same work twice.
+        identity = {"impact_id": f"rimp_{grant_id}_{dimension}"} if grant_id and not artifact_ref else {}
         items.append(
             RightsImpactItem(
+                **identity,
                 tenant_id=tenant_id,
                 grant_id=grant_id,
                 artifact_ref=artifact_ref,
@@ -250,6 +254,24 @@ async def persist_impact_items(items: list[RightsImpactItem]) -> list[str]:
         await repo.record(item.model_dump())
         recorded.append(item.impact_id)
     return recorded
+
+
+async def queue_revocation_impacts(items: list[RightsImpactItem], *, restate: bool = False) -> list[str]:
+    """Persist a revocation's impacts without undoing remediation already done.
+
+    A row that has left ``pending`` keeps its state. ``restate`` rewrites rows
+    still pending, for a caller that knows more (such as delivery evidence).
+    """
+    repo = await _impact_repository()
+    missing: list[RightsImpactItem] = []
+    for item in items:
+        stored = await repo.get(item.impact_id)
+        state = (stored or {}).get("remediation_state") or "pending"
+        if stored is None or (restate and state == "pending"):
+            missing.append(item)
+        item.remediation_state = state
+    await persist_impact_items(missing)
+    return [item.impact_id for item in items]
 
 
 async def list_pending_impacts(tenant_id: str, limit: int = 200) -> list[dict[str, Any]]:
@@ -351,7 +373,9 @@ async def revocation_pipeline(
     )
 
     # Step 3 — enqueue remediation (all stay pending; nothing executed here).
-    impact_ids = await persist_impact_items(items)
+    # The grant's revocation already queued these rows; restate them with the
+    # delivery evidence only this caller has.
+    impact_ids = await queue_revocation_impacts(items, restate=True)
 
     # Step 4 — re-evaluate generalized derivatives.
     recheck_ids: list[str] = []
@@ -401,7 +425,7 @@ async def revocation_pipeline(
 
     # Step 6 — anything not executed is unresolved.
     for item in items:
-        if item.remediation_state == "pending":
+        if item.remediation_state not in ("complete", "superseded"):
             unresolved.append(item.impact_id)
 
     return RevocationSummary(

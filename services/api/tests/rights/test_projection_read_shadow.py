@@ -181,14 +181,14 @@ async def test_enforce_export_stops_a_restricted_export(monkeypatch):
     monkeypatch.setenv(S.EXPORT.env_var, "enforce")
     with pytest.raises(S.RightsRestricted) as err:
         await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
-                               per_source={"src-a": 1, "src-b": 2},
+                               source_ids=_sources("src-a", "src-b"),
                                resolver=_Resolver(deny={"src-b"}), repo=_Repo())
     assert err.value.use == "export" and err.value.restricted == ["src-b"]
     await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
-                           per_source={"src-a": 1}, resolver=_Resolver(), repo=_Repo())
+                           source_ids=_sources("src-a"), resolver=_Resolver(), repo=_Repo())
     monkeypatch.setenv(S.EXPORT.env_var, "shadow")
     await S.enforce_export(tenant_id="t1", export_type="audit_log", job_id="j1", actor=None,
-                           per_source={"src-b": 1}, resolver=_Resolver(deny={"src-b"}), repo=_Repo())
+                           source_ids=_sources("src-b"), resolver=_Resolver(deny={"src-b"}), repo=_Repo())
 
 
 async def test_the_frame_route_schedules_the_shadow_without_changing_the_response(monkeypatch):
@@ -216,11 +216,11 @@ async def test_scheduled_shadow_runs_off_the_request(monkeypatch):
     assert calls == [{"tenant_id": "t1"}]
 
 
-async def test_export_decides_each_declared_source_with_its_own_gate(monkeypatch):
+async def test_export_decides_each_held_source_with_its_own_gate(monkeypatch):
     monkeypatch.setenv(S.EXPORT.env_var, "shadow")
     resolver, repo = _Resolver(deny={"src-b"}), _Repo()
     out = await S.shadow_export(tenant_id="t1", export_type="audit_log", artifact_id="art-1",
-                                actor=None, per_source={"src-a": 3, "src-b": 1},
+                                actor=None, source_ids=_sources("src-a", "src-b"),
                                 resolver=resolver, repo=repo)
     assert out["would_restrict"] == ["src-b"]
     request = resolver.requests[0]
@@ -235,7 +235,7 @@ async def test_the_export_gate_is_independent_of_the_projection_gate(monkeypatch
     monkeypatch.setenv(S.EXPORT.env_var, "off")  # projection gate is shadow (fixture)
     resolver = _Resolver()
     out = await S.shadow_export(tenant_id="t1", export_type="x", artifact_id="a", actor=None,
-                                per_source={"src-a": 1}, resolver=resolver, repo=_Repo())
+                                source_ids=_sources("src-a"), resolver=resolver, repo=_Repo())
     assert out["mode"] == "off" and resolver.requests == []
 
 

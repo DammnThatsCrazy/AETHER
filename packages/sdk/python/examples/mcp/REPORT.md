@@ -39,7 +39,7 @@ The verification run used local Aether services throughout.
 | Databases | SQLite, DuckDB and a local PostgreSQL 16 server. The reader refused deletes, stacked statements and a function that tried to write. |
 | Streams | Live samples of 50 public trades from each of three venues. Local servers exercised gaps, reconnects and changed records. |
 | Source changes | A changed row became a linked correction. A column that changed type stopped the source before submission. |
-| Rate limits | Reads wait for a short `Retry-After` and otherwise stop the window for a later run. Tested with simulated responses. |
+| Rate limits | Reads wait for a short `Retry-After` and otherwise stop the window for a later run. The public readers do the same. Tested with simulated responses. |
 | Wallet history | Public protocol and burn address samples yielded 25 Bitcoin, 3 Solana, 46 Ethereum, 7 Base, 2 Optimism, 7 Arbitrum and 3 Polygon records. These snapshots used different windows. They cannot rank chains or establish account ownership. |
 | History integrity | Replayed all 93 observations against an isolated API. No second graph mutations were queued. Tests also exercised missing and changed reports, late arrivals and independent count controls. |
 | Financial interpretation | The wallet investigation returned seven unit-separated flow groups for a simulated local wallet binding. Shared references require a common participant. Contradictory roles and incompatible units are surfaced. |
@@ -130,7 +130,7 @@ operator-managed process.
 | Kraken, Coinbase, Binance, KuCoin, Gemini and Hyperliquid examples | Six synthetic fills include explicit fee assets. SDK mapping, API ingestion, duplicate replay, projection and cost reads are exercised together. |
 | Alpaca, Binance and OKX | Simulated equity fills and spot trades. Side and exact quantity are preserved. OKX fees use the cost sign convention. |
 | Gemini, Bitget, KuCoin, Gate, Deribit and dYdX | Simulated fills. Request signing follows each venue's documentation and has never been accepted by a live account. |
-| Position and balance snapshots | Simulated responses at nine venues. Field names come from public documentation. Only an empty Hyperliquid account was read live. |
+| Position and balance snapshots | Simulated responses at ten venues. Field names come from public documentation. Only an empty Hyperliquid account was read live. |
 | Stripe events | Simulated events. Requires a restricted read key. |
 | Bybit and Hyperliquid | Simulated linear and perpetual executions. Hyperliquid includes closed P&L and fee currency. Bybit commission units remain unresolved. |
 | Other account examples | Example field mappings only. Do not assume fee, lifecycle or historical coverage. |
@@ -296,7 +296,8 @@ causal inference or authorization decision is made.
 
 The latest public run returned data from 27 of 28 readers. GitHub refused the
 advisories request from the test network. That reader worked in the earlier
-run described below.
+run described below. It now accepts a GitHub token, which the weekly check
+uses. That has not run yet.
 
 The earlier rerun used new responses from the 28 public readers. All 92 records
 were accepted in an isolated tenant. Repeating them queued no new records.

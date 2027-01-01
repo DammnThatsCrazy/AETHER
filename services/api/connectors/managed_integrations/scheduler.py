@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Protocol
+from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Iterable, Optional, Protocol
 
 from shared.temporal.instant import coerce_utc_lenient
 
@@ -70,6 +70,9 @@ class _ActivationResolverLike(Protocol):
 
 # Actor recorded on every executor transition the scheduler drives.
 _SCHEDULER_ACTOR = "reconcile-scheduler"
+
+#: Registrations read at a time; a sweep reads every page.
+SWEEP_PAGE = 200
 
 
 def _utc_now() -> datetime:
@@ -161,6 +164,25 @@ def _summary_entry(view: Any) -> dict[str, Any]:
     }
 
 
+def _remediation(changes: Iterable[dict]) -> set[tuple[str, str, str]]:
+    """What a plan does and why, so that two plans for one problem compare equal."""
+    return {
+        (str(c.get("action")), str(c.get("target_ref")), str(c.get("reason") or ""))
+        for c in changes
+    }
+
+
+async def _every_registration(mi_repo: Any, tenant_id: Optional[str]) -> AsyncIterator[dict]:
+    after = ""
+    while True:
+        page = await mi_repo.sweep_page(after=after, tenant_id=tenant_id, limit=SWEEP_PAGE)
+        for row in page:
+            yield row
+        if len(page) < SWEEP_PAGE:
+            return
+        after = str(page[-1]["managed_integration_id"])
+
+
 def _outcome_entry(mi: str, outcome: Any) -> dict[str, Any]:
     """One execution outcome record for the pass summary (all §34 run facts)."""
     return {
@@ -221,13 +243,17 @@ async def run_scheduler_pass(
     executor's default — no admitted authority — fails closed into
     ``blocked`` + ActionRequired). ``tenant_filter`` scopes the sweep to one
     tenant. ``activation_resolver`` is the runtime authority seam (the durable
-    resolver by default; tests may inject a static decision). The sweep covers
-    one page of the registration list (limit 200); pagination is left to the
-    caller's cadence.
+    resolver by default; tests may inject a static decision). The sweep reads
+    every registration, page by page in key order.
+
+    Drift that persists is planned once. A later pass that finds the same
+    problem keeps the plan it already has, whatever became of it; a new plan is
+    made when the problem changes, when it went away and came back, or when
+    execution was granted since (the resting plan is superseded).
 
     Returns the pass summary with keys ``integrations_scanned``,
     ``skipped_inactive``, ``skipped_fresh``, ``reconcile_results`` (by managed
-    integration), ``plans_created``, ``execution_outcomes`` and ``errors`` —
+    integration), ``plans_created``, ``plans_kept``, ``execution_outcomes`` and ``errors`` —
     always an honest report, never fabricated success.
     """
     from connectors.managed_integrations.change_planning import build_plan, with_status
@@ -256,6 +282,7 @@ async def run_scheduler_pass(
         "skipped_fresh": 0,
         "reconcile_results": {},
         "plans_created": [],
+        "plans_kept": 0,
         "execution_outcomes": [],
         "errors": [],
     }
@@ -269,10 +296,8 @@ async def run_scheduler_pass(
 
     mi_repo = get_managed_integration_repository()
     run_repo = get_reconcile_run_repository()
-    rows = await mi_repo.list(tenant_id=tenant_filter)
-    summary["integrations_scanned"] = len(rows)
-
-    for row in rows:
+    async for row in _every_registration(mi_repo, tenant_filter):
+        summary["integrations_scanned"] += 1
         mi = str(row["managed_integration_id"])
         tenant_id = str(row["tenant_id"])
         environment_id = str(row["environment_id"])
@@ -357,8 +382,26 @@ async def run_scheduler_pass(
                 # No deterministic remediation; the drift stays surfaced by
                 # the persisted reconcile run (review/action, not silent skip).
                 continue
+            change_sets = get_change_set_repository()
+            if row.get("last_reconcile_result") == "actionable_drift":
+                held = await change_sets.latest_for_integration(tenant_id, environment_id, mi)
+                if held is not None and _remediation(held["changes"]) == _remediation(
+                    c.model_dump(mode="json") for c in candidate.changes
+                ):
+                    if not (
+                        held["status"] == "planned"
+                        and candidate.risk.automation_allowed
+                        and decision.can("execute")
+                    ):
+                        summary["plans_kept"] += 1
+                        continue
+                    await change_sets.update_status(
+                        tenant_id=tenant_id, environment_id=environment_id,
+                        changeset_id=held["changeset_id"], status="superseded",
+                        superseded_at=instant, at=instant,
+                    )
             planned = with_status(candidate, "planned", now=instant)
-            await get_change_set_repository().create(planned)
+            await change_sets.create(planned)
             summary["plans_created"].append(planned.changeset_id)
             if not planned.risk.automation_allowed:
                 # §39: no automation authority for this risk class — the plan
@@ -403,7 +446,11 @@ async def run_scheduler_pass(
 
 
 async def _scheduler_loop(
-    *, registry: Optional[Any], interval_seconds: Optional[int]
+    *,
+    registry: Optional[Any],
+    interval_seconds: Optional[int],
+    evidence_loader: Optional[Any] = None,
+    register_missing: Optional[Callable[[], Awaitable[int]]] = None,
 ) -> None:
     """One supervised scheduler loop: self-stopping, never overlapping passes.
 
@@ -437,8 +484,17 @@ async def _scheduler_loop(
                 logger.info("connector discovery: %s capabilities detected", detected)
         except Exception as exc:
             logger.warning("connector discovery scan failed: %s", type(exc).__name__)
+        if register_missing is not None:
+            try:
+                added = await register_missing()
+                if added:
+                    logger.info("reconcile scheduler: %s integration(s) registered", added)
+            except Exception as exc:  # noqa: BLE001 - known integrations still reconcile
+                logger.warning("integration registration failed: %s", type(exc).__name__)
         try:
-            summary = await run_scheduler_pass(registry=registry)
+            summary = await run_scheduler_pass(
+                registry=registry, evidence_loader=evidence_loader
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - one bad pass must not kill the loop
@@ -468,6 +524,8 @@ def build_reconcile_scheduler_coro(
     *,
     registry: Optional[Any] = None,
     interval_seconds: Optional[int] = None,
+    evidence_loader: Optional[Any] = None,
+    register_missing: Optional[Callable[[], Awaitable[int]]] = None,
 ) -> Callable[[], Awaitable[None]]:
     """Return a zero-arg factory; each call yields a FRESH scheduler coroutine.
 
@@ -477,7 +535,12 @@ def build_reconcile_scheduler_coro(
     (and restart) the loop safely. ``registry`` (the §36 actuator registry to
     execute with) and ``interval_seconds`` (override of the
     ``scheduler_interval_seconds`` flag) are captured at build time.
+
+    The authorities the plane observes are handed in, never imported:
+    ``register_missing`` runs before each pass and ``evidence_loader`` supplies
+    each integration's state (see :func:`run_scheduler_pass`).
     """
     return lambda: _scheduler_loop(
-        registry=registry, interval_seconds=interval_seconds
+        registry=registry, interval_seconds=interval_seconds,
+        evidence_loader=evidence_loader, register_missing=register_missing,
     )

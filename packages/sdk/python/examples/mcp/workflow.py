@@ -12,7 +12,9 @@ from pathlib import Path
 from aether_agentic.feed_workflows import (
     check_graph_plan, discover, instant, intervals, read_source, require_submission_identity, resource_pages, session_for, template,
 )
-from aether_agentic.feed_sync import connector_status, sync_windows, validate_receipt
+from aether_agentic.feed_sync import (
+    COLLECTOR_HEALTH_PATH, collector_health, connector_status, sync_windows, validate_receipt,
+)
 from aether_agentic.mcp_feed import MCP_OBSERVATIONS_PATH
 from aether_agentic.public_feeds import PUBLIC_SOURCES
 
@@ -24,6 +26,21 @@ def snapshots(path, at):
             item = json.loads(line)
             if instant(item["captured_at"]) <= cutoff and instant(item["report"]["observed_at"]) <= cutoff:
                 yield item
+
+
+def aether():
+    import httpx
+
+    url = os.environ["AETHER_API"]
+    if not url.startswith("https://"):
+        raise ValueError("use HTTPS for Aether")
+    return httpx.AsyncClient(base_url=url, headers={"Authorization": "Bearer " + os.environ["AETHER_KEY"]}, timeout=30)
+
+
+async def report_health(api, checkpoint, cases, expected_every):
+    response = await api.post(COLLECTOR_HEALTH_PATH, json=collector_health(
+        checkpoint, cases, tenant=os.environ["AETHER_TENANT"], expected_every=expected_every))
+    response.raise_for_status()
 
 
 async def run(args):
@@ -131,6 +148,9 @@ async def run(args):
         statuses = connector_status(args.health, cases, pause=args.pause, resume=args.resume,
                                     accept_schema=args.accept_schema)
         print(json.dumps(statuses, indent=2))
+        if args.report_health:
+            async with aether() as api:
+                await report_health(api, args.health, cases, args.expect_every)
         return int(any(not item["paused"] and (item["failures"] or item["through"] != item["target"]
                    or item["seconds_since_check"] > args.stale_after) for item in statuses))
     if args.send and any(c["reader"] == "fixture" for c in cases.values()):
@@ -143,14 +163,7 @@ async def run(args):
     async with AsyncExitStack() as stack:
         api = saved = None
         if args.send:
-            import httpx
-
-            url = os.environ["AETHER_API"]
-            if not url.startswith("https://"):
-                raise ValueError("use HTTPS for Aether")
-            api = await stack.enter_async_context(httpx.AsyncClient(
-                base_url=url, headers={"Authorization": "Bearer " + os.environ["AETHER_KEY"]}, timeout=30,
-            ))
+            api = await stack.enter_async_context(aether())
         if args.snapshot:
             fd = os.open(args.snapshot, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             saved = stack.enter_context(os.fdopen(fd, "w"))
@@ -222,7 +235,7 @@ async def run(args):
                 if args.checkpoint:
                     left, right = args.backfill
                     statuses = await sync_windows(
-                        args.checkpoint, cases, collect, tenant=tenant, destination=url if api else None,
+                        args.checkpoint, cases, collect, tenant=tenant, destination=os.environ["AETHER_API"] if api else None,
                         base=args.plan.parent, start=instant(left),
                         stop=datetime.now(timezone.utc)-timedelta(seconds=args.lag) if right == "now" else instant(right),
                         hours=args.hours, overlap_seconds=args.overlap_seconds, audit=True, recheck=args.recheck,
@@ -231,6 +244,12 @@ async def run(args):
                     for status in statuses:
                         print(json.dumps(status), file=sys.stderr, flush=True)
                     failed = any(s["state"] not in {"current", "paused"} for s in statuses)
+                    if args.report_health:
+                        try:
+                            await report_health(api, args.checkpoint, cases, args.expect_every)
+                        except Exception as exc:  # Collecting goes on. Aether shows the collector as silent.
+                            print(json.dumps({"health_report": "failed", "error": type(exc).__name__}),
+                                  file=sys.stderr, flush=True)
                 else:
                     for window in windows:
                         for name, case in cases.items():
@@ -276,6 +295,10 @@ def main():
     schedule = parser.add_mutually_exclusive_group()
     parser.add_argument("--checkpoint", type=Path, help="private local sync state for --backfill")
     parser.add_argument("--health", type=Path, help="inspect an existing checkpoint without contacting providers")
+    parser.add_argument("--report-health", action="store_true",
+                        help="tell Aether the state of this collector, with --health or a sending --checkpoint run")
+    parser.add_argument("--expect-every", type=int, default=86400, metavar="SECONDS",
+                        help="after this long without a health report Aether shows the collector as silent")
     parser.add_argument("--pause", metavar="SOURCE")
     parser.add_argument("--resume", metavar="SOURCE")
     parser.add_argument("--accept-schema", metavar="SOURCE", help="accept a reviewed source schema change")
@@ -293,6 +316,8 @@ def main():
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--send", action="store_true")
     args = parser.parse_args()
+    if args.report_health and not (args.health or (args.checkpoint and args.send)):
+        parser.error("use --report-health with --health, or with --checkpoint and --send")
     if args.health and (not args.plan or args.send or args.watch or args.backfill or args.snapshot or args.subscribe or args.checkpoint):
         parser.error("use --health only with --plan and optional --pause or --resume")
     if args.operation and not ((args.openapi or args.graphql) and args.provider and args.env):

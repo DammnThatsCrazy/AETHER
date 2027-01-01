@@ -558,3 +558,27 @@ async def test_commerce_order_with_order_ref_reaches_the_payment_ledger():
         (r or {}).get("revisionId") == (event.event_revision_id or event.event_id)
         for r in revisions
     )
+
+
+@pytest.mark.parametrize("withdrawn", [None, "analytics", "personalization"])
+async def test_a_provider_event_needs_every_purpose_its_type_declares(monkeypatch, withdrawn):
+    from dataclasses import replace
+
+    from config.settings import settings
+    from ingestion.ingestion import validation
+
+    asked = []
+
+    async def consent(*, subject_id, purpose, **_kw):
+        asked.append((subject_id, purpose))
+        return (False, "consent_revoked") if purpose == withdrawn else (True, None)
+
+    monkeypatch.setattr(validation, "evaluate_consent", consent)
+    monkeypatch.setattr(settings, "consent_authority", replace(
+        settings.consent_authority, authoritative_consent_enforcement_enabled=True))
+    monkeypatch.setattr(settings, "ingress_consent", replace(
+        settings.ingress_consent, provider_runtime_consent_enforcement_enabled=True))
+    event = _event(subject_id="person-1").model_copy(update={"event_type": "offer_exposed"})
+    assert await EventBridge()._consent_allows("tenant-1", event) is (withdrawn is None)
+    expected = [("person-1", "analytics"), ("person-1", "personalization")]
+    assert asked == (expected[:1] if withdrawn == "analytics" else expected)

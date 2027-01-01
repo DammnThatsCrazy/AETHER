@@ -236,3 +236,25 @@ def test_projection_stamps_are_order_independent():
     assert one.input_fact_count == 2
     assert one.input_watermark == datetime(2026, 11, 21, tzinfo=timezone.utc)
     assert stamp_projection("commerce360.product", "1", facts[:1], computed_at=at).input_fact_digest != one.input_fact_digest
+
+
+def test_a_provider_fact_names_its_event_connection_revision_and_rights_source():
+    fact = fact_from_provider_event(_provider(
+        "commerce.order.created", {"order_id": "1"}, context={"connection_id": "c1"}, source_revision_key="v2",
+        observation_envelope={"rights": {"source_id": "provider-account:c1"}}))
+    origin = fact.provenance
+    assert (origin.event_id, origin.connection_id, origin.revision, origin.rights_source) == (
+        "evt-commerce.order.created", "c1", "v2", "provider-account:c1")
+    assert fact.wire()["provenance"]["rightsSource"] == "provider-account:c1"
+    # The way back is not part of the identity: the same record stays one fact.
+    assert fact.fact_id == fact_from_provider_event(_provider("commerce.order.created", {"order_id": "1"})).fact_id
+
+
+def test_only_a_server_marked_report_names_a_financial_source():
+    properties = {"mcpFeed": {"provider": "kraken", "integration_id": "account-1-balances", "record_id": "a" * 64},
+                  "sourceRights": {"source_id": "financial_account:1"}}
+    claimed = fact_from_sdk_event(_sdk("agent_activity_observed", properties)).provenance
+    assert (claimed.provider, claimed.connection_id, claimed.rights_source) == (None, None, None)
+    marked = fact_from_sdk_event(_sdk("agent_activity_observed", properties, validated_mcp_feed=True)).provenance
+    assert (marked.provider, marked.connection_id, marked.rights_source, marked.event_id) == (
+        "kraken", "account-1-balances", "financial_account:1", "msg-agent_activity_observed")

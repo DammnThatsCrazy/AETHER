@@ -27,6 +27,9 @@ from shared.intelligence_projections.generated_registry import (
     INTELLIGENCE_PROJECTIONS_CONTRACT_VERSION,
 )
 from shared.intelligence_projections.provider import IntelligenceProjectionProvider
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.source360")
 
 PROJECTION_ID = "source360"
 OUTPUT_SECTIONS: tuple[str, ...] = tuple(
@@ -308,8 +311,7 @@ class Source360Provider(IntelligenceProjectionProvider):
             )
 
         if request.asOf is not None:
-            reason = "historical_source_snapshot_unavailable"
-            sections = _unknown_sections(reason)
+            sections, reason = await self._historical_sections(request)
             return _result(
                 request,
                 context,
@@ -644,6 +646,62 @@ class Source360Provider(IntelligenceProjectionProvider):
             page=page,
             degraded_reasons=sorted(set(warnings)),
         )
+
+    async def _historical_sections(
+        self, request: ProjectionRequest,
+    ) -> tuple[list[ProjectionSection], str]:
+        """Connection states from the last daily source snapshot at or before ``asOf``.
+
+        Only the connection lifecycle has a history. Everything else stays unknown,
+        and without a snapshot nothing is inferred from today's connections.
+        """
+        from connectors.integrations.source_operations import inventory_as_of
+
+        subject = request.subject
+        as_of = _parse_timestamp(request.asOf)
+        kept = None
+        if as_of is not None:
+            try:
+                kept = await inventory_as_of(request.tenantId, as_of)
+            except Exception as exc:  # noqa: BLE001 - a read gap is reported, never hidden
+                logger.warning("source snapshot read failed: %s", type(exc).__name__)
+        if kept is None:
+            reason = "historical_source_snapshot_unavailable"
+            return _unknown_sections(reason), reason
+        found = [
+            {
+                "connectionId": item["connection_id"],
+                "providerIdentity": f"{item['provider']}.{item['capability']}",
+                "state": item["state"],
+                "lastActivityAt": item["last_activity_at"],
+            }
+            for item in kept["items"]
+            if item["system"] == "provider_connection"
+            and subject.id == (
+                item["connection_id"] if subject.kind == "connection"
+                else f"{item['provider']}.{item['capability']}"
+            )
+        ]
+        reason = "historical_source_state_limited_to_connections"
+        sections = [section for section in _unknown_sections(reason) if section.id != "state"]
+        sections.append(
+            ProjectionSection(
+                id="state",
+                state=(
+                    "missing" if not found and kept["complete"]
+                    else "available" if kept["complete"] else "degraded"
+                ),
+                title="Source lifecycle state",
+                content={
+                    "subject": {"kind": subject.kind, "id": subject.id},
+                    "asOf": kept["as_of"],
+                    "snapshotTakenAt": kept["taken_at"],
+                    "lifecycleRecords": found,
+                },
+                warnings=[reason],
+            )
+        )
+        return sections, reason
 
     async def _safe_connections(self, request: ProjectionRequest) -> SourceRowsRead:
         try:

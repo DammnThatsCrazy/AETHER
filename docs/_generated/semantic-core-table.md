@@ -105,8 +105,12 @@ Canonical semantic core: every fact Aether records, whatever its source, is one 
 | `fact.tenant_id` | string | tenant_internal | Owning tenant. |
 | `object.ref` | entity_ref | tenant_internal | What the action was performed on. |
 | `provenance.account_id` | string | tenant_internal | Provider account the fact came from. |
+| `provenance.connection_id` | string | tenant_internal | Connection or collector that brought the source record in. Two connections to one provider stay apart. |
+| `provenance.event_id` | string | tenant_internal | Canonical Bronze event the fact was interpreted from. |
 | `provenance.provider` | string | public | Provider family for provider facts. |
 | `provenance.registry_version` | string | public | Semantic core contract version that interpreted the fact. |
+| `provenance.revision` | string | tenant_internal | Revision of the source record, when the source has revisions. |
+| `provenance.rights_source` | string | tenant_internal | Data-rights source that governed the record when it was admitted. Use today is decided by the current grant, not by this value. |
 | `provenance.source_event_type` | string | public | Source event type the fact was interpreted from. |
 | `provenance.source_record_id` | string | tenant_internal | Exact source record (SDK message id or Bronze record id). |
 | `provenance.source_type` | enum | public | sdk, provider, import, webhook, mcp or cli. |

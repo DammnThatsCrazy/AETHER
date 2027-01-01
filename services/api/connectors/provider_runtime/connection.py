@@ -122,6 +122,32 @@ class ProviderConnectionRepository(BaseRepository):
         )
         return [dict(row) for row in rows]
 
+    async def unregistered(self, registry: Any, *, limit: int) -> list[dict[str, Any]]:
+        """Connections with no ``managed_integrations`` row. Never loads credentials."""
+        pool = await self._ensure_pool()
+        if pool is None:
+            return [
+                {"id": key, "tenant_id": row.get("tenant_id"),
+                 "provider_identity": row.get("provider_identity"),
+                 "environment": (row.get("config") or {}).get("environment")}
+                for key, row in sorted(self._store.items())
+                if row.get("connection_id") == key and await registry.get_by_key(key) is None
+            ][:limit]
+        await self._ensure_table()
+        await registry.get_by_key("")  # makes sure its table exists
+        rows = await pool.fetch(
+            """
+            SELECT c.id, c.tenant_id, c.data->>'provider_identity' AS provider_identity,
+                   c.data->'config'->>'environment' AS environment
+              FROM provider_connections c
+             WHERE c.id = c.data->>'connection_id' AND c.tenant_id = c.data->>'tenant_id'
+               AND NOT EXISTS (SELECT 1 FROM managed_integrations m WHERE m.managed_integration_id = c.id)
+             ORDER BY c.id LIMIT $1
+            """,
+            limit,
+        )
+        return [dict(row) for row in rows]
+
     async def list_for_tenant(
         self, tenant_id: str, *, limit: int = 100
     ) -> list[ProviderConnection]:

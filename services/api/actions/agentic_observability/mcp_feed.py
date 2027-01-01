@@ -1,8 +1,9 @@
 """Bounded MCP reports. Feed attribution is independent of actor authority."""
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
@@ -112,6 +113,51 @@ class MCPFeedObservation(BaseModel):
         return self
 
 
+def feed_rights_source(integration_id: str) -> str:
+    """The data-rights source of a collector that runs at the tenant and sends its reports here."""
+    return f"financial_feed:{integration_id}"
+
+
+def account_rights_source(connection: str) -> str:
+    """The data-rights source of an account that Aether reads itself."""
+    return f"financial_account:{connection}"
+
+
+def account_feed(connection: str, source: str) -> str:
+    """The feed name of one source that Aether reads from a connected account."""
+    return f"account-{connection[:16]}-{source}"
+
+
+def financial_report(payload: Mapping[str, Any]) -> dict | None:
+    """The report inside a stored event, or None when the event is no financial report.
+
+    Only ``source``, which the server sets, makes an event one. The properties of an SDK event are its
+    sender's own, so a report found there is a claim and decides nothing.
+    """
+    properties = payload.get("properties")
+    feed = properties.get("mcpFeed") if isinstance(properties, dict) else None
+    return feed if payload.get("source") == "agentic_observability" and isinstance(feed, dict) else None
+
+
+def stored_rights_source(payload: dict, connections: Iterable[str] = ()) -> str | None:
+    """Which source governs a stored financial report, or None when the event is no such report.
+
+    ``connections`` are the tenant's accounts, disconnected ones included (``known_accounts``). A report from before the
+    stamp names its account only through its feed, so without them it would look
+    like a collector of the tenant's own.
+    """
+    feed = financial_report(payload)
+    if feed is None:
+        return None
+    stamp = payload["properties"].get("sourceRights")
+    named = stamp.get("source_id") if isinstance(stamp, dict) else None
+    if named:
+        return str(named)
+    name = str(feed.get("integration_id") or "")
+    account = next((item for item in connections if name.startswith(account_feed(item, ""))), None)
+    return account_rights_source(account) if account else feed_rights_source(name)
+
+
 def payload_intact(row: dict) -> bool:
     """Verify the persisted receipt content only. A matching digest grants no source authority."""
     from ingestion.ingestion.bronze_bulk import _payload_bytes_and_hash
@@ -142,6 +188,21 @@ async def read_report(tenant_id: str, event_id: str) -> tuple[MCPFeedObservation
         if not await subject.exists_in(tenant_id) or not await subject.permits_link(tenant_id):
             return None
     return report, row["received_at"]
+
+
+async def corrected_reports(tenant_id: str, report: MCPFeedObservation, event_id: str) -> set[str]:
+    """Receipts about the same record that its connector later replaced, this one included if it was."""
+    from actions.agentic_observability.financial_analytics import superseded
+    from repositories.lake import BronzeRepository
+
+    records = [item for item in (report.record_id, report.supersedes_record_id) if item]
+    rows = await BronzeRepository("sdk_events").find_feed_page(tenant_id, corrects=records, limit=100)
+    known = [(row["event_id"], MCPFeedObservation.model_validate(row["payload"]["properties"]["mcpFeed"]),
+              row["received_at"]) for row in rows if payload_intact(row)]
+    if event_id not in {item[0] for item in known}:
+        # It corrects nothing, so every correction of it came later.
+        known.append((event_id, report, "0001-01-01T00:00:00+00:00"))
+    return superseded(known)
 
 
 def evidence_summary(report: MCPFeedObservation, received_at: str) -> dict:

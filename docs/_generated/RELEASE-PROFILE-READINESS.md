@@ -68,7 +68,7 @@ A release profile is only as ready as its weakest **required** capability. The d
 - payment-rail-observability: implementation state RUNTIME_INTEGRATED is below the VERIFIED floor
 - payment-rail-observability: open repository work: complete repository-controlled verification + hardening
 - reconciled-control-plane: implementation completion 80% (< 100% of in-scope repository controls for the Program A+B plus first Program C slice)
-- reconciled-control-plane: open repository work: Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
+- reconciled-control-plane: open repository work: Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
 - stablecoin-intelligence: implementation completion 80% (< 100% of in-scope repository controls (migration-derived))
 - stablecoin-intelligence: implementation state RUNTIME_INTEGRATED is below the VERIFIED floor
 - stablecoin-intelligence: open repository work: complete repository-controlled verification + hardening
@@ -118,7 +118,7 @@ A release profile is only as ready as its weakest **required** capability. The d
 - payment-rail-observability: implementation state RUNTIME_INTEGRATED is below the VERIFIED floor
 - payment-rail-observability: open repository work: complete repository-controlled verification + hardening
 - reconciled-control-plane: implementation completion 80% (< 100% of in-scope repository controls for the Program A+B plus first Program C slice)
-- reconciled-control-plane: open repository work: Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
+- reconciled-control-plane: open repository work: Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler; Program D — recovery, continuity and interruption reconciliation; Program E — operator command surface for governed transitions; Program F — security/scale review and credentialed staging proof; Program G — staged production activation with rollback evidence
 - stablecoin-intelligence: implementation completion 80% (< 100% of in-scope repository controls (migration-derived))
 - stablecoin-intelligence: implementation state RUNTIME_INTEGRATED is below the VERIFIED floor
 - stablecoin-intelligence: open repository work: complete repository-controlled verification + hardening

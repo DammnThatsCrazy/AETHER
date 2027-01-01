@@ -327,6 +327,28 @@ class ChangeSetRepository:
         )
         return _cs_from(dict(record)) if record is not None else None
 
+    async def latest_for_integration(
+        self, tenant_id: str, environment_id: str, managed_integration_id: str
+    ) -> Optional[dict]:
+        """The newest plan whose scope names this integration, if any."""
+        pool = await self._ensure()
+        if pool is None:
+            rows = [
+                r for r in self._store.values()
+                if r.get("tenant_id") == tenant_id and r.get("environment_id") == environment_id
+                and managed_integration_id in _parse_json(r.get("integration_scope"))
+            ]
+            return _cs_from(max(rows, key=lambda r: str(r.get("created_at") or ""))) if rows else None
+        record = await pool.fetchrow(
+            f"SELECT {_CHANGE_SET_COLUMNS} FROM change_sets "
+            "WHERE tenant_id = $1 AND environment_id = $2 AND integration_scope @> $3::jsonb "
+            "ORDER BY created_at DESC LIMIT 1",
+            tenant_id,
+            environment_id,
+            _json.dumps([managed_integration_id]),
+        )
+        return _cs_from(dict(record)) if record is not None else None
+
     async def list(
         self,
         *,

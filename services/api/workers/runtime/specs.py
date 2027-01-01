@@ -305,6 +305,11 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         return run_financial_account_loop()
 
+    def _source_snapshots() -> Coroutine[Any, Any, None]:
+        from connectors.integrations.source_operations import run_source_snapshot_loop
+
+        return run_source_snapshot_loop()
+
     def _rights_deletion_executor() -> Coroutine[Any, Any, None]:
         """Execute the deletions the Rights Authority retention seam schedules.
 
@@ -499,9 +504,10 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
 
         Closes the §32 loop on a cadence: stale managed integrations are
         reconciled, actionable drift is planned, and planned changes ride the
-        §34/§35 governed execution path with the default (fail-closed) actuator
-        registry — nothing auto-applies until authorities are admitted, and the
-        loop self-stops when the flags flip OFF. Rides the existing
+        §34/§35 governed execution path. The Provider Runtime is the one admitted
+        authority: it registers its connections, reports their state and can test
+        a failed one again for an approved change. Every other actuator still
+        fails closed. The loop self-stops when the flags flip OFF. Rides the existing
         ``maintenance`` role like the other single periodic loops; gated on the
         plane master switch AND the scheduler kill-switch (default OFF).
         """
@@ -509,7 +515,18 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             build_reconcile_scheduler_coro,
         )
 
-        return build_reconcile_scheduler_coro()()
+        from connectors.managed_integrations.actuators import registry_with_authorities
+        from connectors.provider_runtime.control_plane import (
+            ConnectionRecovery,
+            connection_evidence,
+            register_missing_connections,
+        )
+
+        return build_reconcile_scheduler_coro(
+            registry=registry_with_authorities({"provider_runtime_change": ConnectionRecovery()}),
+            evidence_loader=connection_evidence,
+            register_missing=register_missing_connections,
+        )()
 
     # ── specs (registration order mirrors the old lifespan start order) ───
 
@@ -684,6 +701,13 @@ def build_worker_specs(*, registry: Any, settings: Any) -> list[WorkerSpec]:
             name="financial_account_sync",
             factory=_financial_account_sync,
             enabled=lambda: bool(settings.agentic_observability.financial_account_sync_enabled),
+        ),
+        # Keeps one source inventory per workspace and day, so as-of reads have a past
+        # to show. Internal reads only. OFF unless AETHER_SOURCE_SNAPSHOTS_ENABLED.
+        WorkerSpec(
+            name="source_snapshots",
+            factory=_source_snapshots,
+            enabled=lambda: bool(settings.provider_runtime.source_snapshots_enabled),
         ),
         # Agent behavior snapshots, drift and Risk360 evidence assembly. Derived
         # caches only; OFF unless AETHER_AGENT_BEHAVIOR_JOBS_ENABLED. Not required:

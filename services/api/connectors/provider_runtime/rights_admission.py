@@ -34,11 +34,24 @@ _RAW_RETENTION_USE_BY_CLASS = {
 }
 
 
+_UNAVAILABLE_REASONS = frozenset(
+    {"authority_unavailable", "grant_lookup_failed", "grant_store_not_durable"}
+)
+
+
 class ProviderRawRightsDenied(RuntimeError):
     """A provider record has no current storage authorization for its rights-source class."""
 
     def __init__(self) -> None:
         super().__init__("provider raw record has no current rights admission")
+
+
+class ProviderRightsAuthorityUnavailable(ProviderRawRightsDenied):
+    """The rights authority could not be read, so nothing was decided.
+
+    Still a denial for every writer. A replay tells it apart from a refusal so
+    it retries the record instead of leaving it out.
+    """
 
 
 class ProviderRawRightsEvidence(BaseModel):
@@ -223,6 +236,8 @@ class ProviderRawRightsAdmission:
     @staticmethod
     def _deny(reason: str) -> None:
         metrics.increment("provider_raw_rights_denials_total", labels={"reason": reason})
+        if reason in _UNAVAILABLE_REASONS:
+            raise ProviderRightsAuthorityUnavailable()
         raise ProviderRawRightsDenied()
 
     def _source_id(self, record: RawProviderRecord) -> str:
@@ -326,6 +341,11 @@ class ProviderRawRightsAdmission:
             request, identity = _request_for_record(
                 record, self._source_id(record), stored.requested_use,
             )
+        except ProviderRawRightsDenied:
+            raise
+        except Exception:
+            self._deny("admission_evidence_invalid")
+        try:
             resolver, _grant_lookup = await self._authority()
             repo = getattr(resolver, "_repo", None)
             decision_row = await repo.get_for_tenant(
@@ -334,7 +354,7 @@ class ProviderRawRightsAdmission:
         except ProviderRawRightsDenied:
             raise
         except Exception:
-            self._deny("admission_evidence_invalid")
+            self._deny("authority_unavailable")
         if (
             stored.tenant_id != record.tenant_id
             or stored.source_id != request.source_id
@@ -386,6 +406,7 @@ __all__ = [
     "ProviderRawRightsAdmission",
     "ProviderRawRightsDenied",
     "ProviderRawRightsEvidence",
+    "ProviderRightsAuthorityUnavailable",
     "provider_account_source_id",
     "provider_source_id",
     "provider_stream_source_id",

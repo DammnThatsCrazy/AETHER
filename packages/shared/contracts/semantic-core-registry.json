@@ -388,6 +388,30 @@
       "description": "Provider account the fact came from."
     },
     {
+      "id": "provenance.connection_id",
+      "dataType": "string",
+      "sensitivity": "tenant_internal",
+      "description": "Connection or collector that brought the source record in. Two connections to one provider stay apart."
+    },
+    {
+      "id": "provenance.event_id",
+      "dataType": "string",
+      "sensitivity": "tenant_internal",
+      "description": "Canonical Bronze event the fact was interpreted from."
+    },
+    {
+      "id": "provenance.revision",
+      "dataType": "string",
+      "sensitivity": "tenant_internal",
+      "description": "Revision of the source record, when the source has revisions."
+    },
+    {
+      "id": "provenance.rights_source",
+      "dataType": "string",
+      "sensitivity": "tenant_internal",
+      "description": "Data-rights source that governed the record when it was admitted. Use today is decided by the current grant, not by this value."
+    },
+    {
       "id": "provenance.source_record_id",
       "dataType": "string",
       "sensitivity": "tenant_internal",

@@ -12,10 +12,15 @@ through ONE spine function (:func:`to_observation_view`) that:
    ``subject_id`` / ``actor_id`` become reachable ``user_id`` / ``agent_id``
    subjects that flat-key consumers previously dropped.
 
-Emission convergence (every publisher attaching an envelope) is deliberately
-DEFERRED to the family adapters / WS-B2/WS-B3 lanes — nothing here attaches an
-envelope, and ``services/api/ingestion/ingestion/batch.py`` / ``comms/ingest.py`` /
-``provider_runtime/bridge.py`` are untouched.
+Nothing here attaches an envelope. The publishers do, through the adapters in
+``ingestion/ingestion/adapters``: SDK batches, the provider bridge, replay, and
+the server paths (agent and financial reports, payment rails, messaging
+connectors, social imports).
+
+An envelope does not name everything the flat payload does. An SDK envelope has
+no session, and a provider envelope names its subject as the provider's customer
+id. So each field the envelope leaves out is read from the flat payload beside
+it, and turning envelopes on never hides a person or a provider from a reader.
 
 The view is lossy-safe by construction: every field is Optional and the function
 never raises, so a consumer degrades to skipping a payload exactly as it does
@@ -24,7 +29,7 @@ today on a missing key. ``envelope_source`` records which resolution branch won.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional
 
 # Envelope subject identifier types that consumers surface as top-level view
@@ -151,6 +156,7 @@ def _from_envelope(
         ingested_at=observation.get("ingested_at"),
         source_type=source.get("source_type"),
         subjects=subjects,
+        provider=source.get("source_provider"),
         session_id=_first_subject_value(subjects, _SESSION_ID_SUBJECT),
         user_id=_first_subject_value(subjects, _USER_ID_SUBJECT),
         anonymous_id=_first_subject_value(subjects, _ANONYMOUS_ID_SUBJECT),
@@ -268,6 +274,10 @@ def _from_aether_event(payload: Mapping[str, Any]) -> ObservationView:
         family=payload.get("event_family"),
         tenant_id=payload.get("tenant_id"),
         occurred_at=payload.get("occurred_at"),
+        # A replayed event keeps the time it was first received.
+        received_at=payload.get("original_received_at") or payload.get("observed_at"),
+        ingested_at=payload.get("ingested_at"),
+        source_type=payload.get("source_type"),
         provider=payload.get("provider"),
         provider_identity=payload.get("provider_identity"),
         subjects=subjects,
@@ -279,6 +289,11 @@ def _from_aether_event(payload: Mapping[str, Any]) -> ObservationView:
     )
 
 
+#: Fields an envelope may leave out although the flat payload beside it has them.
+_FLAT_FALLBACK = ("user_id", "anonymous_id", "session_id", "provider", "provider_identity", "correlation_id",
+                  "family", "payload_dict")
+
+
 # ── Entry point ─────────────────────────────────────────────────────────────
 
 
@@ -286,7 +301,8 @@ def to_observation_view(payload: Mapping[str, Any]) -> ObservationView:
     """Project any validated-topic payload onto the shared observation view.
 
     Resolution order:
-      1. ``observation_envelope`` present and a dict → the envelope owns the view.
+      1. ``observation_envelope`` present and a dict → the envelope owns the view,
+         and the flat payload fills only what it leaves out.
       2. ``AetherEvent`` ``model_dump()`` shape (``occurred_at`` + ``data``,
          no ``properties``) → provider-runtime branch.
       3. flat SDK / comms shape (``event_type`` present) → legacy branch.
@@ -296,14 +312,14 @@ def to_observation_view(payload: Mapping[str, Any]) -> ObservationView:
     """
     if not isinstance(payload, Mapping):
         return ObservationView()
+    flat = (_from_aether_event(payload) if _looks_like_aether_event(payload)
+            else _from_sdk_flat(payload) if payload.get("event_type") is not None else ObservationView())
     envelope = _as_dict(payload.get("observation_envelope"))
-    if envelope is not None:
-        return _from_envelope(envelope, payload)
-    if _looks_like_aether_event(payload):
-        return _from_aether_event(payload)
-    if payload.get("event_type") is not None:
-        return _from_sdk_flat(payload)
-    return ObservationView()
+    if envelope is None:
+        return flat
+    view = _from_envelope(envelope, payload)
+    left_out = {name: getattr(flat, name) for name in _FLAT_FALLBACK if getattr(view, name) is None}
+    return replace(view, **left_out)
 
 
 __all__ = [

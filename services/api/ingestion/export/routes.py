@@ -25,6 +25,7 @@ from governance.security.export_governance import audit_export_governance
 from shared.common.common import ConflictError, ServiceUnavailableError
 from shared.logger.logger import get_logger, metrics
 from shared.privacy.ip_hmac import audit_ip_token
+from tenancy.rights_authority.projection_shadow import govern_export
 
 logger = get_logger("aether.export.routes")
 
@@ -109,6 +110,8 @@ async def download_artifact(artifact_id: str, request: Request):
         expires_at=meta.get("expires_at"),
         ip_address=audit_ip_token(request.client.host if request.client else None, tenant.tenant_id),
     )
+    # WO-01: a grant may have ended since the artifact was made.
+    await govern_export(request, str(meta.get("export_type") or "unknown"), artifact_id=artifact_id)
     # PC-05: refuse an artifact built before a fence raise or erasure request.
     from governance.policy.revocation_epoch import (
         RevocationEpochError,

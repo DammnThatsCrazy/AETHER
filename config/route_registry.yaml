@@ -432,6 +432,47 @@ kyber_routes:
     capability: kyber.command.rebuild
     disclosure: D4
     action_class: 3
+  # Sources and source authority. One tenant's sources are evidence, not an aggregate.
+  - route: "GET /v1/admin/kyber/connectors/sources"
+    capability: kyber.reconciled_control.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/admin/kyber/connectors/sources/snapshots"
+    capability: kyber.reconciled_control.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/admin/kyber/connectors/sources/operations"
+    capability: kyber.reconciled_control.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/admin/kyber/connectors/sources/reconciliation"
+    capability: kyber.reconciled_control.read
+    disclosure: D3
+    action_class: 0
+  - route: "GET /v1/admin/kyber/connectors/source-authority/rules"
+    capability: kyber.policy.read
+    disclosure: D1
+    action_class: 0
+  - route: "GET /v1/admin/kyber/connectors/source-authority/equivalence-keys"
+    capability: kyber.policy.read
+    disclosure: D1
+    action_class: 0
+  - route: "POST /v1/admin/kyber/connectors/source-authority/rules"
+    capability: kyber.source_authority.manage
+    disclosure: D4
+    action_class: 4
+  - route: "POST /v1/admin/kyber/connectors/source-authority/rules/{rule_id}/close"
+    capability: kyber.source_authority.manage
+    disclosure: D4
+    action_class: 4
+  - route: "POST /v1/admin/kyber/connectors/source-authority/equivalence-keys"
+    capability: kyber.source_authority.manage
+    disclosure: D4
+    action_class: 4
+  - route: "POST /v1/admin/kyber/connectors/source-authority/equivalence-keys/{key_id}/close"
+    capability: kyber.source_authority.manage
+    disclosure: D4
+    action_class: 4
   # Pattern Discovery (intelligence/pattern_discovery): tenant-scoped discovery
   # queue reads, discovery runs (a bounded recompute over the tenant's evidence),
   # analyst verdicts, and promotion, which writes attributed Risk360 signals.

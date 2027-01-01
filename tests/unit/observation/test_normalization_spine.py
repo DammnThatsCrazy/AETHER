@@ -213,7 +213,7 @@ def test_aether_event_dump_projects_subject_actor_and_data() -> None:
     assert view.provider == "shopify"
     assert view.provider_identity == "shopify.orders.read"
     assert view.occurred_at == "2026-09-05T00:00:00.000Z"
-    assert view.received_at is None  # AetherEvent has no receipt instant
+    assert view.received_at == payload["observed_at"]  # when Aether received it
     assert dict(view.payload_dict) == {"amount": 5, "currency": "USD"}  # type: ignore[arg-type]
     # subject_id → user_id subject; actor_id → agent_id subject
     assert [s.identifier_type for s in view.subjects] == ["user_id", "agent_id"]

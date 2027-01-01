@@ -35,7 +35,7 @@ reviewed_source_commits:
   - {'commit': '1cdfaaa3b', 'reason': 'Reviewed config/route_registry.yaml (Workstream E): adds /v1/executions and /v1/devices to known_prefixes for the always-mounted runtime reads; no financial or control-plane policy this doc describes changes.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "config/route_registry.yaml": "sha256:a6cd2d3a4472ebe43a47d6c6882ac489367f2219d9066decda64dc53e7d274e4"
+  "config/route_registry.yaml": "sha256:bb3f6208d57831a160ea256e604db3e1454853ec9abf922cb51020ce23802ff5"
   "packages/shared/managed-integrations.ts": "sha256:2dda9d93a55a544dcf79b22f810d78003a49ac9593a0ccaedba243d53af1533d"
   "scripts/validate_sdk_control_plane_seam.py": "sha256:321dbeec981f9542054e4be9c70f804414b027befeeb11d5eef4342f6c25f3af"
   "services/api/alembic/versions/20260906_rcp_admission.py": "sha256:ac836b9f4fc08cb325444f9447689efc05031157e0b52d7dc2402d04b7514a1e"
@@ -47,11 +47,11 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_schema_mapping.py": "sha256:e691acb7903a9758863e19c409d6e03847f40402191b557b39d68e7aa6f0d324"
   "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:5cd8ba5cb69c8ce31e3ba2dee9f858801f4318d18f94486ecb6e63d9ac43e55f"
   "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:fbe0314a760672d8863145c96d73ee63602bf2fbc1c62ef6caa26eabd88574e1"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/managed_integrations/": "sha256:8eb21a0035bc9bbf6ddbe91b461cf7953eea60408f5bf18fe8516e96ad6df8b9"
-  "services/api/governance/kyber/access/": "sha256:ad645a4c16e07b61ea3b3beb28942a908c5ef93646df027325c2700ab0993e6b"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/managed_integrations/": "sha256:fac8a76279d93c390bc21f93fe93c5728c445732dfa0584f0b38e151d68efd67"
+  "services/api/governance/kyber/access/": "sha256:1088e82864d9f6bab23766f4622899dc56a50587f58ec57fb7c3ee52c7a6d8ab"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
 ---
 
 # Reconciled Control Plane — Architecture (§0–40 lane)
@@ -288,6 +288,12 @@ services/api/ingestion/sdk_distribution/            services/api/connectors/mana
 lets the plane be reasoned about — and shipped — without an SDK install path
 existing, and `scripts/validate_sdk_control_plane_seam.py` fails if the edge is
 ever reversed.
+
+**Provider connections join the same way.**
+`services/api/connectors/provider_runtime/control_plane.py` registers and admits
+each connection, supplies its state to the scheduler, and tests a failed
+connection again for an approved ChangeSet. The Provider Runtime keeps the
+credentials and every state move, and the plane does not import it.
 
 **Registration is at site creation, not at first install signal.** A site that
 never installs is the one worth seeing, and a site with no handshake has nothing

@@ -26,6 +26,7 @@ from intelligence.agent_choice.routes import may_read_people, people_rules_or_re
 from repositories.repos import AdminRepository
 from shared.auth.auth import signed_in_person
 from shared.logger.logger import get_logger
+from tenancy.rights_authority.projection_shadow import govern_export, may_release
 
 logger = get_logger("aether.case_files")
 router = APIRouter(prefix="/v1/choice360", tags=["Choice 360"])
@@ -159,6 +160,7 @@ async def release_case_file(request: Request, file_ref: Ref, body: ReleaseBody) 
     person_id = _person(request)
     row = await _file(request, file_ref)
     await _needs_a_whole_seal(row)
+    await govern_export(request, "case_file_release", artifact_id=file_ref)
     if body.show_person:
         if row["person_erased_at"]:
             raise refuse(409, "person_erased")
@@ -209,6 +211,8 @@ async def read_shared_case_file(request: Request, release_ref: Ref) -> dict[str,
     if found is None or owner is None or owner.get("status", "active") != "active":
         raise refuse(404, "not_found")      # a workspace that is gone shows nothing more
     release, row = found
+    if not await may_release(row["tenant_id"], "case_file_release", row["id"]):
+        raise refuse(404, "not_found")      # why is the owner's business
     await _needs_a_whole_seal(row)
     show = release["show_person"] and (await people_rules_or_refuse(row["tenant_id"])).ceiling != "groups"
     # The release already names the person. The owner's log gets no user ID or network address of another workspace.

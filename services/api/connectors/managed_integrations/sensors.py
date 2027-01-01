@@ -281,6 +281,7 @@ def observed_from_provider_connection(
     credential_ref: Optional[str] = None,
     last_successful_sync_at: Optional[datetime] = None,
     last_verified_at: Optional[datetime] = None,
+    health_status: Optional[str] = None,
     observed_at: Optional[datetime] = None,
 ) -> ObservedStateSnapshot:
     """Assemble an observed snapshot from the provider-runtime authority.
@@ -291,6 +292,8 @@ def observed_from_provider_connection(
     lowers the snapshot to ``degraded``. Credential material is never read —
     only whether a ``credential_ref`` exists (its absence surfaces as the
     ``provider_state`` sentinel the reconciler treats as fail-closed).
+    ``health_status`` is the runtime's own verdict: which states need a person
+    is its knowledge, not the plane's.
     """
     observed_at = observed_at or _utc_now()
     if connection_state is None and provider_identity is None and credential_ref is None:
@@ -326,6 +329,7 @@ def observed_from_provider_connection(
         availability=availability,  # type: ignore[arg-type]
         provider_state=provider_state,
         health_ref=f"provider_runtime:{managed_integration_ref}" if state else None,
+        health_status=health_status,
         last_successful_observation_at=last_successful_sync_at or last_verified_at,
     )
 

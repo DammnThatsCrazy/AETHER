@@ -195,6 +195,8 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             "web3_campaign_refresh",
             # Reads tenants' connected financial accounts.
             "financial_account_sync",
+            # Keeps one source inventory per workspace and day.
+            "source_snapshots",
             # Agent behavior snapshots + Risk360 evidence: one periodic loop.
             "agent_behavior_jobs",
             # Finishes cross-source links that an outage left half written.

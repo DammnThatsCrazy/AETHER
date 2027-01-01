@@ -134,6 +134,7 @@ _WORKFORCE_ADMIN = {
     "kyber.workforce.manage",
     "kyber.role.manage",
 }
+_SOURCE_AUTHORITY = {"kyber.source_authority.manage"}
 #: Held by the owner alone. The agent can never hold either.
 _AGENT_OWNER = {"kyber.agent.approve", "kyber.agent.manage"}
 
@@ -151,6 +152,7 @@ ROLE_TEMPLATES: dict[str, RoleTemplate] = {
                 | _INCIDENT_WRITE
                 | _WORKFORCE_ADMIN
                 | _AGENT_OWNER
+                | _SOURCE_AUTHORITY
                 | {"kyber.platform.cost.read", "kyber.tenant.raw.read", "kyber.export.create"}
             ),
             max_disclosure=_D.D5_RAW_EVIDENCE,
@@ -174,6 +176,7 @@ ROLE_TEMPLATES: dict[str, RoleTemplate] = {
                 | _ALL_COMMANDS
                 | _INCIDENT_WRITE
                 | {"kyber.tenant.raw.read"}
+                | _SOURCE_AUTHORITY
             ),
             max_disclosure=_D.D5_RAW_EVIDENCE,
             max_action_class=ACTION_CLASS_FLEET_DESTRUCTIVE,
@@ -218,6 +221,7 @@ ROLE_TEMPLATES: dict[str, RoleTemplate] = {
                 _READ_EVIDENCE
                 | _BOUNDED_COMMANDS
                 | _HIGH_IMPACT_COMMANDS
+                | _SOURCE_AUTHORITY
                 | _INCIDENT_WRITE
                 | {"kyber.platform.cost.read", "kyber.export.create"}
             ),

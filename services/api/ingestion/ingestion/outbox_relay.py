@@ -237,11 +237,19 @@ class EventOutboxRelay:
 
             producer = get_producer()
 
+        # A replay queues its rows under a delivery id of its own; a first
+        # delivery always uses the event's id. Both already have a Bronze row.
+        from ingestion.ingestion.replay import REPLAY_SOURCE_SERVICE, replay_delivery_id
+
+        run_id = str(payload.get("replay_run_id") or "")
+        replayed = bool(run_id) and row.get("event_id") == replay_delivery_id(
+            run_id, str(payload.get("event_id") or "")
+        )
         event = Event(
             topic=Topic(row["topic"]),  # unknown topic → ValueError → retry path
             tenant_id=row.get("tenant_id", ""),
-            source_service=RELAY_SOURCE_SERVICE,
-            correlation_id=str(payload.get("batch_id", "")),
+            source_service=REPLAY_SOURCE_SERVICE if replayed else RELAY_SOURCE_SERVICE,
+            correlation_id=str(payload.get("replay_run_id" if replayed else "batch_id") or ""),
             payload=payload,
             outbox_id=str(row.get("id") or ""),
         )

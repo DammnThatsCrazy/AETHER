@@ -9,7 +9,7 @@ since_version: 0.1.0
 canonical_owner: platform@aether
 source_files: [services/api/governance/consent/erasure_jobs.py, services/api/governance/consent/erasure_planes.py, services/api/governance/dsr_propagation/models.py, services/api/value/x402/commerce_store.py, services/api/intelligence/risk360/store.py, services/api/services/social360/evidence_authority.py, services/api/graph/web3/registries.py, services/api/shared/storage/lifecycle.py, config/storage_policies.yaml, scripts/release/check_dsr_coverage.py]
 source_hashes:
-  "config/storage_policies.yaml": "sha256:fd89eedc50b861c567536499f6fcbb34cfbc0529a69392570ebf2e179311fe43"
+  "config/storage_policies.yaml": "sha256:37a522c43cd07623d2e05ec46ed56ec3109053368b7fb12676dbfad0efc1daf4"
   "scripts/release/check_dsr_coverage.py": "sha256:90d75c47faaf4be6fb66522597490c30a588af6b131f89747284047889c21260"
   "services/api/governance/consent/erasure_jobs.py": "sha256:4b3eaf3439dee0577fafdec31e540f926eed6c20a26bda307262fd144106616d"
   "services/api/governance/consent/erasure_planes.py": "sha256:b50cb1a926f4e0dcec748847fdb5567916ae1324ced7b58289d52f159855b7e4"
@@ -17,7 +17,7 @@ source_hashes:
   "services/api/graph/web3/registries.py": "sha256:13f14a786f6da928db1526c5f01d553f21fd388805feb368c4f6c18493ebdffe"
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/services/social360/evidence_authority.py": "sha256:0b4d377d5a8b0316e11f9cabc13f0fa69c62aac9fc4d7ac313e42d1b38647322"
-  "services/api/shared/storage/lifecycle.py": "sha256:bb9ac34a8502be75d271463fec36321c4b00af914a41949efa140966e84ad27f"
+  "services/api/shared/storage/lifecycle.py": "sha256:f68cc010d1ae8375cce76561f1682c35f2657bacb401130b1171edfc0d3bf601"
   "services/api/value/x402/commerce_store.py": "sha256:3d8633f1f9d8c91b89634335b0fe9b1d10433d86d064d549b2830191315f0737"
 ---
 
@@ -148,7 +148,7 @@ regenerable, 7-day derived copy. The value-semantics snapshot stores
 (`value_valuation_snapshots`, `value_rollup_snapshots`,
 `value_price_snapshots`, `valuation_snapshots`,
 `stablecoin_valuation_snapshots`) record asset and metric valuations with no
-subject key; `test_value_snapshot_stores_carry_no_subject_key` pins that. The agent behavior snapshot store (`agent_behavior_snapshots`) is likewise a derived, rebuildable cache: it holds aggregated rates and Silver event ids keyed by tenant, source-reported agent ref and window, with no payloads or person identifiers. It has no DSR component of its own; erasing the underlying Silver facts is followed by recomputation, and a signed-in tenant admin can delete the rows with `DELETE /v1/agent/agents/{agent_ref}/behavior/snapshots`. The behavior job's place in the rotation (`agent_behavior_rotation`) is one platform row with the last tenant and source-reported agent ref; it names no person, is replaced after each agent, and has no DSR component. The source reliability stores (`source_ingestion_outcomes`, `source_reliability_evaluations`) are keyed by tenant, rights-admitted provider source and canonical event id and hold only outcome labels, rejection reason codes and counts, no payloads or person identifiers, so they have no DSR component; the Risk360 signal and assessment they produce likewise name the source subject, not a person. The journey stage definition store (`journey_stage_definitions`) holds only a tenant's declared stage taxonomy (stage ids, names, activity types and source roles) and the declaring API principal; it names no end user, so it has no DSR component. Silver
+subject key; `test_value_snapshot_stores_carry_no_subject_key` pins that. `source_inventory_snapshots` lists a workspace's sources by connection and account id, without labels or a person's name or id; it is erased with the workspace and otherwise after 400 days. `collector_health` holds the newest statement of each collector stream (names, times, state words and counts, no rows, record ids or error texts); it names no person, so it has no DSR component, and it is erased with the workspace. The agent behavior snapshot store (`agent_behavior_snapshots`) is likewise a derived, rebuildable cache: it holds aggregated rates and Silver event ids keyed by tenant, source-reported agent ref and window, with no payloads or person identifiers. It has no DSR component of its own; erasing the underlying Silver facts is followed by recomputation, and a signed-in tenant admin can delete the rows with `DELETE /v1/agent/agents/{agent_ref}/behavior/snapshots`. The behavior job's place in the rotation (`agent_behavior_rotation`) is one platform row with the last tenant and source-reported agent ref; it names no person, is replaced after each agent, and has no DSR component. The source reliability stores (`source_ingestion_outcomes`, `source_reliability_evaluations`) are keyed by tenant, rights-admitted provider source and canonical event id and hold only outcome labels, rejection reason codes and counts, no payloads or person identifiers, so they have no DSR component; the Risk360 signal and assessment they produce likewise name the source subject, not a person. The journey stage definition store (`journey_stage_definitions`) holds only a tenant's declared stage taxonomy (stage ids, names, activity types and source roles) and the declaring API principal; it names no end user, so it has no DSR component. Silver
 tables owned by another component are excluded from `silver_facts`:
 `silver_campaign_touchpoint_facts` and `canonical_conversions`
 (`attribution_records`). The semantic handler owns and hard-deletes
@@ -220,6 +220,8 @@ relay never publishes it. The outbox chain still verifies.
   checked against the retention authority under `RIGHTS_RETENTION_ROLLOUT`
   (`off` default, staging `shadow`): the decision is recorded beside each
   sweep scope and, only in `enforce`, a removal it does not allow is skipped.
+  Stored events are decided per source and event retention class, so a running
+  `financial_7y` window keeps its events.
   DSR erasure is unaffected by this gate; legal holds block it as before.
 - The ML training pipeline does not yet record artifacts in
   `dsr_artifact_index`. Until it does, `training_datasets` and `model_artifacts`

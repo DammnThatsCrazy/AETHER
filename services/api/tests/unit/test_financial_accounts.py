@@ -15,6 +15,7 @@ from actions.agentic_observability import financial_accounts as accounts
 from actions.agentic_observability import financial_account_routes as routes
 from actions.agentic_observability.mcp_feed import FeedSubject
 from config.settings import settings
+from repositories.repos import _IN_MEMORY_STORES
 from shared.credentials.service import credential_service
 from shared.graph.graph import Vertex, VertexType, _InMemoryGraphBackend, get_graph_client
 
@@ -29,6 +30,8 @@ async def world(monkeypatch):
     monkeypatch.setattr(settings, "agentic_observability", replace(settings.agentic_observability, mcp_enabled=True))
     graph = get_graph_client()
     monkeypatch.setattr(graph, "_backend", _InMemoryGraphBackend())
+    # A test that erases somebody must not leave them erased for the next one.
+    _IN_MEMORY_STORES.pop("dsr_erasure_markers", None)
     for tenant in ("t1", "t2"):
         for row in await accounts.FinancialConnectionRepository().all(tenant):
             await accounts.disconnect(tenant, row["id"])
@@ -94,8 +97,8 @@ def reports(monkeypatch):
     from actions.agentic_observability import routes as intake
     real = intake.accept_observation
 
-    async def accept(tenant, report):
-        result = await real(tenant, report)
+    async def accept(tenant, report, **options):
+        result = await real(tenant, report, **options)
         sent.append(report)
         return result
 
@@ -264,6 +267,8 @@ async def test_history_beyond_the_reach_of_a_busy_wallet_is_a_gap_and_newer_acti
 
 
 async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys(bridge, monkeypatch):
+    from actions.agentic_observability import collector_health
+    from connectors.integrations import source_operations
     from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository
     from journeys.measurement.web3_receipts import Policy
     from repositories.repos import AdminRepository
@@ -276,6 +281,9 @@ async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys
     route = {"kind": "swap", "chain": "1", "contract": "0x" + "1" * 40, "asset": {"asset_id": "eth", "decimals": 18}}
     await Web3PolicyRepository().save("t1", PolicyInput(policy=Policy(actions=[route])), "admin")
     await AdminRepository().insert("t1", {"status": "active", "name": "Acme"})
+    assert await source_operations.capture("t1", now=NOW)
+    for tenant in ("t1", "t2"):
+        await collector_health.CollectorHealthRepository().insert(f"{tenant}:desk", {"tenant_id": tenant})
     service = AccountLifecycleService(now_factory=lambda: NOW)
     workflow = await service.request_deletion(tenant_id="t1", actor_id="user", idempotency_key=uuid4().hex, reauth_evidence={
         "verified": True, "method": "mfa", "evidence_id": "e", "verified_at": NOW.isoformat(), "assurance_level": "step_up",
@@ -284,6 +292,10 @@ async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys
     done = await service.process_retry(workflow["id"], tenant_id="t1", now=NOW + timedelta(days=31))
     domains = done["erasure_manifest"]["domains"]
     assert domains["financial_accounts"]["records_affected"] == 3 and domains["web3_campaign_policy"]["records_affected"] == 1
+    assert domains["source_snapshots"]["records_affected"] == 1 and await source_operations.snapshot_days("t1") == []
+    assert domains["collector_health"]["records_affected"] == 1 and domains["collector_health"]["status"] == "completed"
+    assert await collector_health.CollectorHealthRepository().all("t1") == []
+    assert len(await collector_health.CollectorHealthRepository().all("t2")) == 1
     assert await accounts.FinancialConnectionRepository().all("t1") == [] and await Web3PolicyRepository().read("t1") is None
     for row in rows:
         assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None
@@ -656,3 +668,62 @@ async def test_the_values_a_person_enters_are_all_a_reader_needs(monkeypatch, na
 
 async def test_the_subject_kind_is_part_of_the_check():
     assert await accounts._allowed("t1", FeedSubject(kind="wallet", id="bot")) == "subject_missing"
+
+
+async def _grant(source, **changes):
+    from connectors.integrations.data_rights.models import DataRightsGrantCreate
+    from connectors.integrations.data_rights.service import data_rights_service
+
+    return await data_rights_service.create_grant(DataRightsGrantCreate(**{**dict(
+        tenant_id="t1", source_id=source, connector_id="bridge", connector_class="tenant_byod_data",
+        data_category="financial", data_sensitivity="confidential", raw_data_owner="tenant",
+        source_relationship="organization_system", tenant_lake_allowed=True), **changes}), "admin")
+
+
+async def test_a_grant_governs_an_account_and_its_withdrawal_stops_reading_and_replay(bridge, reports):
+    from actions.agentic_observability.mcp_feed import account_rights_source
+    from connectors.integrations.data_rights.models import DataRightsGrantRevoke
+    from connectors.integrations.data_rights.service import data_rights_service
+    from ingestion.ingestion.readmission import SOURCE_RIGHTS, replay_refusal
+    from repositories.lake import BronzeRepository
+    from tenancy.rights_authority.retention_authority import event_scopes
+
+    row = await connected()
+    source = account_rights_source(row["id"])
+    grant = await _grant(source)
+    assert (await accounts.sync("t1", row["id"], now=NOW))["state"] == "current"
+    stored, = [item for item in await BronzeRepository("sdk_events").find_many(filters={"tenant_id": "t1"}, limit=500)
+               if (item["payload"]["properties"].get("sourceRights") or {}).get("source_id") == source]
+    assert stored["payload"]["properties"]["sourceRights"] == {
+        "source_id": source, "source_relationship": "organization_system", "rights_outcome": "granted",
+        "source_grant_refs": [grant.data_rights_grant_id]}
+    assert await replay_refusal("t1", stored["payload"]) is None
+
+    await data_rights_service.revoke_grant(grant.data_rights_grant_id, DataRightsGrantRevoke(
+        revoked_by_user_id="admin", revocation_reason="left"))
+    asked = len(bridge.calls)
+    refused = await accounts.sync("t1", row["id"], now=NOW + timedelta(hours=2))
+    # The provider is not asked either, and another account is not affected.
+    assert refused["state"] == "rights_missing" and len(bridge.calls) == asked and len(reports) == 1
+    assert await replay_refusal("t1", stored["payload"]) == SOURCE_RIGHTS
+    # A report from before the stamp is found through its account's feed name.
+    before = {**stored["payload"], "properties": {**stored["payload"]["properties"], "sourceRights": None}}
+    assert await replay_refusal("t1", before) == SOURCE_RIGHTS
+    # Disconnecting removes the account but keeps its reports, so its withdrawn grant must still hold them back.
+    assert await accounts.disconnect("t1", row["id"])
+    assert await replay_refusal("t1", before) == SOURCE_RIGHTS
+    (held_for, _), = await event_scopes("t1", [("e", before, timedelta())])
+    assert held_for == source
+    other = await connected()
+    assert (await accounts.sync("t1", other["id"], now=NOW))["state"] == "current"
+
+
+async def test_rights_withdrawn_during_a_pass_are_not_reported_as_missing_consent(bridge, monkeypatch):
+    from actions.agentic_observability import routes as intake
+
+    async def refuse(*_args, **_options):
+        raise intake.SourceRightsRefused
+
+    row = await connected()
+    monkeypatch.setattr(intake, "accept_observation", refuse)
+    assert (await accounts.sync("t1", row["id"], now=NOW))["state"] == "rights_missing"

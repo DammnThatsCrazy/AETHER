@@ -123,7 +123,8 @@ changes in native units. For a public HTTPS example, set `TICKER_URL` to
 
 For a checkpointed preview use the documented backfill command. Inspect
 progress using `--plan PLAN --health STATE` and pause or resume a named
-source with `--pause NAME` or `--resume NAME`. See the
+source with `--pause NAME` or `--resume NAME`. Add `--report-health` to tell
+Aether the state, so that a stopped collector is noticed. See the
 [integration guide](../../../docs/product/public/developers/mcp-feeds.md)
 for overlap controls, late reports, finality, independent window counts,
 the optional local user service and the Node 24 example.

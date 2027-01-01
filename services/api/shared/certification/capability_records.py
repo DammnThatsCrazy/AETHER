@@ -352,6 +352,56 @@ def build_financial_capability_matrix(
     }
 
 
+#: The one way a tenant-run reader enters Aether, and what governs its reports there.
+COLLECTOR_GOVERNANCE: Mapping[str, str] = {
+    "hosting": "tenant",
+    "ingress": "/v1/observability/mcp/observations",
+    "rights_source": "financial_feed:{integration_id}",
+    "credential_custody": "tenant",
+}
+
+
+def build_collector_records(catalog: Iterable[Mapping[str, str]]) -> dict[str, Any]:
+    """The SDK's financial readers as capabilities.
+
+    They run at the tenant, so they are no adapter of this service and have no
+    certification state here. ``validation`` says how the repository checks them:
+    a scheduled live read (``connector-compatibility.yml``) or simulated answers only.
+    """
+    records: dict[str, dict[str, str]] = {}
+    for item in catalog:
+        if item["reader"] in records:
+            raise ValueError(f"duplicate collector {item['reader']}")
+        records[item["reader"]] = {
+            **{name: item[name] for name in ("kind", "provider", "access")},
+            "validation": "live_check_scheduled" if item["access"] == "public" else "simulated",
+        }
+    by_kind: dict[str, int] = {}
+    for record in records.values():
+        by_kind[record["kind"]] = by_kind.get(record["kind"], 0) + 1
+    return {"governance": dict(COLLECTOR_GOVERNANCE), "records": dict(sorted(records.items())),
+            "summary": {"total": len(records), "by_kind": dict(sorted(by_kind.items()))}}
+
+
+def validate_collector_records(collectors: Mapping[str, Any], *, route_registry: Mapping[str, Any]) -> list[str]:
+    """Every tenant-run reader enters through a registered route, and none claims more than it can show."""
+    errors = []
+    ingress = str((collectors.get("governance") or {}).get("ingress") or "")
+    prefixes = [str(prefix).rstrip("/") for prefix in route_registry.get("known_prefixes") or ()]
+    if not any(ingress == prefix or ingress.startswith(prefix + "/") for prefix in prefixes if prefix):
+        errors.append(f"collectors: ingress {ingress!r} is not a registered route")
+    records = collectors.get("records") or {}
+    if not records:
+        errors.append("collectors: no reader is registered")
+    for name, record in records.items():
+        if record.get("access") not in ("public", "address", "credential"):
+            errors.append(f"{name}: unknown access {record.get('access')!r}")
+        expected = "live_check_scheduled" if record.get("access") == "public" else "simulated"
+        if record.get("validation") != expected:
+            errors.append(f"{name}: validation {record.get('validation')!r} is not supported by the repository")
+    return errors
+
+
 def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
@@ -538,9 +588,11 @@ __all__ = [
     "FINANCIAL_DOMAIN_SURFACES",
     "FinancialCapabilityRecord",
     "FinancialDomainSurface",
+    "build_collector_records",
     "build_financial_capability_matrix",
     "domain_event_vocabulary",
     "events_for_operations",
     "production_eligible",
+    "validate_collector_records",
     "validate_financial_capability_matrix",
 ]

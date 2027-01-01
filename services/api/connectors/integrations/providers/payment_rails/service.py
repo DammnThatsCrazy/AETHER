@@ -20,6 +20,7 @@ from shared.temporal.instant import ensure_aware_utc
 from typing import Any, Optional
 
 from config.settings import settings
+from ingestion.ingestion.adapters.server import attach_server_envelope
 from shared.common.common import BadRequestError, RateLimitedError
 from shared.events.events import Event, EventProducer, Topic
 from shared.logger.logger import get_logger, metrics
@@ -946,6 +947,9 @@ class PaymentRailsService:
                 "ingested_at": utc_now_iso(),
                 "ip_enrichment": {},
             }
+            attach_server_envelope(
+                payload, ingress_path="payment_rails", source_type="connector",
+                source_provider=adapter.provider_name, source_native_id=canonical.get("session_id"))
             if to_outbox:
                 await self._enqueue_canonical_outbox(
                     tenant_id, adapter, canonical, event_id, payload

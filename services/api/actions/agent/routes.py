@@ -31,6 +31,7 @@ from shared.graph.relationship_layers import get_cross_layer_paths, get_layer_su
 from shared.logger.logger import get_logger, metrics
 from shared.scoring.trust_score import TrustScoreComposite
 from shared.store import get_store
+from tenancy.rights_authority.projection_shadow import govern_export
 from actions.agent import worker_bridge
 from actions.agent.runtime_repository import (
     CONTROLLERS, QUEUES, REVIEW_STATUSES, OBJECTIVE_STATUSES, MUTATION_CLASSES,
@@ -817,6 +818,7 @@ async def export_audit(request: Request, objective_id: str | None = None, limit:
     """Compliance export: timeline events + review batches + repairs for a tenant."""
     tenant = request.state.tenant
     tenant.require_permission("agent:manage")
+    await govern_export(request, "agent_audit")
     events = await _runtime_repo.events_for_tenant(tenant.tenant_id, limit=limit, objective_id=objective_id)
     batches = await _runtime_repo.list_review_batches(tenant.tenant_id, limit=limit)
     repairs = await _runtime_repo.list_repair_tasks(tenant.tenant_id, limit=limit)

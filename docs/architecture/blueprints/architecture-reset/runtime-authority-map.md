@@ -54,6 +54,12 @@ use of the non-durable path; it does not provide a durable checkpoint, current
 rights re-admission, crash recovery, multi-process idempotency, or exactly-once
 external publishing. Keep hosted replay disabled until those controls are built.
 
+**Update, 2027-01-01.** The durable path now exists in code: a hosted replay is a
+job with a saved page cursor, queues deliveries in `event_outbox` under stable
+ids, and checks erasure, consent and source rights again for every row. The
+process-local journal remains for local runs only. It has been tested on a local
+Postgres, not in a hosted environment, and the flag stays off by default.
+
 Schema evolution should extend `packages/shared/contracts/event-registry.json`, `observation-envelope-registry.json`, graph mutation taxonomy, identity policies, and the projection/lens registries that already own the corresponding vocabularies. A new source schema or normalizer version must not silently rewrite a source revision or change its logical fact key; preserve both source-native version and Aether interpretation version, with explicit compatibility/upcast or quarantine. Generated twins are integration inputs, not hand-edited source. PR #733's revision-aware provider envelopes and source-object references must be assessed against these authorities after merge.
 
 Operator diagnostics should compose the existing Kyber-only `services/api/ingestion/ingestion/{replay_routes,observability_routes}.py`, identity explanation/review, graph ledger/checkpoints, projection degradation, delivery receipts/dead letters and provider connection/job evidence into one tenant-filtered trace. `services/api/main.py` mounts the SDK replay and ingestion observability routes. The trace must answer **which source evidence, policy decision and version led to this claim/action; where did it fail; what may be replayed**. A dashboard count or structural connector certification is insufficient to declare a source, projection or action ready.

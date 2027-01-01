@@ -260,6 +260,7 @@ async def test_fresh_integrations_are_skipped_and_tenant_filter_scopes_sweep() -
         "skipped_fresh": 1,
         "reconcile_results": {},
         "plans_created": [],
+        "plans_kept": 0,
         "execution_outcomes": [],
         "errors": [],
     }

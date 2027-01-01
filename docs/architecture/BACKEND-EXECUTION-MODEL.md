@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
+  "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
 ---
 
 # Backend Execution Model
@@ -218,17 +218,17 @@ Tuning env vars: `OUTBOX_RELAY_BATCH_SIZE` (100),
 Operator-triggered re-delivery of a tenant's durable Bronze SDK events
 (`services/api/ingestion/ingestion/replay.py`, mounted in `main.py` at
 `POST /v1/kyber/ingest/replay/events` and `GET /v1/kyber/ingest/replay/status`,
-Kyber-operator-only) is a synchronous service runner plus a minimal operator
-route — **not** a runtime role and not a durable-jobs control plane. A dry run
+Kyber-operator-only) is **not** a runtime role. With a database a real run is a
+job of the durable jobs platform (`services/api/ingestion/ingestion/replay_jobs.py`,
+type `ingestion.replay`); without one it runs in the request. A dry run
 (counts only, zero publishes) is always available; a real run
 (`dry_run=false`) republishes the Bronze rows onto `SDK_EVENTS_VALIDATED` with
 their original occurrence timestamps preserved (Invariant #15) only when
 `AETHER_INGESTION_REPLAY_ENABLED` (`settings.ingest_replay.enabled`, default
-OFF) is on — otherwise refused with 403. Even with the flag on, publishing is
-allowed only when `AETHER_ENV=local`, no `DATABASE_URL` or database pool is
-present, and the producer resolves to the in-memory backend; other modes fail
-closed as unavailable. `replay_run_id` suppression is process-local and does
-not provide durable delivery identity or downstream side-effect guarantees.
+OFF) is on — otherwise refused with 403. The job queues deliveries in
+`event_outbox` under an id made of the run and the event, then saves its page, so
+a crash or a second worker repeats a page without queueing anything twice. The
+outbox relay delivers at least once, so consumers still deduplicate by event id.
 Republished events carry
 `source_service="ingestion.replay"`, and the Bronze-writer consumer
 (`services/api/ingestion/ingestion/workers.py`) skips them for the same reason it skips
@@ -311,6 +311,10 @@ depending on an operator manually draining a queue:
   tenant's own read-only key and submits it as financial reports. A pass is claimed
   by one process and stops after five minutes; the next check continues. Read-only
   provider and RPC calls; replaying a window queues nothing twice.
+- **`source_snapshots`** (`maintenance`, `AETHER_SOURCE_SNAPSHOTS_ENABLED`, default
+  off) — keeps one source inventory per workspace and day and drops those older
+  than 400 days. It reads the source ledgers and writes only the snapshot, without
+  labels. A day that is already kept is skipped, so a repeat is harmless.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
   as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks

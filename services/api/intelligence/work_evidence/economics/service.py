@@ -410,6 +410,10 @@ class AgentEconomicsService:
         state, peer = await self._share_state(tenant_id, own)
         if state != "open" or peer is None:
             raise Refused("share_not_open")
+        from tenancy.rights_authority.projection_shadow import may_release
+
+        if not await may_release(own["peer"], "agent_economics_share", f"share:{share_id}"):
+            raise Refused("share_not_open")
         here, there = ({o["reference"]: o["order"] for o in s["orders"]} for s in (own, peer))
         both = [ref for ref in here if ref in there]
         mine = await self.reading(tenant_id, Window())

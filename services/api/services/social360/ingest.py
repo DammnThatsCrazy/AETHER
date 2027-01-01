@@ -25,6 +25,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from ingestion.ingestion.adapters.server import attach_server_envelope
 from shared.logger.logger import get_logger, metrics
 
 logger = get_logger("aether.social360.ingest")
@@ -156,6 +157,9 @@ async def ingest_social_records(
             "source": "connector",
             "connector_ingress": True,
         }
+        attach_server_envelope(
+            normalized, ingress_path="social_import", source_type="import", source_provider=body.platform,
+            source_native_id=record.provider_record_id)
         await bronze.ingest(
             source="connector",
             source_tag=f"connector:social.{body.platform}:{tenant_id}",

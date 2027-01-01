@@ -28,13 +28,13 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/provider_runtime/": "sha256:342a2f2e226e53101231cb018ecc0a15e2f8b503b4b9f61ef029c93f62f4e522"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/provider_runtime/": "sha256:3b2a0642dc3f3fa0f03e6f5bb5f93dd828b502a37f257ada8469daccaae4eaf0"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/": "sha256:847f1fdcce20725269a9163451c724c5e6b6cd4e408cec4997ba0fa7295926fa"
+  "services/api/shared/integration_contracts/": "sha256:51c94e7bc4e7d41faf5e4498caeb39dddfebb7139c9138bc13a1ccf9f0262912"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
 ---
 
@@ -80,7 +80,10 @@ They are read-only Intelligence Projection providers, separate from the UPR
 `ProviderPlugin` registry and its certification lifecycle. They do not invoke
 connectors, create source events, mutate connection state, or change the UPR
 feature flags. A 360 frame can therefore report unknown or degraded provider
-context without enabling connector execution.
+context without enabling connector execution. For a past `asOf`, Source360 shows
+the connection states of the last daily source snapshot at or before that moment
+and says when it was taken. Everything else stays unknown, and so does all of it
+when no snapshot was kept.
 
 ## Components
 
@@ -248,7 +251,9 @@ Downstream consumers (analytics, outbox, intelligence)
 
 The pipeline honors three invariants:
 
-- **Idempotency.** Legacy raw keys remain readable. Schema v2 raw keys include
+- **Idempotency.** Legacy raw keys remain readable. A v1 record is keyed by its
+  connection, account and native id, so two accounts that reuse an id never
+  share a record. Schema v2 raw keys include
   the verified source account, object, and source revision, so a changed
   source object is retained while a duplicate revision returns the original
   Bronze lineage ID. The typed canonical Bronze/outbox transaction deduplicates
@@ -261,6 +266,14 @@ The pipeline honors three invariants:
   and an outbox row atomically. A persistence failure leaves the pull cursor or
   webhook inbox receipt unadvanced. Bus delivery requires the existing
   supervised relay, and downstream projection is a separate authority.
+- **Account-scoped raw keys.** A v1 raw record is keyed by connection, account
+  and native id (by stream when it names no account), so two accounts of one
+  tenant that reuse a native id stay two records. Rows stored earlier keep their
+  key and still resolve.
+- **Replay asks again.** Every replay path checks erasure, consent and source
+  rights as they are now. A rights store that cannot be read raises
+  `ProviderRightsAuthorityUnavailable`, and the record is retried rather than
+  counted as refused.
 - **Deterministic normalization.** A normalizer must not depend on wall-clock,
   randomness, or provider I/O. Dropped or invalid records remain a visible
   normalization outcome; provider-specific quarantine and repair are still
@@ -271,7 +284,7 @@ The pipeline honors three invariants:
   record (`metadata.aether_rights_admission`); nothing in the event payload can
   set the relationship or rights references. An event without its raw record is
   `unclassified` and cites no rights. Selecting an account on a tenant's own
-  connection creates its `organization_system` grant
+  connection creates its `organization_system` grant, export of the tenant's own data included
   (`organization_grants.py`, under a per-source claim in the shared cache so
   overlapping selections create one grant), and deleting a tenant revokes its grants and
   closes its connections (`tenant_offboarding.py`).
@@ -510,6 +523,14 @@ payloads — and are operator-gated.
 - Tenants and their agents read connection state and the health report through
   the governed reads (`GET /v1/governed-reads/sources[/{connection_id}]`), which
   never return the credential reference or configuration values.
+
+While the Reconciled Control Plane is on (off by default),
+`connectors/provider_runtime/control_plane.py` registers each connection with it,
+reports the connection's state on every pass, and tests a `failed` connection again
+for an approved ChangeSet. This runtime keeps the credentials and every state move.
+
+`GET /v1/provider-connections/{connection_id}/raw-records` returns only the records
+that connection delivered, as a governed read on that connection's own sources.
 
 ## Limits & follow-on
 

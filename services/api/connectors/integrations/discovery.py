@@ -151,6 +151,20 @@ async def _recommend(
     return result
 
 
+async def _ungoverned(tenant_id: str, row: dict[str, Any], manifest: Any) -> dict[str, Any]:
+    """A verified connection whose product has no consent policy in the registry yet.
+
+    It is reported as ``manifest_required`` and gets no draft: there is nothing
+    reviewed to draft from, and a policy of another product must not stand in.
+    """
+    return await detected_integrations.upsert_detection(DetectedIntegration(
+        tenant_id=tenant_id, connector_type=manifest.identity_key, provider=manifest.display_name,
+        capability=f"{manifest.product_id}.{manifest.capability_id}", status="manifest_required",
+        policy_manifest_version=INTEGRATION_CONSENT_REGISTRY_VERSION, source="provider_connection",
+        source_ref=row["id"], metadata={"provider_identity": manifest.identity_key},
+    ))
+
+
 async def _scan(tenant_id: str | None = None) -> tuple[list[dict[str, Any]], int, int]:
     """Prefer connector metadata when both sources describe the same integration."""
     from connectors.integrations.connectors.service import connector_service
@@ -173,8 +187,23 @@ async def _scan(tenant_id: str | None = None) -> tuple[list[dict[str, Any]], int
                     continue
                 if provider:
                     identity = row.get("provider_identity")
-                    if (not isinstance(identity, str) or identity not in manifest_by_identity
-                            or not identity.endswith(".ingestion.connector")):
+                    if not isinstance(identity, str) or identity not in manifest_by_identity:
+                        continue
+                    if not identity.endswith(".ingestion.connector"):
+                        # The policy of a provider's connector does not cover its other products.
+                        if (owner, identity) in seen:
+                            continue
+                        try:
+                            items_found = [await _ungoverned(owner, row, manifest_by_identity[identity])]
+                        except Exception:
+                            if tenant_id is not None:
+                                raise
+                            failed += 1
+                            continue
+                        seen.add((owner, identity))
+                        detected += 1
+                        if tenant_id is not None:
+                            items.extend(items_found)
                         continue
                     adapter = identity.split(".", 1)[0]
                 else:

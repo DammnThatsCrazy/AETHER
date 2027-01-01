@@ -9,7 +9,7 @@ import pytest
 from aether_agentic.account_reads import account_plan
 from aether_agentic.chain_reads import EVM, TRANSFER, _bitcoin, _evm, _solana, chain_plan
 from aether_agentic.feed_sync import connector_status, sync_windows
-from aether_agentic.feed_workflows import graph_preview, instant
+from aether_agentic.feed_workflows import graph_preview, instant, read_source
 from aether_agentic.mcp_feed import MCPFeed
 
 ROOT = Path(__file__).parents[1] / "examples/mcp"
@@ -229,3 +229,60 @@ def test_window_control_fails_closed(tmp_path, expectation):
                            stop=start+timedelta(hours=1), hours=1, tenant="test", destination=None, audit=True))
     assert summary["state"] == ("unexpected_empty" if "require_nonempty" in expectation else "count_mismatch")
     assert summary["completed_windows"] == 0
+
+
+def test_the_guide_states_the_limits_the_readers_have():
+    import re
+
+    from aether_agentic.catalog import reader_catalog
+    from aether_agentic.position_reads import BALANCES, POSITIONS
+    from aether_agentic.venue_reads import VENUES
+
+    guide = (Path(__file__).parents[4] / "docs/product/public/developers/mcp-feeds.md").read_text()
+    text = " ".join(guide.split())
+    kinds = [item["kind"] for item in reader_catalog()]
+    assert f"{kinds.count('public_snapshot')} public reads" in text
+    assert f"{kinds.count('account_history')} experimental account history readers" in text
+    assert kinds.count("chain_history") == 7 and "seven blockchain readers" in text
+    assert kinds.count("public_stream") == 4 and "three live trade streams and one liquidation stream" in text
+    assert len({*POSITIONS, *BALANCES}) == 10 and "account snapshots for ten venues" in text
+    for name, venues in (("positions", POSITIONS), ("balances", BALANCES)):
+        row, = re.findall(rf"^\| `{name}` \| (.+) \|$", guide, re.M)
+        assert sorted(part.strip().lower() for part in re.split(r",| and ", row)) == sorted(venues)
+    # One BTC and one ETH market, SOL on the public accounts, and three listed shares.
+    for venue, markets in VENUES.items():
+        expected = ({"AAPL", "MSFT", "SPY"} if venue == "alpaca" else {"BTC", "ETH", "SOL"}
+                    if venue in {"hyperliquid", "dydx", "lighter", "gmx"} else {"BTC", "ETH"})
+        assert {name.split("-")[0] for name in markets.values()} == expected, venue
+    assert "reject windows over 100 records or ten pages" in text
+
+
+@pytest.mark.parametrize(("pages", "per_page", "outcome"), [
+    (10, 10, 100), (11, 1, "ten pages"), (3, 50, "100 records"),
+])
+def test_an_account_window_ends_at_ten_pages_or_a_hundred_records(monkeypatch, pages, per_page, outcome):
+    """Too much history is refused whole. A cut window would look complete."""
+    monkeypatch.setenv("BYBIT_API_KEY", "k")
+    monkeypatch.setenv("BYBIT_API_SECRET", "s")
+    case = account_plan({}, "bybit", "ETHUSDT")["bybit"]
+    asked = []
+
+    async def send(client, request, *, stream):
+        page = len(asked)
+        asked.append(request)
+        fills = [dict(execId=f"{page}-{n}", execTime=str(MS - n), symbol="ETHUSDT", execQty="1", execPrice="42",
+                      side="Buy", execType="Trade", execFee="0") for n in range(per_page)]
+        return httpx.Response(200, request=request, json=dict(retCode=0, result=dict(
+            category="linear", list=fills, nextPageCursor=f"p{page}" if page + 1 < pages else "")))
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+
+    async def read():
+        window = NOW - timedelta(hours=1), NOW + timedelta(seconds=1)
+        return [row async for row in read_source(case, tenant_id="t", window=window)]
+
+    if isinstance(outcome, int):
+        assert len(asyncio.run(read())) == outcome and len(asked) == pages
+    else:
+        with pytest.raises(ValueError, match=outcome):
+            asyncio.run(read())

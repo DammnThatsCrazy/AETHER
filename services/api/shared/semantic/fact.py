@@ -146,6 +146,12 @@ class SemanticProvenance(_SemanticModel):
     source_event_type: str
     provider: Optional[str] = None
     account_id: Optional[str] = None
+    #: The way back: connection or collector, Bronze event, source revision and the
+    #: rights source that governed admission. Facts stored before these existed omit them.
+    connection_id: Optional[str] = None
+    event_id: Optional[str] = None
+    revision: Optional[str] = None
+    rights_source: Optional[str] = None
 
     @field_validator("source_type")
     @classmethod

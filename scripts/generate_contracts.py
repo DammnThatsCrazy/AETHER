@@ -1214,6 +1214,9 @@ def _semantic_boundary_py_block(event_reg: dict) -> str:
     level_lines = "\n".join(
         f'    "{e["type"]}": "{e["semanticLevel"]}",' for e in events
     )
+    retention_lines = "\n".join(
+        f'    "{e["type"]}": "{e["retentionClass"]}",' for e in events if e.get("retentionClass")
+    )
     sdk_types = [e["type"] for e in events if e.get("sdkEmitable")]
     sdk_type_lines = ",\n".join(f'    "{t}"' for t in sdk_types)
     boundary = event_reg["sdkBoundary"]["publicSdk"]
@@ -1228,6 +1231,11 @@ def _semantic_boundary_py_block(event_reg: dict) -> str:
         "# Per-event semantic level (A primitive / B typed source / C derived Aether state).\n"
         "EVENT_SEMANTIC_LEVEL: dict[str, str] = {\n"
         f"{level_lines}\n"
+        "}\n"
+        "\n"
+        "# Per-event retention class. The retention authority keeps stored events for at least this long.\n"
+        "EVENT_RETENTION_CLASS: dict[str, str] = {\n"
+        f"{retention_lines}\n"
         "}\n"
         "\n"
         "# Trust classes a public SDK key may originate (boundary = class SET, not a rank cut).\n"

@@ -90,6 +90,15 @@ EVENT_RETENTION_CLASS_ACTIONS: dict[str, str] = {
     "event_class_operational": "delete",
     "event_class_analytics": "delete",
     "event_class_security": "preserve",
+    # Event registry classes. ``retention_authority`` passes one only while its window runs.
+    "standard_30d": "preserve",
+    "standard_90d": "preserve",
+    "standard_180d": "preserve",
+    "standard_365d": "preserve",
+    "credit_730d": "preserve",
+    "financial_7y": "preserve",
+    "location_30d": "preserve",
+    "permanent": "preserve",
 }
 
 # Component-type → cascade action when the winning lifecycle action is a

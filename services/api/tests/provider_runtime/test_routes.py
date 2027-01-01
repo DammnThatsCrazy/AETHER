@@ -7,6 +7,7 @@ The operator gate mirrors the Kyber pattern — admin routes are fail-closed.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 
@@ -631,6 +632,30 @@ def test_raw_records(client, orchestrator):
 
     assert response.status_code == 200
     assert response.json()["data"]["items"] == []
+
+
+def test_raw_records_are_those_of_the_asked_connection(client, orchestrator, monkeypatch):
+    from repositories.lake import BronzeRepository
+
+    await_create_connection(orchestrator)
+    tenant = asyncio.run(orchestrator.connections.find("conn_test")).tenant_id
+    bronze = BronzeRepository("provider_records")
+    for key, owner, connection in (("a", tenant, "conn_test"), ("b", tenant, "conn_other"), ("c", "other", "conn_test")):
+        asyncio.run(bronze.insert(f"raw-{key}", {"tenant_id": owner, "source": "shopify.products.read",
+                                                 "payload": {"record_id": key, "connection_id": connection}}))
+    data = client.get("/v1/provider-connections/conn_test/raw-records").json()["data"]
+    assert [row["payload"]["record_id"] for row in data["items"]] == ["a"] and data["total"] == 1
+
+    # Only this connection's own sources decide, not whatever else the tenant withdrew.
+    from tenancy.rights_authority import projection_shadow as gate
+
+    monkeypatch.setenv(gate.PROJECTION_READ.env_var, "enforce")
+    for held, status in (("financial_feed:laptop", 200), ("provider-account:conn_test:x", 403)):
+        async def withdrawn(_tenant, held=held):
+            return [held]
+
+        monkeypatch.setattr(gate, "_active_source_ids", withdrawn)
+        assert client.get("/v1/provider-connections/conn_test/raw-records").status_code == status, held
 
 
 # ── Kyber admin (operator-gated, fail-closed) ───────────────────────────────

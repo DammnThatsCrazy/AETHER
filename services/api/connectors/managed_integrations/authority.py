@@ -114,7 +114,7 @@ CONTROL_PLANE_AUTHORITY_ASSIGNMENTS: tuple[ControlPlaneAuthorityAssignment, ...]
         owner="provider_runtime",
         rcp_role="observe",
         interface=(
-            "sensors.observed_from_provider_runtime",
+            "sensors.observed_from_provider_connection",
             "governance.reconciler credential-validity drift",
         ),
         note=(
@@ -128,7 +128,7 @@ CONTROL_PLANE_AUTHORITY_ASSIGNMENTS: tuple[ControlPlaneAuthorityAssignment, ...]
         owner="rights_authority",
         rcp_role="observe",
         interface=(
-            "sensors.observed_from_provider_runtime",
+            "sensors.observed_from_provider_connection",
             "reconciler blocked/admission classification",
         ),
         note=(

@@ -1264,6 +1264,13 @@ def create_app() -> FastAPI:
     else:
         logger.info("Data Rights Ledger: disabled (set AETHER_CONNECTOR_DATA_RIGHTS_ENABLED=true to enable)")
 
+    # ── Sources and source authority (every intake path, connectors or not) ──
+    from connectors.integrations.connectors.catalog_endpoints import sources_router
+    from connectors.integrations.connectors.routes import sources_admin_router
+    # Before the catalog router, whose /tenant-integrations/{integration_id} would match these paths.
+    app.include_router(sources_router)
+    app.include_router(sources_admin_router)
+
     # ── Inbound connector ingestion (feature-flagged, master switch) ────
     if settings.connectors.enabled:
         from connectors.integrations.connectors import (

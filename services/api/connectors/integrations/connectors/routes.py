@@ -15,16 +15,18 @@ server-side — never an ``X-Aether-Tenant-ID`` header.
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from governance.security.request_context import require_kyber_operator
 from shared.common.common import (
     APIResponse,
     BadRequestError,
     ForbiddenError,
     NotFoundError,
+    ServiceUnavailableError,
 )
 from shared.logger.logger import get_logger
 
@@ -35,6 +37,8 @@ logger = get_logger("aether.service.connectors.routes")
 
 router = APIRouter(prefix="/v1/integrations/connectors", tags=["Integrations — Connectors"])
 admin_router = APIRouter(prefix="/v1/admin/kyber/connectors", tags=["Admin — Kyber Connectors"])
+# Sources and source authority cover every intake path, so they are mounted without the connectors flag.
+sources_admin_router = APIRouter(prefix=admin_router.prefix, tags=["Admin — Kyber Sources"])
 # Public webhook router — no API key auth, signature-verified in the handler.
 # Mounted under PUBLIC_PATH_PREFIXES in feature_gate.py.
 webhook_public_router = APIRouter(prefix="/v1/integrations/webhooks", tags=["Integrations — Webhooks"])
@@ -624,6 +628,190 @@ async def feeders_health(request: Request, tenant_id: Optional[str] = None, limi
     from connectors.integrations.dune_feeder.service import get_feeder_health
     items = await get_feeder_health(tenant_id=tenant_id, limit=max(1, min(limit, 500)))
     return APIResponse(data={"items": items, "count": len(items)}).to_dict()
+
+
+@sources_admin_router.get("/sources")
+async def connector_sources(
+    request: Request, tenant_id: Optional[str] = None, as_of: Optional[AwareDatetime] = None,
+):
+    """Sources of one tenant, or Aether's own (the ``olympus`` scope) without ``tenant_id``.
+
+    With ``as_of``, the last daily snapshot kept at or before that moment;
+    ``taken_at`` says when it was made. Labels are not kept in snapshots.
+    """
+    require_kyber_operator(request)
+    from connectors.integrations.source_inventory import source_inventory
+    from connectors.integrations.source_operations import inventory_as_of
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    scope = tenant_id or OLYMPUS_SOURCE_TENANT_ID
+    if as_of is None:
+        return APIResponse(data=await source_inventory(scope)).to_dict()
+    kept = await inventory_as_of(scope, as_of)
+    if kept is None:
+        raise NotFoundError("source snapshot at or before this time")
+    return APIResponse(data=kept).to_dict()
+
+
+@sources_admin_router.get("/sources/snapshots")
+async def source_snapshots(request: Request, tenant_id: Optional[str] = None):
+    """When the source inventory of this scope was kept, newest first."""
+    require_kyber_operator(request)
+    from config.settings import settings
+    from connectors.integrations.source_operations import snapshot_days
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    days = await snapshot_days(tenant_id or OLYMPUS_SOURCE_TENANT_ID)
+    return APIResponse(data={"items": days, "count": len(days),
+                             "schedule_enabled": settings.provider_runtime.source_snapshots_enabled}).to_dict()
+
+
+@sources_admin_router.get("/sources/operations")
+async def source_operations_view(request: Request, tenant_id: Optional[str] = None):
+    """Recovery work, corrections, rights clean-up and the reach of each source. Changes nothing."""
+    require_kyber_operator(request)
+    from connectors.integrations.source_operations import source_operations
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    return APIResponse(data=await source_operations(tenant_id or OLYMPUS_SOURCE_TENANT_ID)).to_dict()
+
+
+@sources_admin_router.get("/sources/reconciliation")
+async def source_reconciliation(request: Request, tenant_id: str, hours: int = 24):
+    """Compare what one tenant's sources delivered with the semantic facts made from it. Changes nothing.
+
+    ``facts_missing`` should be 0. ``refused`` events stay without a fact on
+    purpose: their person was erased, or consent or source rights were withdrawn.
+    ``more`` is 1 when the window holds more rows than one answer reads.
+    """
+    require_kyber_operator(request)
+    from datetime import datetime, timedelta, timezone
+
+    from ingestion.ingestion.readmission import ReadmissionUnavailable
+    from shared.semantic.backfill import reconcile_tenant_facts
+
+    if not 1 <= hours <= 24 * 31:
+        raise BadRequestError("hours must be between 1 and 744")
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(hours=hours)
+    try:
+        counts = await reconcile_tenant_facts(tenant_id, since=since, until=until, repair=False, max_rows=5000)
+    except ReadmissionUnavailable:
+        raise ServiceUnavailableError("consent or source-rights authority") from None
+    return APIResponse(data={"tenant_id": tenant_id, "since": since.isoformat(), "until": until.isoformat(),
+                             **counts}).to_dict()
+
+
+class SourceAuthorityRuleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domain: str = Field(min_length=1, max_length=64)
+    property_path: Literal["value"] = "value"
+    source_precedence: list[str] = Field(default_factory=list, max_length=50)
+    conflict_strategy: Literal["precedence", "latest", "hold"] = "precedence"
+    valid_from: Optional[AwareDatetime] = None
+    valid_to: Optional[AwareDatetime] = None
+    tenant_id: Optional[str] = Field(None, min_length=1, max_length=256)
+    environment_id: Optional[str] = Field(None, min_length=1, max_length=64)
+    policy_ref: Optional[str] = Field(None, max_length=256)
+
+
+class EquivalenceKeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    domain: str = Field(min_length=1, max_length=64)
+    key_components: list[str] = Field(default_factory=lambda: ["object_id", "action"], min_length=1, max_length=10)
+    candidate_types: list[str] = Field(default_factory=list, max_length=50)
+    equivalence_window: Optional[str] = Field(None, max_length=64)
+    normalization_rules: list[str] = Field(default_factory=list, max_length=10)
+    semantic_dedupe_policy: Literal["collapse", "keep"] = "collapse"
+    valid_from: Optional[AwareDatetime] = None
+    valid_to: Optional[AwareDatetime] = None
+    tenant_id: Optional[str] = Field(None, min_length=1, max_length=256)
+    environment_id: Optional[str] = Field(None, min_length=1, max_length=64)
+
+
+async def _audit_rule(actor: Any, tenant_id: Optional[str], rule_id: str, change: str, *,
+                      what: str = "rule") -> None:
+    from governance.security.audit_ledger import audit_ledger
+    from shared.integration_contracts.source_relationship import OLYMPUS_SOURCE_TENANT_ID
+
+    await audit_ledger.record(
+        actor_id=str(actor.actor_id), actor_type="olympus_operator", event_type=f"source_authority.{what}_{change}",
+        resource_type=f"source_authority_{what}", resource_id=rule_id, action="configure", outcome="allowed",
+        tenant_id=tenant_id or OLYMPUS_SOURCE_TENANT_ID, metadata={"change": change})
+
+
+@sources_admin_router.get("/source-authority/rules")
+async def list_source_authority_rules(
+    request: Request, tenant_id: Optional[str] = None, domain: Optional[str] = None,
+):
+    """A tenant's rules together with the global ones that also apply to it."""
+    require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, rule_view
+
+    rules = await SourceAuthorityStore().rules(tenant_id, domain)
+    return APIResponse(data={"items": [rule_view(rule) for rule in rules], "count": len(rules)}).to_dict()
+
+
+@sources_admin_router.post("/source-authority/rules")
+async def add_source_authority_rule(body: SourceAuthorityRuleBody, request: Request):
+    """Add a rule for one tenant, or a global one without ``tenant_id``. Rules are closed, never edited."""
+    actor = require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, rule_view
+
+    try:
+        rule = await SourceAuthorityStore().add_rule(**body.model_dump())
+    except ValueError as error:
+        raise BadRequestError(str(error)) from None
+    await _audit_rule(actor, body.tenant_id, rule.rule_id, "added")
+    return APIResponse(data=rule_view(rule)).to_dict()
+
+
+@sources_admin_router.post("/source-authority/rules/{rule_id}/close")
+async def close_source_authority_rule(rule_id: str, request: Request, tenant_id: Optional[str] = None):
+    """End a rule now. Answers for earlier times keep using it."""
+    actor = require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore
+
+    if not await SourceAuthorityStore().close_rule(rule_id, tenant_id=tenant_id):
+        raise NotFoundError("open source-authority rule")
+    await _audit_rule(actor, tenant_id, rule_id, "closed")
+    return APIResponse(data={"rule_id": rule_id, "closed": True}).to_dict()
+
+
+@sources_admin_router.get("/source-authority/equivalence-keys")
+async def list_equivalence_keys(request: Request, tenant_id: Optional[str] = None, domain: Optional[str] = None):
+    """A tenant's keys together with the global ones. A key says which statements are about one occurrence."""
+    require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, key_view
+
+    keys = await SourceAuthorityStore().keys(tenant_id, domain)
+    return APIResponse(data={"items": [key_view(key) for key in keys], "count": len(keys)}).to_dict()
+
+
+@sources_admin_router.post("/source-authority/equivalence-keys")
+async def add_equivalence_key(body: EquivalenceKeyBody, request: Request):
+    """Add a key for one tenant, or a global one without ``tenant_id``. Keys are closed, never edited."""
+    actor = require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore, key_view
+
+    try:
+        key = await SourceAuthorityStore().add_key(**body.model_dump())
+    except ValueError as error:
+        raise BadRequestError(str(error)) from None
+    await _audit_rule(actor, body.tenant_id, key.key_id, "added", what="equivalence_key")
+    return APIResponse(data=key_view(key)).to_dict()
+
+
+@sources_admin_router.post("/source-authority/equivalence-keys/{key_id}/close")
+async def close_equivalence_key(key_id: str, request: Request, tenant_id: Optional[str] = None):
+    """End a key now. Answers for earlier times keep using it."""
+    actor = require_kyber_operator(request)
+    from shared.semantic.authority_store import SourceAuthorityStore
+
+    if not await SourceAuthorityStore().close_key(key_id, tenant_id=tenant_id):
+        raise NotFoundError("open equivalence key")
+    await _audit_rule(actor, tenant_id, key_id, "closed", what="equivalence_key")
+    return APIResponse(data={"key_id": key_id, "closed": True}).to_dict()
 
 
 @admin_router.get("/tenants/{tenant_id}")

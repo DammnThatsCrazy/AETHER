@@ -118,6 +118,12 @@ class RawProviderRecord(BaseModel):
     source_object_type: Optional[str] = None
     source_object_id: Optional[str] = None
     source_revision_key: Optional[str] = None
+    # Which scope the Bronze key covers for a record without a source revision.
+    # "provider" is the historical key (tenant + provider + native id), kept so
+    # stored rows still resolve. "account" adds the connection and account, so
+    # two accounts of one tenant that reuse a native id stay two records. The
+    # raw store sets it; adapters do not.
+    bronze_key_scope: Literal["provider", "account"] = "provider"
     stream_id: Optional[str] = None
     acquisition_mode: str = "poll"  # sdk|webhook|poll|report|stream|import|reconciliation
     observed_at: str = ""  # ISO-8601 UTC; "" when unknown, make_raw_record fills server-now
@@ -151,6 +157,11 @@ class RawProviderRecord(BaseModel):
                 raise ValueError("source revision records require envelope schema_version 2")
         elif self.schema_version == "2":
             raise ValueError("envelope schema_version 2 requires source revision fields")
+        if self.bronze_key_scope == "account":
+            if self.source_revision_key is not None:
+                raise ValueError("a source revision already scopes the Bronze key")
+            if not self.connection_id.strip():
+                raise ValueError("an account-scoped Bronze key requires a connection")
         return self
 
     @property
@@ -162,7 +173,20 @@ class RawProviderRecord(BaseModel):
         so a verified poll and webhook for one state can converge.
         """
         if self.source_revision_key is None:
-            return self.provider_record_id
+            if self.bronze_key_scope == "provider":
+                return self.provider_record_id
+            scope = json.dumps(
+                [
+                    self.connection_id,
+                    self.account_id,
+                    # An accountless record is scoped by its declared stream.
+                    "" if self.account_id else (self.stream_id or ""),
+                    self.provider_record_id,
+                ],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            return "account-record-v1:" + hashlib.sha256(scope.encode("utf-8")).hexdigest()
         material = json.dumps(
             [
                 self.source_account_key,

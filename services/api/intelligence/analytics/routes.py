@@ -23,6 +23,7 @@ from shared.cache.cache import CacheClient
 from shared.logger.logger import get_logger, metrics
 from shared.observability import trace_request, emit_latency, record_graphql_query
 from shared.store import get_store
+from tenancy.rights_authority.projection_shadow import govern_export
 from dependencies.providers import get_cache, get_registry
 from repositories.repos import AnalyticsRepository, canonical_utc_timestamp
 from governance.responsiveness.service import get_responsiveness_service
@@ -177,6 +178,7 @@ async def export_data(
     ctx = trace_request(request, service="analytics")
     tenant = request.state.tenant
     tenant.require_permission("analytics:export")
+    await govern_export(request, "analytics")
 
     # Idempotency check — same query + format reuses existing job
     query_hash = hashlib.sha256(

@@ -907,27 +907,20 @@ async def raw_records(connection_id: str, request: Request, limit: int = 50):
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     from repositories.lake import BronzeRepository
+    from tenancy.rights_authority.projection_shadow import require_governed_read, sources_named
 
-    bronze = BronzeRepository("provider_records")
-    filters = {"tenant_id": tenant_id, "source": connection.provider_identity}
-    rows = await _await_or_error(
-        bronze.find_many(
-            filters=filters,
-            limit=max(1, min(limit, _MAX_LIST_LIMIT)),
-        )
-    )
-    total = await _await_or_error(bronze.count(filters=filters))
-    # Raw records are stored at provider/tenant granularity in Bronze (the
-    # connection is not part of the Bronze key), so this is the honest
-    # provider-scoped read for the connection — the same table the
-    # RawProviderRecordStore writes to.
+    own = sources_named(f"provider-account:{connection.connection_id}:", f"provider-stream:{connection.connection_id}:")
+    await require_governed_read(request, scope_id="provider_raw_records", source_ids=own,
+                                subject_kind="provider_connection", subject_id=connection.connection_id)
+    # Only what this connection delivered: another account of the same provider has its own connection.
+    rows, total = await _await_or_error(BronzeRepository("provider_records").find_connection_raw(
+        tenant_id, connection.connection_id, limit=max(1, min(limit, _MAX_LIST_LIMIT))))
     return APIResponse(
         data={
             "items": rows,
             "count": len(rows),
             "total": total,
             "truncated": total > len(rows),
-            "note": "raw records are stored at provider/tenant granularity",
         }
     ).to_dict()
 

@@ -13,8 +13,8 @@ canonical_owner: platform@aether
 estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
-  "packages/shared/contracts/semantic-core-registry.json": "sha256:66c3055a8e5c253940a4808962b8e679f77bb00437aa39709ca057b3d2b48c35"
-  "services/api/shared/semantic/": "sha256:5413e826476585ea946732bad2074ead3e641805622d74b34fb37a7e08aa5660"
+  "packages/shared/contracts/semantic-core-registry.json": "sha256:e10453969edff982d2b8626ae3bd21e9864ca62247ade5e48b2c4bb6280e0243"
+  "services/api/shared/semantic/": "sha256:358b4a179d61973a412fe4de2ba305da9bd4bee0ed0d0bbcc3181162aa67f788"
 ---
 
 # Semantic Core
@@ -84,7 +84,9 @@ The full lists are in the generated table.
 - `time`: `occurred_at` (valid time) and `observed_at` (knowledge time).
 - `context`: session, device, campaign, surface, page URL, country.
 - `provenance`: source type, source record id, source event type, provider
-  and account.
+  and account, and, when the evidence names them, the connection, the canonical
+  event, the source revision and the rights source. Facts stored before these
+  four were added do not carry them.
 - `registry_version`: the contract version that interpreted it.
 
 The wire shape is camelCase (`factId`, `occurredAt`, ...).
@@ -173,6 +175,30 @@ count, a digest of the sorted input fact ids, and the input watermark (latest
 `observed_at`). Stamps are independent of input order, so two runs over the
 same facts compare equal and a stale projection is detectable.
 
+## When sources disagree
+
+`services/api/shared/semantic/source_authority.py` compares the values different
+sources state about one object, and `authority_store.py` reads the facts and the
+rules (`source_authority_rules`, `observation_equivalence_keys`).
+
+- A webhook and a poll of one account are one source; the last statement counts.
+- Sources that read the same upstream count once. Two chain explorers do not
+  confirm each other.
+- Without a rule that decides, a contradiction is `disputed` and has no value.
+- Agreement is `corroborated` at most. Only a source that checked the fact
+  itself makes it `verified`, and no fact records such a check yet, so stored
+  facts are never `verified` today.
+- Rules and facts are taken as they were at `as_of`. A rule has an environment;
+  a fact does not.
+- Facts carry one comparable property, the value. An equivalence key says which
+  statements are about one occurrence, for example two within ten minutes.
+- Rules and keys have a start and an end and are closed, never edited. Operators
+  keep both under `/v1/admin/kyber/connectors/source-authority/`.
+- Profile 360 shows, for a person's ten newest objects, how many values are
+  reported, corroborated or disputed.
+
+Nothing is changed by an answer: every statement stays stored and is listed.
+
 ## Not yet
 
 - Facts are persisted in `semantic_facts` by `SemanticFactStore`
@@ -181,7 +207,9 @@ same facts compare equal and a stale projection is detectable.
   The stream projector records the fact of every SDK event it receives (also
   when no Silver projector handles the type) and of every provider delivery
   (whose Silver projections stay deferred), on a best-effort basis that never
-  fails projection; a Bronze backfill replays SDK history. Import commits and
+  fails projection; a Bronze backfill replays SDK history, and the
+  semantic reconciler (`SEMANTIC_RECONCILER_ENABLED`, off by default) finds and
+  stores facts that are missing for recent evidence. Import commits and
   MCP / CLI interactions record theirs as described above. Facts are not
   emitted on the outbox yet.
 - Readers: population qualification (`semantic_fact` predicates) and Profile

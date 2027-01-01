@@ -18,13 +18,17 @@ from repositories.agentic_observability_repos import (
     AgentToolRepository, AgentRiskSignalRepository,
     ExternalAccountRepository,
 )
+from actions.agentic_observability.collector_health import CollectorHealthReport, forget, record
 from actions.agentic_observability.event_normalizer import normalize, resolve_provider
 from actions.agentic_observability.graph_mutations import build_mutations, build_account_mutations
 from actions.agentic_observability.intelligence import EvidenceQuery, InvalidHistoryCursor, investigate
 from actions.agentic_observability.pipeline import ingest_observation
 from actions.agentic_observability.provenance import AgentEvidenceReference
 from ingestion.ingestion.validation import SCHEMA_VERSION
-from actions.agentic_observability.mcp_feed import MCPFeedObservation, delegation_context, evidence_summary, read_report
+from actions.agentic_observability.mcp_feed import (
+    FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, feed_rights_source, read_report,
+    account_rights_source,
+)
 from actions.agentic_observability.models import (
     AgenticObservationRecord, MCPConnectionObserved,
     AgentToolInvocationObserved, AgentRiskSignalRecord,
@@ -338,11 +342,22 @@ async def observe_agent_tool(req: AgentToolRequest, request: Request) -> Observa
     )
 
 
+async def _govern_financial_read(request: Request, scope: str, subject: FeedSubject | None) -> None:
+    """The rights decision for an answer built from stored financial reports, taken before they are read."""
+    from tenancy.rights_authority.projection_shadow import require_governed_read, sources_named
+
+    await require_governed_read(request, source_ids=sources_named(feed_rights_source(""), account_rights_source("")),
+                                scope_id=f"financial:{scope}",
+                                subject_kind=subject.kind if subject else "organization",
+                                subject_id=subject.id if subject else _tenant_id(request))
+
+
 @mcp_router.post("/v1/observability/mcp/intelligence")
 async def query_financial_evidence(query: EvidenceQuery, request: Request, response: Response) -> dict:
     _require_perm(request, "read")
     if not settings.agentic_observability.mcp_enabled:
         raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    await _govern_financial_read(request, query.recipe, query.subject)
     response.headers["Cache-Control"] = "private, no-store"
     try:
         return await investigate(_tenant_id(request), query)
@@ -350,7 +365,16 @@ async def query_financial_evidence(query: EvidenceQuery, request: Request, respo
         raise HTTPException(status_code=422, detail="Expired or mismatched history cursor") from None
 
 
-async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> ObservationResponse:
+class SourceRightsRefused(HTTPException):
+    """The tenant had granted rights to this source and no grant allows its use any more."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=403, detail="No active data-rights grant allows this source")
+
+
+async def accept_observation(
+    tenant_id: str, req: MCPFeedObservation, *, rights_source: str | None = None,
+) -> ObservationResponse:
     """The one way a financial report enters Aether, from the API or from an account Aether reads itself."""
     if not settings.agentic_observability.mcp_enabled:
         raise HTTPException(status_code=403, detail="MCP observability is disabled")
@@ -359,6 +383,11 @@ async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> Observa
             raise HTTPException(status_code=422, detail="Unknown subject for this tenant and kind")
         if not await subject.permits_link(tenant_id):
             raise HTTPException(status_code=403, detail="Financial activity consent required")
+    from ingestion.ingestion.feed_rights import current_source_rights
+
+    rights = await current_source_rights(tenant_id, rights_source or feed_rights_source(req.integration_id))
+    if not rights.allowed:
+        raise SourceRightsRefused
     if req.prior_observation_id:
         previous = await read_report(tenant_id, req.prior_observation_id)
         if not previous or not req.subjects().keys() & previous[0].subjects().keys():
@@ -376,6 +405,7 @@ async def accept_observation(tenant_id: str, req: MCPFeedObservation) -> Observa
             "serverName": req.server_name if req.channel == "mcp" else None,
             "toolName": req.tool_name if req.channel == "mcp" else None,
             "mcpFeed": req.model_dump(mode="json", exclude_none=True),
+            "sourceRights": rights.stamp(),
         },
     )
     if result.graph_mutations_queued == 0:
@@ -394,6 +424,24 @@ async def observe_mcp_feed(req: MCPFeedObservation, request: Request) -> Observa
     return await accept_observation(tenant_id, req)
 
 
+@mcp_router.post("/v1/observability/mcp/collector-health")
+async def report_collector_health(req: CollectorHealthReport, request: Request) -> dict:
+    """Keep what a collector at the tenant says about itself. It is shown, and decides nothing."""
+    _require_perm(request, "write")
+    tenant_id = _tenant_id(request)
+    validate_payload_tenant(req, tenant_id)
+    if not settings.agentic_observability.mcp_enabled:
+        raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    return {"tenant_id": tenant_id, "recorded": await record(tenant_id, req), "received_at": _utc_now()}
+
+
+@mcp_router.delete("/v1/observability/mcp/collector-health/{integration_id}")
+async def forget_collector_health(integration_id: str, request: Request) -> dict:
+    """Remove the statements of a collector that was taken down. Its reports stay."""
+    _require_perm(request, "write")
+    return {"removed": await forget(_tenant_id(request), integration_id)}
+
+
 @mcp_router.get("/v1/observability/mcp/observations/{observation_id}")
 async def get_feed_evidence(observation_id: str, request: Request, response: Response) -> dict:
     """A source-reported association has no authority to grant or settle anything."""
@@ -401,6 +449,7 @@ async def get_feed_evidence(observation_id: str, request: Request, response: Res
     tenant_id = _tenant_id(request)
     if not settings.agentic_observability.mcp_enabled:
         raise HTTPException(status_code=403, detail="MCP observability is disabled")
+    await _govern_financial_read(request, "receipt", None)
     report = await read_report(tenant_id, observation_id)
     if not report:
         raise HTTPException(status_code=404, detail="Observation unavailable")
