@@ -251,7 +251,6 @@ domains:
       tests/value/**: [functionality-proof-ts]
       tests/lenses/**: [functionality-proof-ts]
       tests/e2e/**: [functionality-proof-ts]
-      tests/graph/**: [functionality-proof-ts]
     minimum_lane: pr
   frontend:
     owner: frontend

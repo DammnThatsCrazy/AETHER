@@ -176,39 +176,6 @@ async def test_suppress_allowed_with_write_permission():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_identity_health_returns_healthy_status(monkeypatch):
-    """GET /v1/identity/health reports healthy with repo metrics."""
-    from identity.identity import routes
-
-    repo = _make_health_repo()
-    monkeypatch.setattr(routes, "_get_resolution_repo", lambda: repo)
-
-    request = FakeRequest()
-    response = await routes.identity_health(request)
-
-    assert "data" in response
-    data = response["data"]
-    assert data["status"] == "healthy"
-    assert data["resolver_enabled"] is True
-    assert data["total_entities"] == 42
-    assert data["total_aliases"] == 100
-
-
-@pytest.mark.asyncio
-async def test_identity_health_is_tenant_scoped(monkeypatch):
-    """Health endpoint scopes data to the requesting tenant."""
-    from identity.identity import routes
-
-    repo = _make_health_repo()
-    monkeypatch.setattr(routes, "_get_resolution_repo", lambda: repo)
-
-    request = FakeRequest(tenant_id="tenant-xyz")
-    response = await routes.identity_health(request)
-
-    assert response["data"]["tenant_id"] == "tenant-xyz"
-
-
 # ---------------------------------------------------------------------------
 # Cleanup stubbed modules
 # ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@ from datetime import timezone
 
 import pytest
 
-from shared.temporal.clock import Clock, FixedClock, SteppingClock, SystemClock
+from shared.temporal.clock import FixedClock, SteppingClock, SystemClock
 from shared.temporal.instant import TemporalError, parse_instant_strict
 
 START = parse_instant_strict("2026-07-01T00:00:00Z")
@@ -31,11 +31,6 @@ def test_stepping_clock_strictly_increases():
     first, second, third = clock.now(), clock.now(), clock.now()
     assert (second - first).total_seconds() == 2
     assert (third - second).total_seconds() == 2
-
-
-def test_clocks_satisfy_protocol():
-    for instance in (SystemClock(), FixedClock(START), SteppingClock(START)):
-        assert isinstance(instance, Clock)
 
 
 def test_fixed_clock_rejects_naive_start():

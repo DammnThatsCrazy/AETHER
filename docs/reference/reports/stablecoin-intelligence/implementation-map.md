@@ -8,7 +8,7 @@
 - Additive migration: `services/api/migrations/2026_07_stablecoin_intelligence_foundation.sql`
 - SDK shared contract: `packages/shared/stablecoin.ts`
 - Source-of-truth docs: `docs/reference/source-of-truth/STABLECOIN_DOMAIN.md`, `STABLECOIN_EVENT_REGISTRY.md`, `STABLECOIN_METRICS.md`
-- Tests: `tests/unit/test_stablecoin_intelligence_foundation.py`
+- Tests: `services/api/tests/unit/test_stablecoin_intelligence_foundation.py`
 
 ## PR2-PR4 dependency gates
 
@@ -24,7 +24,7 @@
 - Gold accounting materializer: `services/api/value/stablecoins/aggregation.py`
 - Support state machine: `services/api/value/stablecoins/support.py`
 - Alert evaluator: `services/api/value/stablecoins/alerts.py`
-- PR2 tests: `tests/unit/test_stablecoin_intelligence_pr2_pipeline.py`
+- PR2 tests: `services/api/tests/unit/test_stablecoin_intelligence_pr2_pipeline.py`
 
 ## PR2 provider-execution layer
 

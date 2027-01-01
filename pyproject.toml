@@ -121,6 +121,13 @@ backend = [
     "geographiclib>=2.0",
 ]
 
+# Google Ads spend sync (journeys/measurement/connectors/google_ads.py). Kept out
+# of `all`: only the image that runs the sync needs its ~100 MB of generated
+# clients, and every CI install would otherwise pay for it.
+ads = [
+    "google-ads>=35.0",
+]
+
 # Backend with Stripe Billing integration
 backend-stripe = [
     "stripe>=10.0.0",

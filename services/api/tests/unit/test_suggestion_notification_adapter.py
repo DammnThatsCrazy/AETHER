@@ -21,7 +21,6 @@ from intelligence.suggestions.adapters.notification_adapter import (
 )
 from intelligence.suggestions.models import (
     SuggestionClass,
-    SuggestionCreate,
     SuggestionSource,
     SuggestionStatus,
 )
@@ -91,12 +90,6 @@ def _make_repos(channels: list[dict] = None):
 # ---------------------------------------------------------------------------
 # create_suggestion_from_notification()
 # ---------------------------------------------------------------------------
-
-def test_create_from_notification_returns_suggestion_create():
-    notif = _make_notif()
-    result = create_suggestion_from_notification(notif, "tenant_abc")
-    assert isinstance(result, SuggestionCreate)
-
 
 def test_create_from_notification_sets_tenant_id():
     notif = _make_notif()

@@ -109,20 +109,6 @@ def test_both_components_are_seeded_and_job_owned() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_new_noesis_conversation_records_who_started_it() -> None:
-    from types import SimpleNamespace
-
-    from intelligence.noesis.conversations import NoesisConversationStore
-
-    store = NoesisConversationStore()
-    request = SimpleNamespace(conversation_id=None, message="hi", surface="dashboard")
-    response = SimpleNamespace(conversation_id=None, answer="hello",
-                               model_dump=lambda **_: {"answer": "hello"})
-    cid = await store.record_turn(request, response, T, principal_id="user-7")
-    assert (await BaseRepository("noesis_conversations").find_by_id(cid))["principal_id"] == "user-7"
-
-
-@pytest.mark.asyncio
 async def test_a_mention_followed_by_punctuation_is_the_subject() -> None:
     for cid, text in [("c-dot", "Show user-7."), ("c-colon", "user-7: what happened?"),
                       ("c-comma", "user-7, then ent-7!")]:

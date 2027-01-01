@@ -15,7 +15,7 @@ COPY pyproject.toml .
 # Keep dependency installation metadata-only here, but provide its declared
 # discovery root before setuptools generates egg-info in this builder stage.
 RUN mkdir -p services/api && \
-    pip install --no-cache-dir ".[all,noesis]" "alembic>=1.13" "croniter>=2" tzdata
+    pip install --no-cache-dir ".[all,ads,noesis]" "alembic>=1.13" "croniter>=2" tzdata
 
 # ---------------------------------------------------------------------------
 # Optional: install onnxruntime for ML_SERVING_INLINE=true.

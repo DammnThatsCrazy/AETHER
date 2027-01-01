@@ -35,22 +35,6 @@ def _raises(exc_type, fn, *args, **kwargs) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def test_version_policy_values_match_enum():
-    assert VersionPolicy.EXPLICIT.value == "explicit"
-    assert VersionPolicy.LATEST.value == "latest"
-    assert VersionPolicy.PINNED.value == "pinned"
-    # str-backed enum so policy values are plain, serializable strings.
-    assert isinstance(VersionPolicy.EXPLICIT, str)
-    assert VersionPolicy.EXPLICIT == "explicit"
-    assert set(VersionPolicy) == {
-        VersionPolicy.EXPLICIT,
-        VersionPolicy.LATEST,
-        VersionPolicy.PINNED,
-    }
-    assert VersionPolicy.EXPLICIT is not VersionPolicy.LATEST
-    assert VersionPolicy.EXPLICIT != VersionPolicy.PINNED
-
-
 # ---------------------------------------------------------------------------
 # VersionResolver
 # ---------------------------------------------------------------------------

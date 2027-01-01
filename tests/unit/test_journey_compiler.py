@@ -36,64 +36,59 @@ def _make_touchpoint(offset: int = 0, channel: str = "paid_search") -> dict:
     }
 
 
+async def _seed_activity(tenant_id: str) -> str:
+    """Record one page view for a new profile and return the profile's ID."""
+    from journeys.measurement.contracts import ActivityFamily, ActivityStatus, CanonicalActivity
+    from journeys.measurement.repositories.activity_repo import ActivityRepository
+
+    profile_id = f"profile-{uuid4()}"
+    now = datetime.now(timezone.utc)
+    await ActivityRepository().upsert(CanonicalActivity(
+        tenant_id=tenant_id, profile_id=profile_id, activity_family=ActivityFamily.web2,
+        activity_type="page_view", activity_status=ActivityStatus.observed, occurred_at=now,
+        server_received_at=now, source_event_id=str(uuid4()), idempotency_key=str(uuid4()),
+        privacy_class="behavioral",
+    ).model_dump())
+    return profile_id
+
+
 class TestJourneyCompilerLocal:
     """JourneyCompiler tests against local in-memory store."""
 
     @pytest.mark.asyncio
-    async def test_compile_returns_journey_version(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        result = await compiler.compile_for_profile(
-            tenant_id="tenant-a",
-            profile_id="profile-001",
-        )
-        assert result is not None
-        assert result.get("tenant_id") == "tenant-a" or result.get("profile_id") == "profile-001" or isinstance(result, dict)
-
-    @pytest.mark.asyncio
-    async def test_rebuild_by_consent_change_returns_list(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        results = await compiler.rebuild_affected_by_consent_change(
-            tenant_id="tenant-a",
-            profile_id="profile-001",
-        )
-        assert isinstance(results, list)
-
-    @pytest.mark.asyncio
-    async def test_rebuild_by_identity_change_returns_list(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        results = await compiler.rebuild_affected_by_identity_change(
-            tenant_id="tenant-a",
-            profile_id="profile-001",
-        )
-        assert isinstance(results, list)
-
-    @pytest.mark.asyncio
-    async def test_rebuild_by_touchpoint_returns_list(self):
-        from journeys.measurement.engine.journey_compiler import JourneyCompiler
-        compiler = JourneyCompiler()
-        touchpoint_id = str(uuid4())
-        results = await compiler.rebuild_affected_by_touchpoint(
-            tenant_id="tenant-a",
-            touchpoint_id=touchpoint_id,
-        )
-        assert isinstance(results, list)
-
-    @pytest.mark.asyncio
     async def test_compile_is_tenant_scoped(self):
-        """Compiling for tenant-a must not return tenant-b data."""
+        """Compiling one profile ID for two tenants reads only that tenant's activity."""
         from journeys.measurement.engine.journey_compiler import JourneyCompiler
+
+        profile_id = await _seed_activity("tenant-a")
         compiler = JourneyCompiler()
-        result_a = await compiler.compile_for_profile("tenant-a", "profile-001")
-        result_b = await compiler.compile_for_profile("tenant-b", "profile-001")
-        # Both may return None/empty in local mode — what matters is no cross-tenant bleed
-        if result_a and result_b:
-            assert result_a != result_b or (
-                result_a.get("tenant_id") != "tenant-b"
-                and result_b.get("tenant_id") != "tenant-a"
-            )
+        mine = await compiler.compile_for_profile("tenant-a", profile_id)
+        other = await compiler.compile_for_profile("tenant-b", profile_id)
+        assert (mine["tenant_id"], mine["step_count"]) == ("tenant-a", 1)
+        assert (other["tenant_id"], other["step_count"]) == ("tenant-b", 0)
+
+    @pytest.mark.asyncio
+    async def test_an_identity_change_rebuilds_that_profile(self):
+        from journeys.measurement.engine.journey_compiler import JourneyCompiler
+
+        profile_id = await _seed_activity("tenant-a")
+        (version,) = await JourneyCompiler().rebuild_affected_by_identity_change("tenant-a", profile_id)
+        assert (version["profile_id"], version["step_count"]) == (profile_id, 1)
+
+    @pytest.mark.asyncio
+    async def test_a_touchpoint_rebuilds_the_profile_that_owns_it(self):
+        from journeys.measurement.engine.journey_compiler import JourneyCompiler
+        from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
+
+        profile_id = await _seed_activity("tenant-a")
+        touchpoint = {**_make_touchpoint(), "profile_id": profile_id}
+        await TouchpointRepository().upsert(touchpoint)
+        compiler = JourneyCompiler()
+        (version,) = await compiler.rebuild_affected_by_touchpoint("tenant-a", touchpoint["touchpoint_id"])
+        assert (version["profile_id"], version["step_count"]) == (profile_id, 1)
+        # Another tenant cannot rebuild from it, and an unknown one rebuilds nothing.
+        assert await compiler.rebuild_affected_by_touchpoint("tenant-b", touchpoint["touchpoint_id"]) == []
+        assert await compiler.rebuild_affected_by_touchpoint("tenant-a", str(uuid4())) == []
 
 
 def test_source_noise_is_counted_but_not_emitted_as_eligible_steps():

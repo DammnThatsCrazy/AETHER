@@ -1010,7 +1010,7 @@ Every transition persists to audit store with actor, timestamp, tenant, correlat
 
 ### 10.6 Privacy-aware field masking
 
-Extend `shared/privacy/access_control.py`:
+Mask these fields by role:
 - `tx_hash`: `internal` tier, visible to `operator+`
 - `wallet_address`: `confidential`, visible to `compliance+`
 - `amount_usd`: `internal`, visible to `operator+`

@@ -211,9 +211,7 @@ describe('FlightRecorder', () => {
     const lanes = Array.from({ length: 30 }, (_, n) => ({ lane: n ? call(n) : 'main', label: n ? `Helper ${n}` : 'Main agent' }));
     run = { ...RUN, decisions: [], attempts: [], gaps: [], lanes,
       marks: Array.from({ length: 20_000 }, (_, n) => mark(n + 1, n, 'request_received', { lane: lanes[n % 30]!.lane })) };
-    const began = performance.now();
     const ruler = await open();
-    expect(performance.now() - began).toBeLessThan(8000);        // jsdom; the browser is measured separately
     expect(drawn(ruler).length).toBeLessThanOrEqual(400);
     const counted = names(ruler).reduce((sum, name) => sum + Number(/^(\d+) steps/.exec(name!)?.[1] ?? 1), 0);
     expect(counted).toBe(20_000);

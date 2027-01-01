@@ -216,7 +216,7 @@ class TestScenarioBAttributionModelComparison:
     @pytest.mark.asyncio
     async def test_different_attribution_models_coexist(self):
         from journeys.measurement.repositories.touchpoint_repo import TouchpointRepository
-        from journeys.measurement.repositories.attribution_run_repo import _local_credits
+        from journeys.measurement.repositories.attribution_run_repo import AttributionRunRepository
 
         tp_repo = TouchpointRepository()
         await tp_repo.upsert(
@@ -230,31 +230,24 @@ class TestScenarioBAttributionModelComparison:
             }
         )
 
-        cluster = f"cl-b-{uuid.uuid4()}"
-        cv_id = str(uuid.uuid4())
-        # Last-touch credit (full attribution)
-        _local_credits.append(
-            {
-                "credit_id": str(uuid.uuid4()),
-                "tenant_id": self.TENANT,
-                "campaign_id": self.CAMPAIGN,
-                "cluster_id": cluster,
-                "credit_weight": 1.0,
-                "gross_value": 100.0,
-                "net_value": 80.0,
-                "is_active": True,
-                "conversion_id": cv_id,
-                "model": "last_touch",
-            }
-        )
+        # Only one run per conversion is active, so each model gets its own conversion.
+        repo = AttributionRunRepository()
+        for model, weight in (("last_touch", 1.0), ("linear", 0.5)):
+            conversion_id = str(uuid.uuid4())
+            run = await repo.create_run({
+                "tenant_id": self.TENANT, "conversion_id": conversion_id, "model_type": model,
+            })
+            await repo.complete_run_atomically(
+                run["attribution_run_id"], self.TENANT, conversion_id,
+                [{"campaign_id": self.CAMPAIGN, "credit_weight": weight}], {},
+            )
 
         explorer = _make_explorer()
-        overview = await explorer.get_overview(
-            self.TENANT, self.CAMPAIGN, attribution_model="last_touch"
-        )
-        assert overview["attributed_count"] >= 0
-        # Overview is model-agnostic at the summary level but credits exist
-        assert isinstance(overview, dict)
+        for model in ("last_touch", "linear"):
+            overview = await explorer.get_overview(
+                self.TENANT, self.CAMPAIGN, attribution_model=model
+            )
+            assert overview["attributed_count"] == 1, model
 
     @pytest.mark.asyncio
     async def test_overview_always_satisfies_reconciliation_invariants(self):

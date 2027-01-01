@@ -10,11 +10,13 @@ since_version: 0.1.0
 
 # Runbook: Campaign Source Staleness SLO Violation
 
-**Trigger:** `CampaignSourceStale` alert fires (source freshness gauge crosses SLO threshold, typically 25 hours without a successful sync).
+**Trigger:** a tenant reports old spend data, or a source's `last_sync_at` is older than its threshold below. No alert covers this.
+
+> The `campaign_source_sync` worker runs these syncs on the `measurement-worker` role. It is off unless `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED=true`, on in staging and off in production. While it is off, `POST /v1/campaign-sources/<source_id>/sync` only records the request.
 
 ## Symptoms
 
-- `campaign_source_freshness{platform="<platform>"}` gauge has not updated in 25+ hours.
+- `last_sync_at` on `GET /v1/campaign-sources/<source_id>/health` is older than the threshold.
 - `campaign_source_sync_total{status="success"}` has not incremented since the last successful sync.
 - Tenant reports spend data is out of date in Campaign 360.
 
@@ -38,53 +40,43 @@ since_version: 0.1.0
    GET /v1/campaign-sources/<source_id>/health
    ```
 
-   Inspect `"last_sync_at"`, `"last_error"`, `"status"`.
+   Inspect `last_sync_at`, `status` and `health_message`. The message holds the platform's own error, with stored credentials removed.
 
-2. **Check connector error logs**
+   - `error` — the last sync brought in nothing. `degraded` — it wrote some spend and failed on the rest.
+   - `unknown` with no `last_sync_at` — no sync has finished yet: go to step 3.
 
-   Search for `connector_id = <source_id>` in the connector service logs. Common errors:
-   - `RateLimitError` — platform API rate limit hit; will auto-retry with backoff.
-   - `AuthError` — credential expired; follow the credential rotation runbook.
-   - `PlatformMaintenanceError` — ad platform is in scheduled maintenance; no action needed.
-   - `TimeoutError` — network issue; the connector will retry on the next schedule tick.
+2. **Check the worker logs**
 
-3. **Check scheduler health**
+   Each sync logs one line: `campaign source sync: connector=<source_id> platform=<X> outcome=<Y> spend_records=<N>`. The outcome `superseded` means a newer request or new credentials arrived during the run; the source syncs again as soon as that run ends.
 
-   If multiple sources are stale simultaneously, the scheduler itself may be down:
-   ```bash
-   systemctl status aether-connector-scheduler
-   # or in k8s:
-   kubectl get pods -l app=connector-scheduler -n aether
-   ```
+3. **Check that the worker runs**
+
+   If several sources are stale at once, confirm that `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED` is `true` on the process that runs the `measurement-worker` role (`lean-worker` in consolidated deployments) and that its readiness report lists `campaign_source_sync` as running. `campaign_source_sync_pass_errors_total` rises when the worker cannot read its queue.
 
 ## Resolution
 
-**For transient errors (rate limit, timeout, platform maintenance):**
+**For temporary errors (rate limit, timeout, platform maintenance):**
 
-The connector will auto-retry. Monitor `campaign_source_sync_total{status="success"}` for the next hour. If no recovery, trigger a manual sync:
+A failed source is tried again after one hour, from the same starting date, so no days are skipped. To sync sooner:
 ```
 POST /v1/campaign-sources/<source_id>/sync
 ```
+The worker picks the request up within about a minute of finishing its current syncs.
 
-**For auth errors:**
+**For expired or revoked credentials:**
 
-Follow the [Connector Credential Rotation runbook](connector-credential-rotation.md).
+Follow the [Connector Credential Rotation runbook](connector-credential-rotation.md). Reconnecting a source syncs it at once.
 
-**For scheduler down:**
+**For a stopped worker:**
 
-```bash
-systemctl restart aether-connector-scheduler
-# or:
-kubectl rollout restart deployment/connector-scheduler -n aether
-```
+Restart the process that runs the `measurement-worker` role. A sync that was cut off is picked up again within 15 minutes.
 
 **For persistent platform API errors:**
 
-Check the ad platform's status page. If the platform API is down, document the outage in the incident log and set a reminder to re-sync once the platform recovers.
+Check the ad platform's status page. If the platform API is down, record the outage in the incident log. The source catches up by itself once the platform recovers, 31 days at a time.
 
 ## Verification
 
-- `campaign_source_freshness` gauge advances past the stale threshold.
-- `CampaignSourceStale` alert auto-resolves.
+- `last_sync_at` is recent again.
 - `campaign_source_sync_total{status="success"}` increments for the affected platform.
 - `GET /v1/campaign-sources/<source_id>/health` returns `"status": "healthy"`.

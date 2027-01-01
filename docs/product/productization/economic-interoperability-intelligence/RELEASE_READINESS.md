@@ -9,7 +9,7 @@ since_version: 0.1.0
 source_files: [scripts/production_status.py]
 canonical_owner: platform@aether
 source_hashes:
-  "scripts/production_status.py": "sha256:d6d4edc5255bf198b1de93cbd07124a2865cc13151e792cfd89fff6d25019914"
+  "scripts/production_status.py": "sha256:fb8cd198e330fa84ae6d51e21672acfb881a91ba337378b89d000a9098fe1468"
 ---
 
 # Release Readiness

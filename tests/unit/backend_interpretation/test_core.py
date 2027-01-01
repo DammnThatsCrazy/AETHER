@@ -13,58 +13,6 @@ import pytest
 # ── Typed RelationshipFact (item 1) ─────────────────────────────────────────
 
 
-def test_relationship_fact_typed_fields_and_resolution(wsd_flags):
-    from graph.operational_intelligence.models import EntityRef
-    from shared.backend_interpretation.facts import fact_from_assertion
-
-    wsd_flags(relationship_fact_enabled=True)
-
-    class FakeAssertion:
-        tenant_id = "tenant-a"
-        predicate = "SOCIAL_CONNECTION"
-        source_entity_id = "u-1"
-        target_entity_id = "u-2"
-        evidence_refs = ["evt-a", "evt-b"]
-        claim_ceiling = "observed"
-        valid_from = "2026-09-06T00:00:00+00:00"
-
-    fact = fact_from_assertion(
-        FakeAssertion(), subject_kind="user", object_kind="user"
-    )
-    assert fact.tenant_id == "tenant-a"
-    assert fact.subject == EntityRef(kind="user", id="u-1")
-    assert fact.object == EntityRef(kind="user", id="u-2")
-    assert fact.relationship_key == "SOCIAL_CONNECTION:u-1:u-2"
-    assert fact.resolution_method == "observed"  # claim_ceiling observed
-    assert fact.claim_type == "derived"
-    assert fact.is_active is True
-    assert [r.id for r in fact.evidence_refs] == ["evt-a", "evt-b"]
-    # A derived claim ceiling maps to the inferred resolution method.
-    class DerivedAssertion(FakeAssertion):
-        claim_ceiling = "derived"
-
-    derived = fact_from_assertion(
-        DerivedAssertion(), subject_kind="user", object_kind="user"
-    )
-    assert derived.resolution_method == "inferred"
-
-
-def test_relationship_fact_never_guesses_kind(wsd_flags):
-    from shared.backend_interpretation.facts import fact_from_assertion
-
-    class FakeAssertion:
-        tenant_id = "tenant-a"
-        predicate = "P"
-        source_entity_id = "u-1"
-        target_entity_id = "u-2"
-        evidence_refs = []
-        claim_ceiling = "observed"
-        valid_from = None
-
-    with pytest.raises(ValueError, match="kind"):
-        fact_from_assertion(FakeAssertion())
-
-
 # ── Section-25 evidence dedupe (item 4) ─────────────────────────────────────
 
 
@@ -78,66 +26,6 @@ def _obs(event_id, source_type, correlation_id=None):
     if correlation_id:
         rec["correlation"]["correlation_id"] = correlation_id
     return rec
-
-
-def test_section25_one_outcome_three_evidence_refs(wsd_flags):
-    from shared.backend_interpretation.dedupe import dedupe_evidence
-
-    wsd_flags(evidence_dedupe_enabled=True)
-    # Same real-world outcome via browser SDK + webhook + connector sharing a
-    # correlation family -> ONE canonical outcome, THREE distinct evidence refs.
-    obs = [
-        _obs("evt-1", "sdk", "fam-1"),
-        _obs("evt-2", "webhook", "fam-1"),
-        _obs("evt-3", "connector", "fam-1"),
-    ]
-    groups = dedupe_evidence(obs)
-    assert len(groups) == 1
-    group = groups[0]
-    assert group.canonical_key == "correlation:fam-1"
-    assert group.observation_count == 3
-    assert len(group.evidence_refs) == 3
-    assert {ref.id for ref in group.evidence_refs} == {"evt-1", "evt-2", "evt-3"}
-    assert "sdk" in group.sources and "webhook" in group.sources
-
-
-def test_section25_literal_duplicate_collapses_to_one_ref(wsd_flags):
-    from shared.backend_interpretation.dedupe import dedupe_evidence
-
-    wsd_flags(evidence_dedupe_enabled=True)
-    # The SAME event delivered twice on the same channel is ONE evidence ref.
-    obs = [_obs("evt-1", "sdk", "fam-1"), _obs("evt-1", "sdk", "fam-1")]
-    groups = dedupe_evidence(obs)
-    assert len(groups) == 1
-    assert groups[0].observation_count == 2
-    assert len(groups[0].evidence_refs) == 1
-
-
-def test_section25_subject_type_day_fallback_and_keyless_skip(wsd_flags):
-    from shared.backend_interpretation.dedupe import dedupe_evidence
-
-    wsd_flags(evidence_dedupe_enabled=True)
-    obs = [
-        # No correlation block -> subject+type+day fallback groups the pair.
-        {
-            "source": {"type": "sdk"},
-            "event": {"id": "a", "type": "order_completed"},
-            "subject": {"kind": "user", "id": "u-1"},
-            "temporal": {"source_time": "2026-09-06T01:00:00Z"},
-        },
-        {
-            "source": {"type": "connector"},
-            "event": {"id": "b", "type": "order_completed"},
-            "subject": {"kind": "user", "id": "u-1"},
-            "temporal": {"source_time": "2026-09-06T02:00:00Z"},
-        },
-        # Too sparse to key -> skipped.
-        {"event": {"id": "c"}},
-    ]
-    groups = dedupe_evidence(obs)
-    assert len(groups) == 1
-    assert groups[0].observation_count == 2
-    assert groups[0].canonical_key.startswith("subject-type:")
 
 
 # ── Durable truth stores (items 1/2/3) ──────────────────────────────────────

@@ -8,8 +8,6 @@ staging flags are applied before any settings module is imported.
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +16,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from seeded_run import journey_result  # noqa: E402
 from slot_acceptance import assert_proofs  # noqa: E402
 
 CATALOG_DEFECTS = {
@@ -30,22 +29,7 @@ CATALOG_DEFECTS = {
 
 @pytest.fixture(scope="module")
 def journey() -> dict:
-    completed = subprocess.run(
-        [sys.executable, "-W", "ignore", str(HERE / "seeded_agentic_slots_journey.py")],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
-    marker = "SEEDED_AGENTIC_SLOTS_RESULT "
-    for line in completed.stdout.splitlines():
-        if line.startswith(marker):
-            return json.loads(line[len(marker):])
-    pytest.fail(
-        "seeded agentic slots journey produced no result\n"
-        f"exit={completed.returncode}\nstdout tail:\n{completed.stdout[-3000:]}\n"
-        f"stderr tail:\n{completed.stderr[-3000:]}"
-    )
+    return journey_result("seeded_agentic_slots_journey.py", "SEEDED_AGENTIC_SLOTS_RESULT ")
 
 
 def _slots(journey: dict, surface: str) -> dict[str, dict]:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from connectors.integrations.connectors.base import ConnectorClass
 from connectors.integrations.data_rights.models import DataRightsGrant, DataRightsGrantCreate
 from connectors.integrations.data_rights.service import (
     DataRightsService,
@@ -37,10 +36,6 @@ OLYMPUS = dict(
 
 async def _create(**body):
     return await DataRightsService().create_grant(DataRightsGrantCreate(**body), "admin_1")
-
-
-def test_partner_feed_is_a_connector_class():
-    assert ConnectorClass.PARTNER_FEED.value == "partner_feed"
 
 
 @pytest.mark.asyncio

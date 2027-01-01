@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -12,20 +10,13 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from seeded_run import journey_result  # noqa: E402
 from slot_acceptance import PROOFS, assert_proofs  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def journey() -> dict:
-    completed = subprocess.run(
-        [sys.executable, "-W", "ignore", str(HERE / "seeded_social_journey.py")],
-        capture_output=True, text=True, timeout=600, check=False,
-    )
-    for line in completed.stdout.splitlines():
-        if line.startswith("SEEDED_SOCIAL_RESULT "):
-            return json.loads(line[len("SEEDED_SOCIAL_RESULT "):])
-    pytest.fail(f"seeded social journey produced no result\nexit={completed.returncode}\n"
-                f"stdout:\n{completed.stdout[-3000:]}\nstderr:\n{completed.stderr[-3000:]}")
+    return journey_result("seeded_social_journey.py", "SEEDED_SOCIAL_RESULT ")
 
 
 def test_every_record_is_accepted_and_both_identities_bind(journey):

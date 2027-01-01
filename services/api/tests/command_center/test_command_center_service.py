@@ -97,15 +97,15 @@ async def test_empty_tenant_degrades_without_synthetic_values(svc):
     assert s["graph_snapshot"].data["node_count"] == 0
     assert s["graph_snapshot"].data["edge_count"] == 0
 
-    # The outcome ledger is empty on both slices — and the summary it carries is
-    # genuinely zeroed, not a made-up headline number.
+    # The outcome ledger is empty on both slices: its counts are zero, and with
+    # nothing valued the amounts are absent rather than a made-up zero.
     assert s["value_strip"].state == SectionState.no_data
     summary = s["value_strip"].data
     assert summary["recommendations_generated"] == 0
     assert summary["outcomes_observed"] == 0
-    assert summary["expected_value"] == 0
-    assert summary["observed_value"] == 0
-    assert summary["success_rate"] == 0.0
+    assert summary["expected_value"] is None
+    assert summary["observed_value"] is None
+    assert summary["success_rate"] is None
 
     assert s["outcomes"].state == SectionState.no_data
     assert s["outcomes"].data["items"] == []

@@ -307,7 +307,8 @@ PENDING_REVIEW_SPEC = TableSpec(
 EVIDENCE_ANCHOR_SPEC = TableSpec("provider_identity_evidence_anchors", ("id",), ("source_identity_id",))
 
 
-# Per-subject app state: Noesis assistant conversations the subject had or that
+# Per-subject app state: stored Noesis conversations (nothing writes that table
+# today; live ones expire from the cache in an hour) the subject had or that
 # name them (by principal, by an exact reference anywhere, or by a whole-token
 # mention in a message), reward rows naming them anywhere, and their own
 # display preferences.

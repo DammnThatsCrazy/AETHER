@@ -22,7 +22,7 @@ since_version: 0.1.0
 ## Triage
 
 1. Identify affected tenant(s) via `campaign_resolution_total{status="unresolved"}` broken down by `tenant_id`.
-2. Check Kyber → Campaign Registry Health → Tenant drill-down for open review samples.
+2. Read `GET /v1/kyber/measurement/campaign/tenant/{tenant_id}` for open review samples.
 3. Examine evidence in the Mapping Review queue for patterns.
 
 ## Common causes and fixes
@@ -52,5 +52,5 @@ curl -X POST /v1/kyber/measurement/campaign/tenant/{tenant_id}/reprocess \
 ```
 campaign_resolution_total{status="resolved"} rate recovering
 campaign_mapping_review_open count decreasing
-campaign_spend_mapping_rate > 0.9
+spend_mapping_rate on GET /v1/campaign-quality > 0.9
 ```

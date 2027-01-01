@@ -28,10 +28,6 @@ class TestMLManifest:
             "Run: python scripts/generate_ml_manifest.py"
         )
 
-    def test_manifest_valid_json(self):
-        data = json.loads(MANIFEST_PATH.read_text())
-        assert isinstance(data, dict)
-
     def test_manifest_has_models_list(self):
         data = json.loads(MANIFEST_PATH.read_text())
         assert "models" in data

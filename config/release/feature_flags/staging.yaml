@@ -47,6 +47,9 @@ runtime:
       - AETHER_CARD_LINKED_PROVIDER_PII_BLOCK
       - AETHER_COMMS_INGESTION_ENABLED
       - AETHER_DELIVERY_WORKER_ENABLED
+      # Scheduled and requested ad account syncs. Staging only, to check each
+      # platform with a real account before production.
+      - AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED
       # Durable outcome truth (WS-D item 3), read per subject through the
       # bounded subject index. Enables Outcome360 for exact subjects.
       - AETHER_OUTCOME_TRUTH_STORE_ENABLED
@@ -151,7 +154,6 @@ runtime:
       - FEATURE_FRAUD_NETWORKS
       - AETHER_EXPLORATION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
-      - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_PATH_FIDELITY_ENABLED
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       # WO-15 tenant surfaces and agent communication. Staging only;
@@ -223,6 +225,7 @@ runtime:
     # module reads this list (yamldecode), so the manifest alone switches them
     # on; each must also be listed under "on" and be default-off in settings.
     task_environment:
+      - AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED
       - AETHER_CONSENT_CONTROL_PLANE_V2
       - AETHER_INTEGRATION_DISCOVERY
       - AETHER_RECONCILED_CONTROL_PLANE_ENABLED
@@ -302,7 +305,6 @@ runtime:
       - FEATURE_FRAUD_NETWORKS
       - AETHER_EXPLORATION_ENABLED
       - AETHER_VIEWER_TIMEZONE_ENABLED
-      - AETHER_SOCIAL_LENSES_ENABLED
       - AETHER_PATH_FIDELITY_ENABLED
       - AETHER_AGENT_DEPLOYMENT_GRAPH_ENABLED
       # WO-15 (PR 918): tenant surfaces (registry, proposals, pair policy,

@@ -145,11 +145,15 @@ def _journey() -> dict:
         for feature, path in READS.items():
             response = client.get(path)
             answers[feature] = {"status": response.status_code, "body": response.text}
-        with TestClient(main.app, base_url="https://testserver") as visitor:
-            signed_in = visitor.post("/v1/auth/login", json={"email": email_for(COMPANIES[0]), "password": "a-long-made-up-password"})
-            key = signed_in.json().get("api_key") or (signed_in.json().get("data") or {}).get("api_key")
-            response = visitor.get("/v1/agent-city", headers={"X-API-Key": key or ""})
-            answers["Agent City"] = {"status": response.status_code, "body": response.text}
+        # A second visitor of the app that is already running, with cookies of its own. Entering
+        # this client would start the app again inside itself, on another event loop, and the
+        # first one could then wait for ever when it stops.
+        visitor = TestClient(main.app, base_url="https://testserver")
+        visitor.portal = client.portal
+        signed_in = visitor.post("/v1/auth/login", json={"email": email_for(COMPANIES[0]), "password": "a-long-made-up-password"})
+        key = signed_in.json().get("api_key") or (signed_in.json().get("data") or {}).get("api_key")
+        response = visitor.get("/v1/agent-city", headers={"X-API-Key": key or ""})
+        answers["Agent City"] = {"status": response.status_code, "body": response.text}
     return {"batch": batch, "answers": answers}
 
 

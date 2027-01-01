@@ -43,8 +43,8 @@ def test_index_missing_contract_is_reported(tmp_path: Path) -> None:
 
 def test_missing_frontend_surface_is_reported(tmp_path: Path) -> None:
     root = _copy(tmp_path)
-    (root / chk.FRONTEND_DIR / "SdkHealth.tsx").unlink()
-    assert any("SdkHealth.tsx" in e for e in chk.gate6(root))
+    (root / chk.FRONTEND_DIR / "IdentityReviewQueue.tsx").unlink()
+    assert any("IdentityReviewQueue.tsx" in e for e in chk.gate6(root))
 
 
 @pytest.mark.parametrize("rel,marker", [(chk.EXPLAINABILITY, "activation_status"), (chk.ROUTES, "review-queue")])

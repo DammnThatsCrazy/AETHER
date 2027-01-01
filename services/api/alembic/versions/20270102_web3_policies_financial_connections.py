@@ -1,8 +1,8 @@
 """The stored campaign policy of a workspace, and the financial accounts it connected.
 
-Revision ID: 20261231_web3_policies_financial_connections
-Revises: 20261228_evidence_lookup_indexes
-Create Date: 2026-12-31
+Revision ID: 20270102_web3_policies_financial_connections
+Revises: 20270101_connector_sync_lease
+Create Date: 2027-01-02
 
 Neither table holds a credential. The key of a connected account stays in the credential store.
 """
@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "20261231_web3_policies_financial_connections"
-down_revision = "20261228_evidence_lookup_indexes"
+revision = "20270102_web3_policies_financial_connections"
+down_revision = "20270101_connector_sync_lease"
 branch_labels = None
 depends_on = None
 

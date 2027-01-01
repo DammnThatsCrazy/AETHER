@@ -41,28 +41,6 @@ def backend_module_path():
 # CONNECTOR TAXONOMY
 # ═══════════════════════════════════════════════════════════════════════════
 
-def test_connector_class_enum_values():
-    with backend_module_path():
-        base = importlib.import_module("connectors.integrations.connectors.base")
-        ConnectorClass = base.ConnectorClass
-        assert ConnectorClass.OLYMPUS_PROVIDER.value == "olympus_provider"
-        assert ConnectorClass.TENANT_BYOD_DATA.value == "tenant_byod_data"
-        assert ConnectorClass.BYOK_GATEWAY.value == "byok_gateway"
-        assert ConnectorClass.ACTION_NOTIFIER.value == "action_notifier"
-        assert ConnectorClass.DUAL_ROLE.value == "dual_role"
-
-
-def test_lake_write_policy_enum_values():
-    with backend_module_path():
-        base = importlib.import_module("connectors.integrations.connectors.base")
-        LakeWritePolicy = base.LakeWritePolicy
-        assert LakeWritePolicy.NEVER.value == "never"
-        assert LakeWritePolicy.TENANT_ONLY.value == "tenant_only"
-        assert LakeWritePolicy.OLYMPUS_BASELINE_ELIGIBLE.value == "olympus_baseline_eligible"
-        assert LakeWritePolicy.OLYMPUS_BASELINE_ALLOWED.value == "olympus_baseline_allowed"
-        assert LakeWritePolicy.QUARANTINE_ONLY.value == "quarantine_only"
-
-
 def test_implementation_status_includes_compliance_disabled():
     with backend_module_path():
         base = importlib.import_module("connectors.integrations.connectors.base")
@@ -71,15 +49,6 @@ def test_implementation_status_includes_compliance_disabled():
         assert "disabled_compliance_review" in statuses
         assert "credential_gated" in statuses
         assert "warehouse_datashare_ready" in statuses
-
-
-def test_priority_phase_values():
-    with backend_module_path():
-        base = importlib.import_module("connectors.integrations.connectors.base")
-        PriorityPhase = base.PriorityPhase
-        assert PriorityPhase.PHASE_1_FOUNDATION.value == "phase_1_foundation"
-        assert PriorityPhase.PHASE_2_ENRICHMENT.value == "phase_2_enrichment"
-        assert PriorityPhase.PHASE_3_DEPTH.value == "phase_3_depth"
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -21,7 +21,6 @@ from intelligence.suggestions.adapters.recommendation_adapter import (
 )
 from intelligence.suggestions.models import (
     SuggestionClass,
-    SuggestionCreate,
     SuggestionSource,
     SuggestionStatus,
 )
@@ -64,12 +63,6 @@ def _make_approved_suggestion(suggestion_id: str = None, execution_eligible: boo
 # ---------------------------------------------------------------------------
 # create_suggestion_from_recommendation()
 # ---------------------------------------------------------------------------
-
-def test_create_from_rec_returns_suggestion_create():
-    rec = _make_rec()
-    result = create_suggestion_from_recommendation(rec, "tenant_abc")
-    assert isinstance(result, SuggestionCreate)
-
 
 def test_create_from_rec_maps_entity_id_to_subject_id():
     rec = _make_rec(entity_id="ent_specific_123")

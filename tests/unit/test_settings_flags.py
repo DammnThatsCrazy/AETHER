@@ -6,6 +6,7 @@ import importlib.util
 import textwrap
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -170,13 +171,20 @@ def test_allowlist_schema_is_enforced(tmp_path):
     assert any("cannot load" in e for e in flags.validate(root, tmp_path / "absent.yaml", ledger))
 
 
-def test_the_committed_settings_have_no_unread_field_outside_the_allowlist():
+@pytest.fixture(scope="module")
+def committed_unread():
+    """The unread fields of the committed repository. It parses the whole backend, so it is read once."""
+    return flags.unread_flags()
+
+
+def test_the_committed_settings_have_no_unread_field_outside_the_allowlist(committed_unread, monkeypatch):
+    monkeypatch.setattr(flags, "unread_flags", lambda root: committed_unread)
     assert flags.validate() == []
 
 
-def test_every_committed_allowlist_entry_is_exercised():
+def test_every_committed_allowlist_entry_is_exercised(committed_unread):
     raw = yaml.safe_load(flags.ALLOWLIST.read_text(encoding="utf-8"))
-    assert sorted(e["field"] for e in raw["allow"]) == sorted(f"{f.cls}.{f.field}" for f in flags.unread_flags())
+    assert sorted(e["field"] for e in raw["allow"]) == sorted(f"{f.cls}.{f.field}" for f in committed_unread)
 
 
 SHARED = textwrap.dedent(

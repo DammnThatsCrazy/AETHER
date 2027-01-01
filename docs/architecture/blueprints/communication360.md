@@ -291,11 +291,8 @@ the program decision log.
   `packages/shared/epistemic-status.ts`, parity-tested) is the single authority
   a claim may carry. `ClaimEnvelope` now has an optional typed
   `claimState: EpistemicStatus` — absent means *unclassified*, never factual.
-  `shared/contracts_models/epistemic_communication.py` reconciles the comms
-  vocabularies (`CommunicationState`, agent-observability `ActionStatus`) onto it
-  with keys as literals and a parity test: a delivery/engagement/agent-action
-  fact is at most `observed` and never escalates into
-  `verified`/`resolved`/`causally_supported`.
+  A delivery, engagement or agent-action fact is at most `observed` and never
+  escalates into `verified`/`resolved`/`causally_supported`.
 - **R2 — message ≠ information.** The information layer is separate canonical
   objects — `Information`/`InformationRef` (an addressable unit of content),
   message-level `Claim` binding, `InformationTransfer`, `InformationTransformation`

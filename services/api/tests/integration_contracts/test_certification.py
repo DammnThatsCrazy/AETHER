@@ -22,16 +22,6 @@ def test_readiness_level_mirrors_credential_readiness_tokens() -> None:
     assert set(ProviderReadinessLevel.__members__) == set(CredentialReadiness.__members__)
 
 
-def test_readiness_level_enum_values() -> None:
-    assert ProviderReadinessLevel.REPLAY_VALIDATED.value == "replay_validated"
-    assert ProviderReadinessLevel.CREDENTIAL_WAITING.value == "credential_waiting"
-    assert ProviderReadinessLevel.SANDBOX_VALIDATED.value == "sandbox_validated"
-    assert ProviderReadinessLevel.PARTNER_LIVE.value == "partner_live"
-    assert ProviderReadinessLevel.DEGRADED.value == "degraded"
-    assert ProviderReadinessLevel.DISABLED.value == "disabled"
-    assert ProviderReadinessLevel.SCAFFOLDED.value == "scaffolded"
-
-
 def test_certification_check_defaults() -> None:
     c = CertificationCheck(name="manifest-honest", passed=True)
     assert c.detail == ""

@@ -11,7 +11,3 @@ def test_semantic_sentiment_release_gate_assets_exist():
         "docs/product/semantic-sentiment/SEMANTIC-SENTIMENT-INTELLIGENCE.md",
     ]:
         assert Path(path).exists()
-
-
-def test_no_local_pytest_asyncio_shadow_module():
-    assert not Path("pytest_asyncio.py").exists()

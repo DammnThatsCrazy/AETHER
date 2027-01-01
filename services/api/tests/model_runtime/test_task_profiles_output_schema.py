@@ -493,17 +493,6 @@ def test_output_validation_carries_declared_fields():
     assert OutputValidation(kind="x", valid=True).errors == ()
 
 
-def test_output_validation_is_frozen():
-    result = OutputValidation(kind="x", valid=False)
-    assert result.model_config.get("frozen") is True
-    try:
-        result.valid = True  # type: ignore[misc]
-        frozen = False
-    except Exception:
-        frozen = True
-    assert frozen is True
-
-
 def test_output_validation_error_raised_for_non_string_kind():
     try:
         SchemaOutputValidator().validate(123, {"a": 1})  # type: ignore[arg-type]
@@ -511,10 +500,6 @@ def test_output_validation_error_raised_for_non_string_kind():
     except OutputValidationError:
         raised = True
     assert raised is True
-
-
-def test_output_validation_error_is_exception():
-    assert issubclass(OutputValidationError, Exception)
 
 
 def test_schema_validator_satisfies_output_validator_protocol():

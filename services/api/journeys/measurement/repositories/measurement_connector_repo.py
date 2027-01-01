@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 from uuid import UUID, uuid4
 
 from shared.logger.logger import get_logger
@@ -29,7 +29,7 @@ _IS_LOCAL = os.getenv("AETHER_ENV", "local").lower() == "local"
 _local_connectors: dict[str, dict[str, Any]] = {}
 
 _TIMESTAMP_FIELDS = (
-    "last_sync_at", "last_success_at", "next_sync_at", "created_at", "updated_at",
+    "last_sync_at", "last_success_at", "next_sync_at", "sync_lease_until", "created_at", "updated_at",
 )
 
 
@@ -91,6 +91,7 @@ class MeasurementConnectorRepository:
             "last_sync_at": None,
             "last_success_at": None,
             "next_sync_at": None,
+            "sync_lease_until": None,
             "health_status": "unknown",
             "health_message": None,
             "sync_run_count": 0,
@@ -201,7 +202,9 @@ class MeasurementConnectorRepository:
         ``health_status`` -> ``"unknown"`` (the store's never-synced baseline,
         not ``"healthy"`` — a freshly stored credential has not been exercised
         by a sync), ``health_message`` -> None, ``error_count`` -> 0,
-        ``updated_at`` -> now.
+        ``updated_at`` -> now. ``next_sync_at`` -> now, so the new credentials are
+        tried at once and a sync still running on the old ones cannot record its
+        outcome (see ``finish_claimed_sync``).
 
         The row's ``status`` is deliberately preserved: re-credentialing a
         disabled source keeps it disabled (the operator enables it afterwards) —
@@ -230,6 +233,7 @@ class MeasurementConnectorRepository:
             record["health_status"] = "unknown"
             record["health_message"] = None
             record["error_count"] = 0
+            record["next_sync_at"] = now.isoformat()
             record["updated_at"] = now.isoformat()
             return _normalize(record)
 
@@ -240,7 +244,7 @@ class MeasurementConnectorRepository:
             result = await conn.execute(
                 "UPDATE measurement_connectors "
                 "SET config = $1, health_status = 'unknown', health_message = NULL, "
-                "    error_count = 0, updated_at = NOW() "
+                "    error_count = 0, next_sync_at = NOW(), updated_at = NOW() "
                 "WHERE tenant_id = $2 AND connector_id = $3",
                 json.dumps(config), tenant_id, cid,
             )
@@ -377,3 +381,128 @@ class MeasurementConnectorRepository:
                 *params,
             )
             return result.split()[-1] != "0"
+
+    async def claim_due(
+        self,
+        connector_types: Sequence[str],
+        *,
+        now: datetime,
+        lease_until: datetime,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Claim active connectors, of any tenant, whose sync is due.
+
+        A connector that was never scheduled (``next_sync_at`` is NULL) is due.
+        Claiming sets ``sync_lease_until``: no other worker takes the row before
+        then, even if a sync is requested meanwhile, and a worker that dies gives
+        it back by itself. Pass the claimed row to ``finish_claimed_sync``.
+        """
+        pool = await self._pool()
+        if pool is None:
+            due = [
+                r for r in _local_connectors.values()
+                if r.get("status") == "active"
+                and r.get("connector_type") in connector_types
+                and all(not r.get(f) or datetime.fromisoformat(r[f]) <= now for f in ("next_sync_at", "sync_lease_until"))
+            ]
+            due.sort(key=lambda r: r.get("next_sync_at") or "")
+            for record in due[:limit]:
+                record["sync_lease_until"] = lease_until.isoformat()
+            return [_normalize(r) for r in due[:limit]]
+
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                WITH due AS MATERIALIZED (
+                    SELECT tenant_id, connector_id
+                      FROM measurement_connectors
+                     WHERE status = 'active'
+                       AND connector_type = ANY($1::text[])
+                       AND (next_sync_at IS NULL OR next_sync_at <= $2)
+                       AND (sync_lease_until IS NULL OR sync_lease_until <= $2)
+                     ORDER BY next_sync_at ASC NULLS FIRST
+                     LIMIT $4
+                     FOR UPDATE SKIP LOCKED
+                )
+                UPDATE measurement_connectors AS c
+                   SET sync_lease_until = $3
+                  FROM due
+                 WHERE c.tenant_id = due.tenant_id AND c.connector_id = due.connector_id
+                RETURNING c.*
+                """,
+                list(connector_types), now, lease_until, limit,
+            )
+        claimed = [_normalize(dict(r)) for r in rows]
+        for row in claimed:
+            row["connector_id"] = str(row["connector_id"])
+            for field in ("config", "cursor_state"):  # asyncpg returns JSONB as text
+                if isinstance(row.get(field), str):
+                    row[field] = json.loads(row[field])
+        return claimed
+
+    async def finish_claimed_sync(
+        self,
+        claimed: dict[str, Any],
+        *,
+        success: bool,
+        cursor_state: dict[str, Any],
+        health_status: str,
+        health_message: Optional[str],
+        next_sync_at: datetime,
+    ) -> bool:
+        """Give back a claimed connector and record how its sync went.
+
+        Returns False, leaving cursor, health and schedule alone, when a sync was
+        requested or the source was re-credentialed since the claim (either moves
+        ``next_sync_at``), or when the lease ran out and another worker took it.
+        The sync that is then due covers the same window.
+        """
+        now = datetime.now(timezone.utc)
+        tenant_id, connector_id = claimed["tenant_id"], claimed["connector_id"]
+        pool = await self._pool()
+        if pool is None:
+            record = _local_connectors.get(f"{tenant_id}:{connector_id}")
+            if record is None or record.get("sync_lease_until") != claimed["sync_lease_until"]:
+                return False
+            record["sync_lease_until"] = None
+            if record.get("next_sync_at") != claimed["next_sync_at"]:
+                return False
+            record["cursor_state"] = dict(cursor_state)
+            record["health_status"] = health_status
+            record["health_message"] = health_message
+            record["next_sync_at"] = next_sync_at.isoformat()
+            record["last_sync_at"] = record["updated_at"] = now.isoformat()
+            record["sync_run_count"] = int(record.get("sync_run_count") or 0) + 1
+            if success:
+                record["last_success_at"] = now.isoformat()
+            else:
+                record["error_count"] = int(record.get("error_count") or 0) + 1
+            return True
+
+        lease_until = datetime.fromisoformat(claimed["sync_lease_until"])
+        scheduled = claimed["next_sync_at"] and datetime.fromisoformat(claimed["next_sync_at"])
+        key = (tenant_id, UUID(connector_id), lease_until)
+        async with pool.acquire() as conn:
+            result = await conn.execute(
+                """
+                UPDATE measurement_connectors
+                   SET cursor_state = $5::jsonb, health_status = $6, health_message = $7,
+                       next_sync_at = $8, last_sync_at = $9, updated_at = $9,
+                       sync_lease_until = NULL,
+                       sync_run_count = sync_run_count + 1,
+                       last_success_at = CASE WHEN $10 THEN $9 ELSE last_success_at END,
+                       error_count = error_count + CASE WHEN $10 THEN 0 ELSE 1 END
+                 WHERE tenant_id = $1 AND connector_id = $2 AND sync_lease_until = $3
+                   AND next_sync_at IS NOT DISTINCT FROM $4
+                """,
+                *key, scheduled, json.dumps(cursor_state), health_status, health_message,
+                next_sync_at, now, success,
+            )
+            if result.split()[-1] != "0":
+                return True
+            await conn.execute(
+                "UPDATE measurement_connectors SET sync_lease_until = NULL "
+                "WHERE tenant_id = $1 AND connector_id = $2 AND sync_lease_until = $3",
+                *key,
+            )
+        return False

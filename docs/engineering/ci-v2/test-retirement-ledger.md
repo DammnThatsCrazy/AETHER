@@ -27,8 +27,8 @@ Disposition key: **retire** (after parity), **convert** (move its checks into
 | Workflow | PR-time jobs | Unique invariant | V2 replacement | Disposition |
 |---|---|---|---|---|
 | `aether-test.yml` | `test`: typecheck + `npm test` for `apps/aether-web` | Type safety of `aether-web` | suite `frontend-aether` + check `aether-web-typecheck` (shadow) | **Retire** after parity. Node 20 -> 22 |
-| `kyber-e2e.yml` | `e2e`: component, integration, Playwright for `apps/kyber-web` | Browser-level operator flows; integration tests are not in the PR lane | suite `frontend-kyber-component` + check `kyber-web-e2e` (shadow) | **Retire** after parity. Node 18 -> 22 |
-| `identity-continuity-gates.yml` | Gates 1-7 (contract, routing, merge safety, split, projection, UX, proof pack) | Identity merge safety and explainability proofs | **Mapped gate by gate** (below). Gates 2-5 and the pytest half of Gate 7 are already run by suites `backend-identity` and `backend-computation`; Gates 1 and 6 and the uncovered tests are ported to check `identity-continuity` (shadow) | **Retire** after parity. Gate 7's pnpm half is now check `identity-proof-packages` (shadow); no other workflow ran `@aether/proof-reporting`, so `functionality-proof.yml` could not stand in for it |
+| `kyber-e2e.yml` | `e2e`: component, integration, Playwright for `apps/kyber-web` | Browser-level operator flows; integration tests are not in the PR lane | suite `frontend-kyber`, which collects the component tests, + check `kyber-web-e2e` | **Retire** after parity. Node 18 -> 22 |
+| `identity-continuity-gates.yml` | Gates 1-7 (contract, routing, merge safety, split, projection, UX, proof pack) | Identity merge safety and explainability proofs | **Mapped gate by gate** (below). Gates 2-5 and the pytest half of Gate 7 are already run by suites `backend-identity` and `backend-computation`; Gates 1 and 6 and the uncovered tests are ported to check `identity-continuity` (shadow) | **Retire** after parity. Gate 7's pnpm half is now part of check `functionality-proof`, which the same paths select and which already tested the other proof packages |
 | `functionality-proof.yml` | 13 pnpm jobs: lint, typecheck, test, contracts, sdk, smoke, connectors, integration, graph, e2e, build | Unique TypeScript proof assertions (PR #741 work) | suite `functionality-proof-ts` covers the vitest portion only | **Convert**: gating jobs (lint, typecheck, test, contracts, sdk, fixtures, runner, build) are check `functionality-proof` (shadow, same commands and build env). `smoke-web`/`smoke-server` end in `\|\| echo` and cannot fail, so they gate nothing and are dropped. `graph` repeats the `integration` command. `e2e` (Playwright, `@aether/kyber`) moves to post-merge `push` runs; it is outside the PR lane today for forks and is covered for PRs by `kyber-web-e2e`. Retire the PR trigger after parity |
 | `production-equivalent-ci.yml` | `classify-impact`, `real-stack-ingestion-smoke` (conditional) | Real Postgres/Redis ingestion behaviour | none (needs service containers) | **Retain**, unchanged: Postgres/Redis service containers do not fit the `checks` matrix. It keeps its own impact-graph gate (`classify-impact`), so it only runs for affected changes, plus the nightly schedule. Supplementary evidence, not a merge authority |
 | `repo-health.yml` | `pr-size`, `lint-docs`; other jobs mostly main/schedule | Docs consistency on PRs | suite `docs` covers `lint-docs` | **Retire** `lint-docs` (suite `docs` runs `make docs-check`) and `pr-size` (soft warning at 600 lines, never fails; not ported). Main/schedule jobs stay and become `nightly.yml` |
@@ -54,7 +54,7 @@ Every command in `identity-continuity-gates.yml` was compared with what V2 runs.
 | 4 Split | `test_bad_merge_split.py`, `computation/test_identity_restatement.py` | `backend-identity`, `backend-computation` |
 | 5 Projection | `test_projection_restatement*.py` | `backend-identity` |
 | 6 UX explainability | frontend identity files exist; backend explainability and route markers present | check `identity-continuity` (same script) |
-| 7 Proof pack | `make bootstrap`, `generate_contracts.py --check`, pnpm builds and tests of `@aether/proof-contracts`, `-fixtures`, `-runner`, `-reporting`, identity pytest | pytest half: `backend-identity`, `backend-computation`, and the twin check. pnpm half: check `identity-proof-packages` (`@aether/proof-contracts`, `-fixtures`, `-runner`, `-reporting` builds and the 24 `@aether/proof-reporting` tests) |
+| 7 Proof pack | `make bootstrap`, `generate_contracts.py --check`, pnpm builds and tests of `@aether/proof-contracts`, `-fixtures`, `-runner`, `-reporting`, identity pytest | pytest half: `backend-identity`, `backend-computation`, and the twin check. pnpm half: check `functionality-proof` (`@aether/proof-contracts`, `-fixtures`, `-runner`, `-reporting` builds and the 24 `@aether/proof-reporting` tests) |
 
 All seven gates now have a V2 home. A unit test
 in the repo, `test_identity_continuity_calibration_workflow.py`, may reference
@@ -65,7 +65,6 @@ the workflow file; check it when retiring.
 - `smart-contract-analysis.yml` `contract-tests` and suite `smart-contracts`
   both run the Hardhat tests on contract changes.
 - `aether-test.yml` and suite `frontend-aether` both run the `aether-web` tests.
-- `kyber-e2e.yml` component tests and suite `frontend-kyber-component`.
 
 ## Why checks came before deletion
 

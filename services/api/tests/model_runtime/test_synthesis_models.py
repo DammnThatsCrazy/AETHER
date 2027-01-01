@@ -99,12 +99,6 @@ def test_citation_defaults_and_values():
     assert citation.excerpt == "plain excerpt"
 
 
-def test_citation_is_frozen():
-    citation = _citation()
-    _raises(ValidationError, lambda: setattr(citation, "excerpt", "changed"))
-    _raises(ValidationError, lambda: setattr(citation, "reference_id", "changed"))
-
-
 def test_citation_forbids_unknown_fields():
     _raises(
         ValidationError,
@@ -186,12 +180,6 @@ def test_request_accepts_evidence_set():
     assert req.evidence.items == ()
 
 
-def test_request_is_frozen():
-    req = _request()
-    _raises(ValidationError, lambda: setattr(req, "query", "changed"))
-    _raises(ValidationError, lambda: setattr(req, "plan_kind", "changed"))
-
-
 def test_request_forbids_unknown_fields():
     _raises(
         ValidationError,
@@ -232,12 +220,6 @@ def test_result_accepts_citations():
     assert result.citations[0].reference_id == "r1"
     assert result.citations[1].reference_id == "r2"
     assert result.citations[1].excerpt == "second"
-
-
-def test_result_is_frozen():
-    result = _result()
-    _raises(ValidationError, lambda: setattr(result, "content", "changed"))
-    _raises(ValidationError, lambda: setattr(result, "citations", ()))
 
 
 def test_result_forbids_unknown_fields():

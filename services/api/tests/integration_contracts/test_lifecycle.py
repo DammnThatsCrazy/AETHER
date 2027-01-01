@@ -45,13 +45,6 @@ def test_illegal_transitions() -> None:
     assert not can_transition(ConnectionState.CONNECTED, ConnectionState.CONNECTED)
 
 
-def test_transitions_table_targets_are_known_states() -> None:
-    for src, targets in TRANSITIONS.items():
-        assert isinstance(src, ConnectionState)
-        for dst in targets:
-            assert isinstance(dst, ConnectionState)
-
-
 def test_from_connector_sync_status_mapping() -> None:
     assert from_connector_sync_status("never_synced") is ConnectionState.INITIAL_SYNC_PENDING
     assert from_connector_sync_status("syncing") is ConnectionState.INITIAL_SYNC_RUNNING

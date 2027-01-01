@@ -286,22 +286,6 @@ def _governance_definitions() -> tuple[ComputationDefinition, ...]:
 
     fin = DecisionImpactClass.FINANCIAL
     return (
-        # ── Financial value (net-of-subtrahend, unpriced => partial) ──────────
-        make("value.net_worth", "Net Worth (USD)",
-             "total_portfolio_usd - liabilities_usd; unpriced liabilities => partial, never inflated.",
-             domain="financial", owner="value@aether", kind=ComputationKind.DETERMINISTIC_METRIC,
-             output=MathType.MONEY, unit="currency", impact=fin,
-             tests=["tests/value/test_tvl_ltv_portfolio_account.py"]),
-        make("value.net_tvl", "Net TVL (USD)",
-             "gross_tvl - borrowed; unpriced debt => partial, never inflated.",
-             domain="financial", owner="value@aether", kind=ComputationKind.DETERMINISTIC_METRIC,
-             output=MathType.MONEY, unit="currency", impact=fin,
-             tests=["tests/value/test_tvl_ltv_portfolio_account.py"]),
-        make("value.net_ltv", "Net LTV (USD)",
-             "gross_ltv - cost; unknown cost => unknown (null), never gross.",
-             domain="financial", owner="value@aether", kind=ComputationKind.DETERMINISTIC_METRIC,
-             output=MathType.MONEY, unit="currency", impact=fin,
-             tests=["tests/value/test_tvl_ltv_portfolio_account.py"]),
         # ── P&L (flows vs performance; TVL change is NOT P&L) ─────────────────
         make("pnl.realized", "Realized P&L (USD)",
              "FIFO realized P&L with opening lots; missing basis => insufficient_data.",

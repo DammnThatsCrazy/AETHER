@@ -374,16 +374,13 @@ class TestAliasValidity:
         result = _run(resolver.resolve_one("t1", utm_campaign="promo-q1"))
         assert result.status != "resolved"
 
-    def test_conflicting_alias_same_type_same_value_raises_or_no_ops(self):
+    def test_conflicting_alias_same_type_same_value_is_refused(self):
         svc = _make_registry()
         cid_a = _cid(_run(svc.create_custom_campaign("t1", name="Camp A")))
         cid_b = _cid(_run(svc.create_custom_campaign("t1", name="Camp B")))
         _run(svc.add_alias("t1", cid_a, alias_type="utm_campaign", alias_value="conflict-value"))
-        # Second add for same value → should not silently overwrite; expect no crash
-        try:
-            _run(svc.add_alias("t1", cid_b, alias_type="utm_campaign", alias_value="conflict-value"))
-        except Exception:
-            pass  # Conflict error is acceptable
+        # The first owner keeps the alias: a conflicting add is refused with None.
+        assert _run(svc.add_alias("t1", cid_b, alias_type="utm_campaign", alias_value="conflict-value")) is None
 
 
 # ─────────────────────────────────────────────────────────────────────────────

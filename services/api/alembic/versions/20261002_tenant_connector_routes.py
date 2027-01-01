@@ -10,8 +10,7 @@ transition advances ``writer_generation`` and ``revision`` and records an audit
 receipt. There is no data backfill or automatic traffic switch: existing
 connectors remain on their current paths until a governed route is created.
 
-``SCHEMA_SQL`` is identical to the self-ensure DDL in
-``services/api/connectors/provider_runtime/tenant_route_repository.py``. The new tables may be
+The repository that wrote these tables was never called and is deleted. The new tables may be
 dropped on downgrade only after operators have moved all routed tenants back
 to legacy paths; downgrade cannot restore traffic decisions from audit rows.
 """

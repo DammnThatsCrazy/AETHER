@@ -75,19 +75,6 @@ def test_default_catalog_covers_all_incident_types():
         assert runbook.id == incident_type
 
 
-def test_runbook_is_frozen():
-    runbook = Runbook(
-        id="x",
-        title="t",
-        summary="s",
-        severity="warning",
-        steps=("a",),
-        apply_to=("provider_outage",),
-    )
-    with pytest.raises(ValidationError):
-        runbook.title = "changed"
-
-
 def test_runbook_severity_literal_enforced():
     with pytest.raises(ValidationError):
         Runbook(
@@ -309,13 +296,6 @@ def test_package_imports_cleanly_with_sibling_symbols():
         CanaryMetrics,
     ):
         assert symbol is None or isinstance(symbol, type), symbol
-
-
-def test_runbook_symbols_are_real():
-    assert isinstance(Runbook, type)
-    assert isinstance(RunbookCatalog, type)
-    assert isinstance(IncidentClassifier, type)
-    assert callable(recommend)
 
 
 def test_all_contains_full_public_api():

@@ -12,12 +12,12 @@ import { CampaignQualityPage } from '@aether-app/pages/campaigns/campaign-qualit
 import { CampaignRegistryPage } from '@aether-app/pages/campaigns/campaign-registry-page';
 import { CampaignSourcesPage } from '@aether-app/pages/campaigns/campaign-sources-page';
 import { MappingReviewPage } from '@aether-app/pages/campaigns/mapping-review-page';
-import { ConnectorsPage } from '@aether-app/pages/connectors';
-import { DeliveryHistoryPage } from '@aether-app/pages/connectors';
+import { ConnectorsPage } from '@aether-app/pages/settings/integrations/connectors-page';
+import { DeliveryHistoryPage } from '@aether-app/pages/settings/integrations/delivery-history';
 import { DataQualityPage } from '@aether-app/pages/data-quality';
 import { DeploymentDetailPage } from '@aether-app/pages/deployments';
 import { DerivativesAccountPage, DerivativesPage, PropagationPage } from '@aether-app/pages/derivatives';
-import { GraphPage } from '@aether-app/pages/graph';
+import { GraphPage } from '@aether-app/pages/graph/graph-page';
 import { ImportDetailPage } from '@aether-app/pages/imports';
 import { InteropMessagePage, InteropPage } from '@aether-app/pages/interop';
 import { OnboardingPage } from '@aether-app/pages/onboarding';

@@ -1,8 +1,6 @@
 """Communication360 information-fidelity metric absorption parity (Phase 5).
 
-The seven §71 information-quality metrics produced by
-``services/api/journeys/communication360/fidelity.py`` (``FidelityReport`` fields) are
-registered in the hand-authored ``shared/measurement/registry.py`` in lockstep
+The seven §71 information-quality metrics are registered in the hand-authored ``shared/measurement/registry.py`` in lockstep
 with ``packages/shared/contracts/metric-registry.json``. The cross-source parity
 test (``tests/unit/test_metric_registry_contract.py``) compares the hand-authored
 registry against the GENERATED registry — that test needs the generator to be
@@ -10,11 +8,8 @@ re-run from the JSON (``python scripts/generate_contracts.py``) and is the
 orchestrator's step, so this file asserts the hand-authored side directly against
 the canonical JSON contract.
 
-Per decision D6, a metric is registered only alongside its producer. The seven
-names below are exactly the rates ``FidelityReport`` computes. §71's
-``constraint_retention_rate`` is deliberately NOT registered here: no producer
-computes it in this slice (the fidelity engine measures ``omission_rate`` as its
-complementary truth), so registering it would violate D6.
+Nothing computes these rates: the engine that did was never called and is
+deleted. The names stay because they are part of the published metric contract.
 """
 
 from __future__ import annotations
@@ -35,8 +30,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret")
 
 from shared.measurement.registry import METRIC_REGISTRY  # noqa: E402
 
-# The 7 §71 information-quality metrics absorbed by Phase 5 — exactly the rates
-# `services/api/journeys/communication360/fidelity.py::FidelityReport` computes.
+# The 7 §71 information-quality metrics absorbed by Phase 5.
 COMMUNICATION360_FIDELITY_METRICS: tuple[str, ...] = (
     "claim_retention_rate",
     "citation_retention_rate",

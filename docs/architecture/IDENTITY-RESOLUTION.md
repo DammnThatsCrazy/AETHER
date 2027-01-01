@@ -42,7 +42,7 @@ source_hashes:
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:1738b9c6391dc8890a6766e09ecd479c3b2b703933790200ba818d503e34dcca"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/identity/identity/": "sha256:69e5d8b4fa8cbad0c68f122a0f6775890b2219fb073ae2e6471b631bdb30bb34"
+  "services/api/identity/identity/": "sha256:ef5093e7d6164f4871e1ed642f3bc38e46d9a15e57e04fd95206dd9f49c8f31c"
   "services/api/identity/profile/aggregator.py": "sha256:ea48a893bee139e7f93c353ebcf245397fbdfe08254108aea06a2eb56cd77c73"
   "services/api/identity/profile/composer.py": "sha256:61a646aba862464da05395335ccdd6ef119853afe0105b7fca5f2ba03afea08a"
   "services/api/ingestion/ingestion/batch.py": "sha256:a6905b9203b1a0e669cbccae53cb17164d1d90199a1449de4b94613044514a61"
@@ -822,7 +822,7 @@ resolves them. Actor attribution and delegation slots are separate: an owner
 field or source-reported actor ID alone does not establish who performed an
 action or whether it was authorized.
 
-## Decision evidence & source precedence
+## Decision evidence
 
 Identity resolution now emits **additive, fail-closed decision evidence** without
 changing any resolution outcome:
@@ -833,13 +833,7 @@ changing any resolution outcome:
   matched signals, confidence, and a hashed consent snapshot) for each resolution.
   Recording is wrapped so a failure can never break resolution; evidence is
   tenant-scoped.
-- **Source Precedence Engine** (`services/api/identity/identity/source_precedence.py`) — a
-  machine-readable precedence matrix ranks conflicting sources per field
-  (identity, revenue, wallet/account/payment linkage, financial value, reward
-  status, attribution basis, …). When candidate sources disagree and none clears
-  the field's manual-review threshold, the engine returns a **conflict record**
-  (`requires_manual_review=True`) rather than silently choosing between two
-  authoritative-level sources.
+
 ## Kyber reconciliation repair
 
 Kyber operators can repair repository/graph divergence through the tenant-scoped

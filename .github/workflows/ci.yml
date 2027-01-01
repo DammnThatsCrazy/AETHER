@@ -158,7 +158,10 @@ jobs:
         if: matrix.check.node
         run: |
           npm ci --ignore-scripts
-          npm run build --workspace=packages/shared
+          # build-selected builds the package itself, next to everything else.
+          if [ "${{ matrix.check.id }}" != build-selected ]; then
+            npm run build --workspace=packages/shared
+          fi
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: matrix.check.python
         with:

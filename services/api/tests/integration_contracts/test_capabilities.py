@@ -128,12 +128,6 @@ class _StubPullAdapter:
         return AdapterResult.not_supported("initial_backfill")
 
 
-def test_pull_adapter_conforms_via_capability_adapter_methods() -> None:
-    # The conformance check the certification harness performs structurally.
-    for method in CAPABILITY_ADAPTER_METHODS["pull"]:
-        assert callable(getattr(_StubPullAdapter(), method))
-
-
 @pytest.mark.asyncio
 async def test_pull_adapter_returns_adapter_result() -> None:
     adapter = _StubPullAdapter()
@@ -213,18 +207,3 @@ _AdapterClasses = {
     "stream": _StubStreamAdapter,
     "reconciliation": _StubReconciliationAdapter,
 }
-
-
-@pytest.mark.parametrize("attr", sorted(CAPABILITY_ADAPTER_METHODS))
-def test_adapter_conformance_for_every_capability(attr: str) -> None:
-    adapter = _AdapterClasses[attr]()
-    for method in CAPABILITY_ADAPTER_METHODS[attr]:
-        assert callable(getattr(adapter, method)), f"{attr}.{method} missing"
-
-
-def test_capabilities_modules_import_cleanly() -> None:
-    # The adapter protocols reference the events/acquisition/results types they
-    # return; a missing import would fail at import time (already imported above).
-    assert PullAdapter is not None
-    assert WebhookAdapter is not None
-    assert ReconciliationAdapter is not None

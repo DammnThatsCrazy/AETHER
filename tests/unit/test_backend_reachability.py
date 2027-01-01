@@ -168,13 +168,6 @@ def test_the_committed_backend_has_no_unreachable_module_outside_the_allowlist()
     assert reach.validate() == []
 
 
-def test_every_committed_allowlist_row_exists_in_the_ledger():
-    raw = yaml.safe_load(reach.CONFIG.read_text(encoding="utf-8"))
-    ledger = reach._ledger_ids(reach.LEDGER)
-    assert raw["allow_unreachable"]  # the rule is exercised by real data
-    assert {item["ledger"] for item in raw["allow_unreachable"]} <= ledger
-
-
 def test_a_listed_package_does_not_cover_modules_added_under_it_later(tmp_path):
     files = {**TREE, "services/alpha/pkg/__init__.py": "", "services/alpha/pkg/old.py": "", "services/alpha/pkg/new.py": ""}
     entry = {"package": "services.alpha", "modules": ["orphan", "pkg", "pkg.old"], "ledger": "row-a", "reason": "x"}

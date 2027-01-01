@@ -13,7 +13,6 @@ enforced end to end.
 
 from __future__ import annotations
 
-import dataclasses
 from types import SimpleNamespace
 
 import pytest
@@ -213,9 +212,3 @@ def test_public_exports_exact():
         "GateResult",
         "RegressionGate",
     ]
-
-
-def test_gate_result_is_frozen_dataclass():
-    assert dataclasses.is_dataclass(GateResult)
-    result = GateResult(passed=True, total_cases=1, passed_cases=1, failed_cases=0)
-    _raises(dataclasses.FrozenInstanceError, lambda: setattr(result, "passed", False))

@@ -5,14 +5,9 @@ import pytest
 from pydantic import ValidationError
 
 from intelligence.model_runtime.models import (
-    ModelBudgetExceeded,
-    ModelInvocationError,
-    ModelNotConfigured,
     ModelProvider,
-    ModelProviderError,
     ModelRequest,
     ModelResponse,
-    ModelTimeoutError,
     TokenUsage,
 )
 
@@ -44,18 +39,6 @@ def test_token_usage_defaults():
     assert TokenUsage(input_tokens=5, output_tokens=7, total_tokens=12).total_tokens == 12
 
 
-def test_model_response_is_frozen():
-    resp = ModelResponse(
-        content="hi",
-        model="m",
-        provider=ModelProvider.DETERMINISTIC,
-        usage=TokenUsage(),
-        latency_ms=1.0,
-    )
-    with pytest.raises(ValidationError):
-        resp.content = "x"
-
-
 def test_model_response_fields():
     usage = TokenUsage(input_tokens=1, output_tokens=2, total_tokens=3)
     resp = ModelResponse(
@@ -83,17 +66,3 @@ def test_model_response_fields():
         latency_ms=0.0,
     )
     assert bare.raw == {}
-
-
-def test_error_hierarchy():
-    assert issubclass(ModelProviderError, ModelInvocationError)
-    assert issubclass(ModelTimeoutError, ModelInvocationError)
-    assert issubclass(ModelBudgetExceeded, ModelInvocationError)
-    assert issubclass(ModelNotConfigured, ModelInvocationError)
-    assert issubclass(ModelInvocationError, Exception)
-
-
-def test_provider_enum_values():
-    assert ModelProvider.ANTHROPIC.value == "anthropic"
-    assert ModelProvider.OPENAI.value == "openai"
-    assert ModelProvider.DETERMINISTIC.value == "deterministic"

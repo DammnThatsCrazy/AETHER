@@ -37,7 +37,6 @@ from value.rewards.receipt_evidence import (
     RewardEvidenceOutboxRepository,
     RewardReceiptEvidenceService,
     evidence_id,
-    get_receipt_evidence_service,
     reset_receipt_evidence_service,
 )
 from value.rewards.repositories import RewardAuditRepository
@@ -249,12 +248,6 @@ def test_build_evidence_loop_returns_supervised_async_loop():
     loop = RewardReceiptEvidenceService().build_evidence_loop(interval_s=3600)
     assert callable(loop)
     assert asyncio.iscoroutinefunction(loop)
-
-
-def test_singleton_reset_cycle():
-    get_receipt_evidence_service()
-    reset_receipt_evidence_service()
-    assert get_receipt_evidence_service() is not None
 
 
 # ═══════════════════════════════════════════════════════════════════════════

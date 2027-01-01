@@ -41,10 +41,6 @@ def test_relationship_layer_enum_has_four_canonical_values() -> None:
     assert RelationshipLayer.EXCLUDED in layers
 
 
-def test_a2h_layer_value() -> None:
-    assert RelationshipLayer.A2H.value == "A2H"
-
-
 def test_all_four_canonical_layers_have_string_values() -> None:
     expected = {"H2H", "H2A", "A2H", "A2A", "EXCLUDED"}
     actual = {layer.value for layer in RelationshipLayer}

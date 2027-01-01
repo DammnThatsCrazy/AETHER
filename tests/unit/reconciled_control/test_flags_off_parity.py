@@ -101,13 +101,3 @@ def test_literal_routes_precede_the_id_capture_route() -> None:
         assert paths.index(prefix + literal) < paths.index(
             prefix + "/{managed_integration_id}"
         ), f"{literal} must precede the id-capture route"
-
-
-def test_desired_state_and_reconcile_import_without_flags_on() -> None:
-    # The reconcile skeleton and desired-state policy are importable and pure
-    # while every flag is OFF (a caller may invoke reconcile explicitly — the
-    # OFF state only means nothing *automatically* triggers it).
-    from connectors.managed_integrations import build_desired_state, reconcile
-
-    assert callable(build_desired_state)
-    assert callable(reconcile)

@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_select
+from scripts.lib.test_suites import load_dependency_profiles, profile_covers
 
 RULES, SUITES = ci_select.load()
+PROFILES = load_dependency_profiles()
 PR = {i for i, s in SUITES.items() if s["lane"] == "pr"}
 
 
@@ -23,7 +25,7 @@ def test_docs_only_selects_only_docs_suite() -> None:
 
 def test_frontend_component_selects_app_suites_and_critical_not_backend_matrix() -> None:
     r = sel("apps/kyber-web/src/components/Button.tsx")
-    assert {"frontend-kyber", "frontend-kyber-component"} <= set(r["suites"])
+    assert "frontend-kyber" in r["suites"]
     assert set(RULES["critical"]) <= set(r["suites"])
     assert "backend-value" not in r["suites"]
     assert r["mode"] == "targeted"
@@ -80,7 +82,7 @@ def test_regression_lane_suites_never_selected_for_pr() -> None:
     assert not (set(sel("scripts/x.py")["suites"]) & {"root", "backend", "datalake-backend"})
 
 
-def test_workers_group_by_profile_and_runtime() -> None:
+def test_workers_hold_every_selected_suite() -> None:
     r = sel("apps/status/src/a.ts")
     ws = ci_select.workers(r, SUITES)
     assert all(w["suite_ids"] for w in ws)
@@ -105,16 +107,15 @@ def test_rename_and_delete_contribute_old_and_new_paths(tmp_path: Path, monkeypa
     assert ci_select.changed_paths("main", "feat") == ["gone.py", "new.py", "old.py"]
 
 
-def test_workers_shard_long_groups_without_mixing_profiles() -> None:
+def test_workers_shard_long_groups_and_install_what_every_suite_needs() -> None:
     r = sel("scripts/x.py")  # broad-safe: every PR-lane suite
     ws = ci_select.workers(r, SUITES)
     ids = [sid for w in ws for sid in w["suite_ids"]]
     assert sorted(ids) == sorted(set(ids)) == sorted(r["suites"])  # no loss, no duplicates
     assert len({w["id"] for w in ws}) == len(ws)
     for w in ws:
-        assert {(SUITES[s]["dependency_profile"], SUITES[s]["runtime_class"]) for s in w["suite_ids"]} == {
-            (w["dependency_profile"], w["runtime_class"])
-        }
+        for s in w["suite_ids"]:
+            assert profile_covers(PROFILES[w["dependency_profile"]], PROFILES[SUITES[s]["dependency_profile"]]), (w["id"], s)
     backend = [w for w in ws if w["dependency_profile"] == "python-backend"]
     assert len(backend) > 1, "17 backend suites must not run serially in one worker"
     for w in backend:
@@ -122,6 +123,29 @@ def test_workers_shard_long_groups_without_mixing_profiles() -> None:
         assert total <= ci_select.SHARD_TARGET_SECONDS + max(
             SUITES[s]["expected_runtime_seconds"] for s in w["suite_ids"]
         )
+
+
+def test_a_group_too_short_for_its_own_setup_joins_a_worker_that_covers_it() -> None:
+    ws = ci_select.workers(sel("scripts/x.py"), SUITES)
+    where = {s: w["id"] for w in ws for s in w["suite_ids"]}
+    assert where["compliance"] == where["agent-layer"] == where["root-unit-platform"]
+    assert where["ml"] == "python-ml"  # long enough for its own setup
+    # Nothing selected covers it: it keeps a worker of its own profile.
+    (alone,) = ci_select.workers({"suites": {"compliance": []}}, SUITES)
+    assert (alone["id"], alone["python_extra"]) == ("python-security", "security,dev")
+
+
+def test_a_profile_covers_only_what_it_installs() -> None:
+    covers = {(w, s) for w in PROFILES for s in PROFILES if profile_covers(PROFILES[w], PROFILES[s])}
+    assert {("python-all", p) for p in ("python-ml", "python-agent", "python-security", "ci-control")} <= covers
+    assert ("node-sdk", "node-frontend") in covers
+    assert not covers & {("python-backend", "python-ml"), ("python-backend", "python-agent"),
+                         ("python-all", "node-frontend"), ("node-frontend", "python-backend"),
+                         ("python-backend", "docker-backend"), ("ci-control", "python-security")}
+    # `all` is not every extra: a worker without Celery would skip the worker tests.
+    bare_all = {**PROFILES["python-all"], "python_extra": "all"}
+    assert not profile_covers(bare_all, PROFILES["python-agent"])
+    assert profile_covers(bare_all, PROFILES["python-ml"])
 
 
 def test_kyber_change_selects_e2e_check_but_not_aether_typecheck() -> None:
@@ -177,8 +201,9 @@ def test_no_check_command_mixes_pytest_conftest_trees() -> None:
 
 def test_proof_package_change_selects_pnpm_check() -> None:
     c = {c["id"]: c for c in sel("tests/e2e/proof/packages/reporting/src/markdown.ts")["checks"]}
-    assert c["identity-proof-packages"]["pnpm"] is True
-    assert c["identity-proof-packages"]["node"] is False
+    assert c["functionality-proof"]["pnpm"] is True
+    assert c["functionality-proof"]["node"] is False
+    assert any("proof-reporting" in cmd and "run test" in cmd for cmd in c["functionality-proof"]["run"])
     assert sel("apps/kyber-web/src/a.tsx")["checks"][0]["pnpm"] is False
 
 

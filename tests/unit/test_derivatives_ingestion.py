@@ -1,4 +1,4 @@
-"""PR2 derivatives connector, import, accounting, reconciliation foundation tests."""
+"""PR2 derivatives connector and accounting foundation tests."""
 from __future__ import annotations
 
 import importlib
@@ -23,10 +23,8 @@ def deriv():
     try:
         yield SimpleNamespace(
             models=importlib.import_module("value.derivatives.models"),
-            generic=importlib.import_module("value.derivatives.connectors.generic_import"),
             hyperliquid=importlib.import_module("value.derivatives.connectors.hyperliquid"),
             position=importlib.import_module("value.derivatives.position_engine"),
-            replay=importlib.import_module("value.derivatives.replay"),
         )
     finally:
         sys.path[:] = original
@@ -39,27 +37,6 @@ def test_read_only_credentials_reject_mutating_scopes(deriv):
     with pytest.raises(deriv.models.ReadOnlyCredentialError):
         deriv.models.validate_read_only_scopes(["read", "orders:write", "withdraw"])
     deriv.models.validate_read_only_scopes(["read", "account:read", "fills:read"])
-
-
-def test_generic_import_validates_rows_and_quarantines_bad_records(deriv):
-    payload = "\n".join([
-        '{"source_record_id":"f1","account":"0xabc","market":"BTC","side":"buy","price":"100","quantity":"2","executed_at":"2026-01-01T00:00:00Z"}',
-        '{"source_record_id":"f2","account":"0xabc","market":"BTC","side":"sell","price":100.25,"quantity":"1","executed_at":"2026-01-01T00:01:00Z"}',
-        '{"source_record_id":"f3","account":"0xabc","market":"BTC","side":"sell","price":"110","executed_at":"2026-01-01T00:02:00Z"}',
-    ])
-    report = deriv.generic.parse_import_payload(
-        tenant_id="tenant-a",
-        provider="tenant_import",
-        deployment="csv",
-        batch_id="batch-1",
-        payload=payload,
-        content_type="ndjson",
-        mapping_version="v1",
-    )
-    assert report.accepted_rows == 1
-    assert report.quarantined_rows == 2
-    assert report.observations[0].idempotency_key == "tenant-a:tenant_import:csv:0xabc:batch-1:f1"
-    assert {err.row_number for err in report.row_errors} == {2, 3}
 
 
 def test_hyperliquid_normalizes_fill_with_decimal_and_idempotency(deriv):
@@ -97,15 +74,3 @@ def test_position_engine_reconstructs_epochs_and_net_pnl(deriv):
     assert state.realized_pnl == Decimal("0")
     assert state.net_realized_pnl == Decimal("-3")
     assert state.closed_at == "t3"
-
-
-def test_replay_is_deterministic(deriv):
-    observations = [
-        deriv.models.BronzeObservation("tenant-a", "hyperliquid", "mainnet", "raw_fill", "2", {"hash": "2", "account": "0xabc", "coin": "BTC", "side": "A", "px": "110", "sz": "1", "fee": "0", "time": "t2"}, "t2", "k2"),
-        deriv.models.BronzeObservation("tenant-a", "hyperliquid", "mainnet", "raw_fill", "1", {"hash": "1", "account": "0xabc", "coin": "BTC", "side": "B", "px": "100", "sz": "1", "fee": "0", "time": "t1"}, "t1", "k1"),
-    ]
-    first = deriv.replay.replay_hyperliquid_fills(observations)
-    second = deriv.replay.replay_hyperliquid_fills(list(reversed(observations)))
-    assert first == second
-    assert first.status == deriv.models.PositionStatus.CLOSED
-    assert first.realized_pnl == Decimal("10")

@@ -116,43 +116,6 @@ computations:
     proposed_definition_id: campaign.journey_allocated_cost
     migration_state: migrated
 
-  # ---- Financial value package (P0) — unpriced subtrahend fixes ------------
-  - computation_id: value.portfolio.net_worth_usd
-    file: services/api/value/value/portfolio_rules.py
-    symbol: net_worth_usd
-    domain: financial
-    current_formula: total_portfolio_usd - (liabilities_usd or 0)
-    output: money
-    math_type: money
-    unit: currency
-    grain: account
-    time_semantics: as-of valuation
-    missing_input_behavior: unpriced liabilities -> partial (not inflated net worth)
-    aggregation_behavior: non_aggregatable
-    currency_behavior: USD reporting with lineage
-    known_defects: []
-    priority: P0
-    proposed_definition_id: value.net_worth
-    migration_state: migrated
-
-  - computation_id: value.tvl.net_tvl
-    file: services/api/value/value/tvl_rules.py
-    symbol: net_tvl
-    domain: financial
-    current_formula: gross_tvl - (debt or 0)
-    output: money
-    math_type: money
-    unit: currency
-    grain: account
-    time_semantics: as-of valuation
-    missing_input_behavior: unpriced debt -> partial (not inflated net TVL)
-    aggregation_behavior: non_aggregatable
-    currency_behavior: USD reporting with lineage
-    known_defects: []
-    priority: P0
-    proposed_definition_id: value.net_tvl
-    migration_state: migrated
-
   # ---- Domain honesty migrations (P&L / billing / trust / fraud / ML /
   #      behavioral / cluster) — migrated onto registered definitions ---------
   - computation_id: pnl.tvl_delta_as_daily_pnl

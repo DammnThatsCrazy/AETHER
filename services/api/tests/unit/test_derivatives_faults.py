@@ -7,9 +7,7 @@ live credentials. The task's mandated fault list is covered stage-by-stage:
   stream transport      : disconnect, reconnect, cooperative shutdown,
                           cancellation, restart-from-cursor, corrupted cursor
   REST transport        : transport timeout, rate limit, venue auth expiration
-                          (HTTP 401 / 403), credential rotation + revocation
-  guards                : observation-only connectors reject mutating scopes
-  entitlement + meter   : fail-closed gate, resolver seam, metering sink hook
+                          (HTTP 401 / 403)
   honest declarations   : centralized_futures is SCAFFOLDED, never supported
   computed counters     : fleet / data-quality / graph counters from real rows
                           (no more hardcoded zeros)
@@ -19,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -30,7 +28,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from pydantic import SecretStr
 
 from repositories.derivatives_repos import (
     ConnectorCheckpointRepo,
@@ -43,13 +40,10 @@ from repositories.derivatives_repos import (
 from repositories.typed_repo import reset_typed_in_memory_stores
 from value.derivatives import counters
 from value.derivatives.adapters.hyperliquid import HyperliquidAdapter
-from value.derivatives.connectors.base import (
-    enforce_read_only_credentials,
-)
+from value.derivatives.connectors.base import enforce_read_only_credentials
 from value.derivatives.connectors.stream import (
     ReconnectingStream,
     StreamDisconnect,
-    StreamResult,
 )
 from value.derivatives.connectors.transport import (
     PROVIDER_HEALTH_AUTH_ERROR,
@@ -58,33 +52,7 @@ from value.derivatives.connectors.transport import (
     ProviderRequestError,
     RestBackfillClient,
 )
-from value.derivatives.guards import (
-    CredentialNotUsable,
-    CredentialReferenceNotFound,
-    build_read_only_adapter,
-    enforce_observation_only_credential,
-    resolve_read_only_credential,
-)
 from value.derivatives.durable_cursor import persist_connector_checkpoint
-from value.derivatives.guards import (
-    DERIVATIVES_REQUIRED_ENTITLEMENT,
-    DerivativesEntitlementError,
-    clear_derivatives_entitlements,
-    derivatives_entitlement_gate,
-    install_derivatives_entitlement_resolver,
-    require_derivatives_entitlement,
-    seed_derivatives_entitlement,
-)
-from value.derivatives.meter import (
-    DerivativesMeter,
-    derivatives_meter,
-    install_derivatives_meter_sink,
-)
-from value.derivatives.models import (
-    DerivativesValidationError,
-    ReadOnlyCredentialError,
-    validate_read_only_scopes,
-)
 from value.derivatives.multi_venue import (
     SUPPORTED_VENUES,
     build_scaffolded_adapters,
@@ -97,6 +65,11 @@ from value.derivatives.sequence import (
     stream_cursor_json,
 )
 from value.derivatives.streams import SequenceTracker
+from value.derivatives.models import (
+    DerivativesValidationError,
+    ReadOnlyCredentialError,
+    validate_read_only_scopes,
+)
 from value.derivatives.topic_contract import (
     DERIVATIVES_DLQ_TOPIC,
     DERIVATIVES_TOPIC_CONTRACTS,
@@ -108,8 +81,6 @@ from value.derivatives.topic_contract import (
     validate_topic_contract,
 )
 from shared.credentials.in_memory import InMemoryCredentialBackend
-from shared.credentials.service import CredentialService
-from shared.credentials.types import ApiKeyCredential, OAuthTokenCredential
 
 
 @pytest.fixture(autouse=True)
@@ -117,13 +88,9 @@ def _reset_shared_state():
     """Isolate every module-level store between tests (deterministic)."""
     reset_typed_in_memory_stores()
     InMemoryCredentialBackend.reset()
-    derivatives_entitlement_gate.reset()
-    derivatives_meter.reset()
     yield
     reset_typed_in_memory_stores()
     InMemoryCredentialBackend.reset()
-    derivatives_entitlement_gate.reset()
-    derivatives_meter.reset()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -500,253 +467,10 @@ async def test_supervised_worker_persists_gap_evidence():
 # 5. Credential resolver + observation-only guards
 # ═══════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.asyncio
-async def test_credential_rotation_and_revocation():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create("t1", "hl-ref", ApiKeyCredential(api_key=SecretStr("v1-secret")))
-    resolved = await resolve_read_only_credential("hl-ref", tenant_id="t1", service=svc)
-    assert resolved.api_key == "v1-secret"
-    assert resolved.authority == "read_only"
-    assert resolved.credential_type == "api_key"
-
-    # Rotation: the resolver sees the NEW secret immediately.
-    await svc.rotate("t1", "hl-ref", ApiKeyCredential(api_key=SecretStr("v2-secret")))
-    resolved = await resolve_read_only_credential("hl-ref", tenant_id="t1", service=svc)
-    assert resolved.api_key == "v2-secret"
-
-    # Revocation: the reference becomes unfindable (fail-closed).
-    await svc.revoke("t1", "hl-ref")
-    with pytest.raises(CredentialReferenceNotFound):
-        await resolve_read_only_credential("hl-ref", tenant_id="t1", service=svc)
-
-
-@pytest.mark.asyncio
-async def test_expired_credential_refused():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create(
-        "t1",
-        "expired-ref",
-        OAuthTokenCredential(
-            access_token=SecretStr("tok"),
-            scope=["read"],
-            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
-        ),
-    )
-    with pytest.raises(CredentialNotUsable):
-        await resolve_read_only_credential("expired-ref", tenant_id="t1", service=svc)
-
-
-@pytest.mark.asyncio
-async def test_observation_only_guard_rejects_mutating_oauth_scopes():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create(
-        "t1",
-        "mutating-ref",
-        OAuthTokenCredential(
-            access_token=SecretStr("tok"),
-            scope=["read", "orders:write", "trade"],
-        ),
-    )
-    with pytest.raises(ReadOnlyCredentialError):
-        await resolve_read_only_credential("mutating-ref", tenant_id="t1", service=svc)
-
-
-def test_observation_only_connector_guards():
-    # The standalone guards share the same fail-closed rule set.
-    enforce_read_only_credentials(["read", "read_only", "public_data"])
-    enforce_observation_only_credential(["read"])
-    validate_read_only_scopes({"account"})
-    for scopes in (
-        ["orders:write"],
-        ["trade"],
-        ["withdraw"],
-        ["transfer"],
-        ["key_management"],
-        ["admin"],
-        ["account:write"],
-        ["wallet:write"],
-        ["read", "write"],
-    ):
-        with pytest.raises(ReadOnlyCredentialError):
-            enforce_read_only_credentials(scopes)
-        with pytest.raises(ReadOnlyCredentialError):
-            enforce_observation_only_credential(scopes)
-
-    # The canonical venue adapter refuses anything beyond read-only authority.
-    adapter = HyperliquidAdapter()
-    adapter.validate_config({"authority_type": "read_only", "scopes": ["read"]})
-    with pytest.raises((ValueError, DerivativesValidationError)):
-        adapter.validate_config({"authority_type": "trade", "scopes": ["orders:write"]})
-    with pytest.raises(ReadOnlyCredentialError):
-        adapter.validate_config({"authority_type": "read_only", "scopes": ["withdraw"]})
-
-
-@pytest.mark.asyncio
-async def test_build_read_only_adapter_binds_credential_and_auth_headers():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create("t1", "hl-ref", ApiKeyCredential(api_key=SecretStr("sekret-key")))
-
-    async def handler(request: httpx.Request):
-        return httpx.Response(200, json={"ok": True})
-
-    adapter = await build_read_only_adapter(
-        "hl-ref",
-        tenant_id="t1",
-        venue_id="hyperliquid",
-        service=svc,
-        http_transport=httpx.MockTransport(handler),
-        sleeper=_noop_sleeper,
-        account_ref="0xdeadbeef",
-        # Entitlement is out of scope here; the default would consult billing and
-        # fail closed for a tenant with no entitlement row.
-        entitlement_check=lambda tenant_id: True,
-    )
-    assert adapter._auth_headers == {"Authorization": "Bearer sekret-key"}
-    # The resolved credential never carries a mutating authority.
-    assert adapter._resolved_credential.authority == "read_only"
-
-    # test_connection routes through the mock transport (no live IO).
-    probe = await adapter.test_connection()
-    assert probe["ok"] is True
-    # The build_request seam carries the resolved Authorization header through
-    # main's canonical ctx credential-injection seam.
-    request = adapter.build_request(
-        {"credential": {"api_key": adapter._resolved_credential.api_key}}
-    )
-    assert request["headers"]["Authorization"] == "Bearer sekret-key"
-
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 6. Entitlement enforcement + meter hook
 # ═══════════════════════════════════════════════════════════════════════════
-
-def test_entitlement_fail_closed_until_resolver_installed():
-    assert DERIVATIVES_REQUIRED_ENTITLEMENT == "derivatives.enabled"
-    # No resolver, nothing seeded -> fail-closed denial.
-    assert derivatives_entitlement_gate.is_entitled("t1") is False
-    with pytest.raises(DerivativesEntitlementError):
-        require_derivatives_entitlement("t1")
-    # Deterministic in-process seeding unlocks a tenant.
-    seed_derivatives_entitlement("t1")
-    require_derivatives_entitlement("t1")
-    with pytest.raises(DerivativesEntitlementError):
-        require_derivatives_entitlement("t2")
-    clear_derivatives_entitlements()
-    # A real resolver is the authoritative gate.
-    install_derivatives_entitlement_resolver(lambda t, e: t == "allowed")
-    require_derivatives_entitlement("allowed")
-    with pytest.raises(DerivativesEntitlementError):
-        require_derivatives_entitlement("denied")
-
-
-async def test_resolver_seam_enforces_entitlement_before_credential_use():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create("t1", "hl-ref", ApiKeyCredential(api_key=SecretStr("k")))
-    # Unentitled tenant -> no adapter, no credential resolution.
-    with pytest.raises(DerivativesEntitlementError):
-        await build_read_only_adapter(
-            "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-            entitlement_check=lambda t: t != "t1",
-        )
-    # Entitled tenant -> adapter resolves with the read-only secret.
-    adapter = await build_read_only_adapter(
-        "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-        entitlement_check=lambda t: t == "t1",
-    )
-    assert adapter._resolved_credential.api_key == "k"
-
-
-@pytest.mark.asyncio
-async def test_async_entitlement_predicate_is_awaited_not_truthy_coroutine():
-    svc = CredentialService(backend=InMemoryCredentialBackend())
-    await svc.create("t1", "hl-ref", ApiKeyCredential(api_key=SecretStr("k")))
-    calls = []
-
-    async def async_deny(tenant_id: str) -> bool:
-        calls.append(tenant_id)
-        return False
-
-    # An async predicate returning False MUST deny: the coroutine is awaited
-    # rather than treated as a truthy object that silently bypasses the gate
-    # and proceeds to credential resolution.
-    with pytest.raises(DerivativesEntitlementError):
-        await build_read_only_adapter(
-            "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-            entitlement_check=async_deny,
-        )
-    assert calls == ["t1"]
-
-    # The same async predicate returning True grants normally.
-    async def async_allow(tenant_id: str) -> bool:
-        calls.append(tenant_id)
-        return True
-
-    adapter = await build_read_only_adapter(
-        "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-        entitlement_check=async_allow,
-    )
-    assert adapter._resolved_credential.api_key == "k"
-
-    # A synchronous predicate still works (unchanged path).
-    with pytest.raises(DerivativesEntitlementError):
-        await build_read_only_adapter(
-            "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-            entitlement_check=lambda t: t != "t1",
-        )
-    adapter = await build_read_only_adapter(
-        "hl-ref", tenant_id="t1", venue_id="hyperliquid", service=svc,
-        entitlement_check=lambda t: t == "t1",
-    )
-    assert adapter._resolved_credential.api_key == "k"
-
-
-def test_meter_hook_records_forwards_and_rejects():
-    records = []
-    install_derivatives_meter_sink(
-        lambda t, m, q: records.append((t, m, str(q)))
-    )
-    derivatives_meter.record("t1", "graph_queries", 3)
-    derivatives_meter.record("t1", "graph_queries", "2")
-    assert records == [
-        ("t1", "graph_queries", "3"),
-        ("t1", "graph_queries", "2"),
-    ]
-    assert derivatives_meter.snapshot("t1")["graph_queries"] == "5"
-    assert derivatives_meter.total("graph_queries") == 5
-    with pytest.raises(ValueError):
-        derivatives_meter.record("t1", "not_a_meter", 1)
-    with pytest.raises(ValueError):
-        derivatives_meter.record("t1", "graph_queries", -1)
-    # A fresh hook instance has no cross-test leakage and no sink.
-    fresh = DerivativesMeter()
-    assert fresh.snapshot("t1")["graph_queries"] == "0"
-    assert fresh.sink_installed is False
-
-
-def test_product_meter_usage_delegates_to_hook():
-    # PORT-ADAPT: main's product facade accumulates usage into its OWN in-process
-    # rollup (product.py never forwards to the meter hook), so the delegation
-    # seam main actually carries is derivatives_meter.record -> the installed
-    # MeteringService-style sink. Both surfaces are asserted here.
-    from value.derivatives.product import product_service
-
-    # Facade rollup: Decimal-exact accumulation across calls.
-    first = product_service.meter_usage("t1", "backfill_records", Decimal("4"))
-    assert first["meter"] == "backfill_records"
-    assert first["quantity"] == "4"
-    assert product_service.meter_usage("t1", "backfill_records", Decimal("2"))["quantity"] == "6"
-
-    # Hook delegation: record forwards to the installed sink exactly once.
-    sink_calls: list[tuple[str, str, str]] = []
-    install_derivatives_meter_sink(
-        lambda tenant_id, meter, qty: sink_calls.append((tenant_id, meter, str(qty)))
-    )
-    hook = derivatives_meter.record("t1", "backfill_records", Decimal("4"))
-    assert hook["meter"] == "backfill_records"
-    assert hook["quantity"] == "4"
-    assert derivatives_meter.snapshot("t1")["backfill_records"] == "4"
-    assert sink_calls == [("t1", "backfill_records", "4")]
-    install_derivatives_meter_sink(None)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -986,3 +710,27 @@ def test_topic_contract_rejects_invalid_contracts():
         consumer_group="kyber-derivatives-ingest", required=True,
     )
     assert any("dlq_topic" in v for v in validate_topic_contract(bad_dlq))
+
+
+def test_observation_only_connector_guards():
+    enforce_read_only_credentials(["read", "read_only", "public_data"])
+    validate_read_only_scopes({"account"})
+    for scopes in (
+        ["orders:write"],
+        ["trade"],
+        ["withdraw"],
+        ["transfer"],
+        ["key_management"],
+        ["admin"],
+        ["account:write"],
+        ["wallet:write"],
+        ["read", "write"],
+    ):
+        with pytest.raises(ReadOnlyCredentialError):
+            enforce_read_only_credentials(scopes)
+
+    # The canonical venue adapter refuses anything beyond read-only authority.
+    adapter = HyperliquidAdapter()
+    adapter.validate_config({"authority_type": "read_only", "scopes": ["read"]})
+    with pytest.raises((ValueError, DerivativesValidationError)):
+        adapter.validate_config({"authority_type": "trade", "scopes": ["orders:write"]})

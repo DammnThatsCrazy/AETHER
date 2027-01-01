@@ -42,10 +42,6 @@ def _extract_migration_constants() -> dict:
     return constants
 
 
-def test_migration_file_exists():
-    assert MIGRATION_PATH.is_file(), f"missing migration: {MIGRATION_PATH}"
-
-
 def test_jobs_table_ddl_matches_migration():
     constants = _extract_migration_constants()
     assert jobs_repo.JOBS_DDL == constants["JOBS_DDL"]

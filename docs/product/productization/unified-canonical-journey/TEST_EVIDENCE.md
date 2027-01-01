@@ -9,10 +9,10 @@ since_version: 0.1.0
 source_files: [tests/unit/test_canonical_activity.py, tests/unit/test_journey_compiler_v2.py, tests/unit/test_journey_step_repo.py, tests/unit/test_silver_adapters.py, tests/integration/test_unified_journey_e2e.py, tests/security/test_journey_tenant_isolation.py, services/api/tests/unit/test_commerce_reconciliation_as_of.py]
 source_hashes:
   "services/api/tests/unit/test_commerce_reconciliation_as_of.py": "sha256:73eb713b0b5e6bdb91d0b6eedeaafc0ab4c991182010ec572d9758bff670c231"
-  "tests/integration/test_unified_journey_e2e.py": "sha256:62aaddd11e18835842b0dca68228f4fca4357a487e8c303a43b371d829d0c221"
-  "tests/security/test_journey_tenant_isolation.py": "sha256:d6dc20b7b16cfd586cee8114ea4baaf18a7e80b412e8fa0a0114432bd5edb902"
-  "tests/unit/test_canonical_activity.py": "sha256:10e6ad2a87181ef2fd944924016b6b020d114be530a28681e1aa12252fbf9360"
-  "tests/unit/test_journey_compiler_v2.py": "sha256:b7595457cfff4feaf3388d15f0aff45d240297138c4a39f497d2a9016791523f"
+  "tests/integration/test_unified_journey_e2e.py": "sha256:2484804f45d09a1a712f9dd1ba2ca87007157718a952de772e57180a610e2667"
+  "tests/security/test_journey_tenant_isolation.py": "sha256:4edb385b9a27e2f9fce15091c1427b5661c18ea1042fc0467248f89380c85c46"
+  "tests/unit/test_canonical_activity.py": "sha256:64b45d98e636980b34a0aacf71f534631881643d3227a72f8fac7c267c6a2f6e"
+  "tests/unit/test_journey_compiler_v2.py": "sha256:69929982ada152991d6c90b521c13d8840902cecc0230f7af16096f15cec0fcf"
   "tests/unit/test_journey_step_repo.py": "sha256:898f0ea4a696cff851766b359e279a26669aefd560227e23ad78f50e63f7620e"
   "tests/unit/test_silver_adapters.py": "sha256:be537aeb2071937a5b6792c819e87313fd98b6126016d190b06a216dbc6fa63f"
 ---
@@ -24,13 +24,13 @@ source_hashes:
 | Test file | Tests | Coverage |
 |---|---|---|
 | `test_canonical_activity.py` | 8 | Upsert idempotency, status lifecycle, tenant isolation, tombstone exclusion |
-| `test_journey_compiler_v2.py` | 16 | Cross-rail ordering, deterministic sort, transitions, reorg, consent, typed-identity collisions, empty profile |
+| `test_journey_compiler_v2.py` | 13 | Cross-rail ordering, deterministic sort, transitions, typed-identity collisions, empty profile |
 | `test_journey_step_repo.py` | 10 | Bulk insert, cursor pagination, family/wallet/session filters, adjacent steps, source-evidence persistence contract |
 | `test_silver_adapters.py` | 15 | All 11 silver table adapters + idempotency stability + unknown table |
 | `test_commerce_reconciliation_as_of.py` | 11 | Commerce knowledge-time reconstruction, tenant isolation, exact Stripe refund reversal, explicit settlement-link evidence, source-detail as-of/conflict behavior, and Stripe rail/onramp order-link validation |
 | `test_unified_journey_e2e.py` | 5 | Scenarios A (campaign→web2→web3→conversion), B (anonymous), F (reorg), G (multi-tenant wallet), H (late event replay) |
 | `test_journey_tenant_isolation.py` | 4 | Tenant A cannot read tenant B activity, steps, or profile journeys |
-| **Total** | **69** | |
+| **Total** | **66** | |
 
 ## Key Test Scenarios
 

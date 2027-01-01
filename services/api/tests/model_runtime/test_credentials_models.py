@@ -70,14 +70,6 @@ def test_credential_resolution_defaults():
     assert res.reason == ""
 
 
-def test_credential_resolution_frozen():
-    res = CredentialResolution(
-        provider="a", tenant_id="t", ref="r", resolved=True, configured=True
-    )
-    _raises(ValidationError, lambda: setattr(res, "resolved", False))
-    _raises(ValidationError, lambda: setattr(res, "reason", "x"))
-
-
 def test_credential_resolution_forbids_extra():
     _raises(
         ValidationError,

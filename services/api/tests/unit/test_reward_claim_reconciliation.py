@@ -31,7 +31,6 @@ from repositories.repos import reset_in_memory_stores
 from value.rewards.reconcile import (
     NonceReplayError,
     RewardClaimReconciler,
-    get_reward_claim_reconciler,
     reset_reward_claim_reconciler,
 )
 from value.rewards.repositories import (
@@ -327,9 +326,3 @@ def test_claim_reconciliation_status_snapshot():
     assert status["receipts_total"] == 2
     assert status["reconcile_ready"] == 1
     assert status["proofs_by_status"].get("created") == 1
-
-
-def test_singleton_reset_cycle():
-    get_reward_claim_reconciler()
-    reset_reward_claim_reconciler()
-    assert get_reward_claim_reconciler() is not None

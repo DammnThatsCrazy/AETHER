@@ -9,13 +9,6 @@ from connectors.integrations.connectors.base import (
 )
 
 
-def test_action_notifier_lake_write_policy_is_never():
-    """Ensure ACTION_NOTIFIER maps to LakeWritePolicy.NEVER semantically."""
-    assert LakeWritePolicy.NEVER.value == "never"
-    # The class itself is the sentinel
-    assert ConnectorClass.ACTION_NOTIFIER.value == "action_notifier"
-
-
 def test_lake_write_policy_never_value():
     """LakeWritePolicy.NEVER must not admit any write path."""
     policy = LakeWritePolicy.NEVER

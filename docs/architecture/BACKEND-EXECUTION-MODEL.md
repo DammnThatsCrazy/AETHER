@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:427598dce2134e222b75807bdd59bb3e0b413d848f0db38fe657898d3f02e40b"
+  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
   "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:f122305df5a51de5d28fa0060c7b9478b32b418484cf97540f2d77985415b581"
+  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:0eb2ec58233c8fbdb02d2ecb2c4dc5e89ba8ed22ddecabdc7c2b8fcb0980673f"
+  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
 ---
 
 # Backend Execution Model
@@ -49,7 +49,7 @@ API process no longer starts every worker, consumer, and cron in-request.
 | `stream-worker` | Stream loops plus Bronze/Silver projection, the analytics event-store projection (`analytics_event_recorder` → the `events`/`sessions` tables the analytics API reads), notification consumers, safe SDK x402 request/intent observations, and the default-off public agent marketplace catalog observer. |
 | `identity-worker` | Source-identity registration and canonical resolution for validated SDK observations; emits `IDENTITY_RESOLVED` only after a real decision. |
 | `graph-writer` | Profile/graph projection and delegation mutation consumers, including retryable card-linked and external-agent graph projection outboxes. |
-| `measurement-worker` | Identity merge/split journey rebuild and attribution restatement consumers. |
+| `measurement-worker` | Identity merge/split journey rebuild and attribution restatement consumers; the connected ad account sync (`campaign_source_sync`). |
 | `semantic-worker` | Semantic classification + identity-restatement consumers plus the `semantic_reconciler` (Gold recompute sweep, gated by `settings.semantic.reconciler_enabled`), `semantic_retention` (Silver tombstone / Gold delete sweep, gated by `settings.semantic.retention_enabled`), and `semantic_graph_projector` (per-tenant Gold relationship-state projection into the intelligence graph via the canonical mutation gateway, gated by `settings.semantic.graph_projector_enabled`) loop workers. |
 | `materializer` | Artifact materialization sweeps (export expiry, payment-rail sync, object-backed Bronze compaction + scheduled storage reconciler — FT-8, gated by the `settings.storage_plane` flags — and the flag-gated pattern discovery sweep). |
 | `maintenance` | Cross-cutting crons/sweepers (retention — including the flag-gated FT-8 storage-lifecycle retention pass, the 90-day deletion of imported agent sessions, the deletion of agent economics records past the retention a tenant set, the daily intake of new agent economics sources for tenants that started it and the notifications about new agent economics signals, billing overage, the daily Access Kit audit-versus-usage reconciliation (`access_reconciliation`, read-only, logs gaps), SLA, jobs — plus the reward-plane/credential sweeps: stale reward-budget reservation release, reward DLQ depth gauge, expired credential rotation-overlap tombstoning, and the opt-in ledger chain verifier). Also the Reconciled Control Plane continuous-reconcile scheduler (`reconciled_control_scheduler` — one periodic §32/§35 reconcile→plan→execute loop that rides `maintenance` rather than justifying a runtime role of its own; gated on the plane master switch AND its scheduler kill-switch, both default OFF, so it stays idle until flipped). Also the Rights Authority retention deletion executor (`rights_deletion_executor` — one periodic sweep that executes the pending `delete_at_expiry` impact rows the retention seam only schedules; default OFF). |
@@ -336,6 +336,13 @@ depending on an operator manually draining a queue:
   and makes no model selectable. A model that cannot be read keeps its last
   good record. It also reads the named vendors' own model lists; a whole list
   closes the names it leaves out. A workspace's private list is never sent anywhere.
+- **`campaign_source_sync`** (`measurement-worker`,
+  `AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED`, default off,
+  on in staging) — every minute, syncs the
+  connected ad accounts that are due or were asked to sync, four at a time. Google,
+  Meta and TikTok are due every 6 hours, the others every 12, a failed one after
+  an hour. A claim is a 15-minute lease on the source's row, so several workers
+  can run it and a stopped one loses nothing.
 - **`attribution_run_repair`** (`maintenance`,
   `ATTRIBUTION_AUTO_ON_CONVERSION_ENABLED`, default on) — every hour, finds
   conversions of the last seven days that still have no attribution run after 30
@@ -411,10 +418,8 @@ loop or consumer; it executes on the request path, and the mounted surface is
 the control plane under `/v1/model-runtime` (registry, health, entitlements,
 usage, traces, model list, tenant default).
 
-Inside the package it executes as a cross-plane pipeline behind a single facade
-— `HarnessPipeline.run()`: routing → context → grounded synthesis →
-verification, with evaluation as the regression gate and observability
-throughout. Every stage is tenant-scoped (server-authoritative — the tenant
+The package holds the stages (routing, context, grounded synthesis,
+verification, evaluation), but nothing chains them into one run yet. Every stage is tenant-scoped (server-authoritative — the tenant
 comes from the authenticated request state, never from client-supplied
 headers) and evidence-backed; see `docs/architecture/PLATFORM-ARCHITECTURE.md` → "Intelligence
 planes".
@@ -432,7 +437,3 @@ Fail-closed settings (`services/api/intelligence/model_runtime/config.py`, `MODE
   — the process refuses to serve.
 - `credential_backend=aws_secrets` requires a non-empty
   `MODEL_RUNTIME_CREDENTIAL_AWS_REGION` in every environment.
-
-The pipeline normalizes every stage failure into a content-free
-`HarnessPipelineError` (stage name + exception class only), so evidence content
-and credentials never appear in errors or logs.

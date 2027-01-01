@@ -45,10 +45,10 @@ source_hashes:
   "services/api/alembic/versions/20260906_rcp_managed_integrations.py": "sha256:51de3584a6cbb9053056c8e3d74d35f41c8e2a2c80d96813f05a2f9f3b4231af"
   "services/api/alembic/versions/20260906_rcp_rollouts.py": "sha256:fa4e7df5a34b0289c893f7ec70a0a5056d48ee74ffd56207ca0ac23817afdfaf"
   "services/api/alembic/versions/20260906_rcp_schema_mapping.py": "sha256:e691acb7903a9758863e19c409d6e03847f40402191b557b39d68e7aa6f0d324"
-  "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:86f635d8f06d758f8fc42b09a7ac4f853f8983483eff275e9f1190fe5c8dbaf4"
-  "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:2d01381af9228c26b5ed4c24c3ff9cc84af6d08717e771460c9a086491cca760"
-  "services/api/config/settings.py": "sha256:427598dce2134e222b75807bdd59bb3e0b413d848f0db38fe657898d3f02e40b"
-  "services/api/connectors/managed_integrations/": "sha256:f98d070146f9bbb9b1a9b14cdc9a8c47ec5442004d7ee929b4cdf081e9e1606c"
+  "services/api/alembic/versions/20260906_rcp_simulation.py": "sha256:5cd8ba5cb69c8ce31e3ba2dee9f858801f4318d18f94486ecb6e63d9ac43e55f"
+  "services/api/alembic/versions/20260906_rcp_source_authority.py": "sha256:fbe0314a760672d8863145c96d73ee63602bf2fbc1c62ef6caa26eabd88574e1"
+  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
+  "services/api/connectors/managed_integrations/": "sha256:8eb21a0035bc9bbf6ddbe91b461cf7953eea60408f5bf18fe8516e96ad6df8b9"
   "services/api/governance/kyber/access/": "sha256:ad645a4c16e07b61ea3b3beb28942a908c5ef93646df027325c2700ab0993e6b"
   "services/api/ingestion/sdk_distribution/control_plane.py": "sha256:d49325a1264f40d124a17722f1742b6a08a8342cd93b9ff0b3d0bcf22b73d17b"
   "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
@@ -76,7 +76,9 @@ and
 The canonical spec is the external *Aether Reconciled Control Plane Blueprint*
 (sections 0–40 reviewed at Phase-0 planning time; the §41+ remainder is
 reserved and governs day-1 production activation). Vocabulary provenance is
-cited inline per symbol. What each phase contributed to the architecture:
+cited inline per symbol. What each phase contributed to the architecture. Phase 3's source authority,
+simulation and schema mapping and Phase 4's rollout engine and fleet controller were
+never wired and are deleted; their tables remain:
 
 | Phase | Architectural contribution |
 |---|---|
@@ -98,7 +100,7 @@ by tests only until a §41+ review lifts the boundary.
 |---|---|
 | Plan → approve → execute → progressively deliver change over managed integrations, through typed actuators on governed paths | Production activation: no switch is flipped; the scheduler is idle until its master switch + kill-switch turn on behind the §41+ review |
 | Operator-only review surface (read-only GETs: integrations, change-sets, approvals, action-required) | A tenant console: the `reconciled_control` domain carries no tenant grant (Phase-0 governance decision, unchanged) |
-| Actuators / executor / rollout engine / fleet planner — exercised by tests only | Autonomous tenant delivery: rings above 0% reach tenants only under tenant update policy + approvals; the fleet controller composes plans and never self-executes |
+| Actuators / executor — exercised by tests only | Autonomous tenant delivery: there is no rollout engine or fleet planner |
 | Additive durable tables + contract twins (Data-Exchange pattern) | New event family, renumbered planes, parallel manifest service, new collection authority, or any SDK behavior change |
 
 ## Layout
@@ -117,10 +119,7 @@ services/api/services/
     actuators.py         typed actuator registry (§36, day-1 kinds)
     executor.py          §34 state-machine executor: verify / commit / rollback / LKG-after-verify
     admission.py         §16 admission lifecycle (no forced exit)
-    simulation.py        §37 compare-paths shadow plane (never mutates canonical state)
-    source_authority.py  §19 authority rules + observation-equivalence keys
     scheduler.py         flag-gated periodic reconcile+plan+execute loop (rides `maintenance`)
-    rollout.py           §12.8 rollout engine: rings, stage/percentage law, pause/resume
     *_repository.py      one module-local store per engine (in-memory mirror of the tables)
     routes.py            read-only operator router (6 GETs, operator-gated)
   kyber/access/
@@ -131,8 +130,9 @@ services/api/services/
   alembic/versions/      20260906_rcp_{managed_integrations,change_sets,execution,
                          admission,simulation,schema_mapping,source_authority,
                          rollouts,fleet_update}.py — additive tables
-                         (schema_mapping and fleet_update tables remain; the engines
-                         that wrote them were removed as never wired)
+                         (simulation, schema_mapping, source_authority and
+                         fleet_update tables remain; the engines that wrote
+                         them were removed as never wired)
 config/route_registry.yaml     six kyber_routes declarations (D4, action_class 0)
 config/storage_policies.yaml   17-field rows for every RCP table
 tests/contracts/test_managed_integrations_parity.py   twin parity gate

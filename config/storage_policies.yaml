@@ -12914,26 +12914,6 @@ policies:
     requires_consent_invalidation: false
     requires_permission_hash: false
 
-  # Noesis assistant conversation turns (intelligence/noesis/conversations.py), tenant
-  # and surface scoped, carry the starting principal_id and free text. A DSR erasure
-  # deletes the subject's conversations and any naming them (component subject_app_state).
-  - resource_type: noesis_conversations
-    authoritative_store: postgres
-    metadata_store: postgres
-    projection_stores: []
-    codec: none
-    format: row
-    cache_ttl_seconds: 0
-    materialization_mode: none
-    retention_class: standard
-    delete_behavior: hard_delete
-    legal_hold_supported: false
-    allow_adaptive_materialization: false
-    allow_object_externalization: false
-    allow_historical_table_storage: false
-    requires_consent_invalidation: false
-    requires_permission_hash: false
-
   # Rewards rows read by Noesis (intelligence/noesis/service.py); no writer under
   # services/api. A DSR erasure deletes rows naming the subject anywhere (subject_app_state).
   - resource_type: rewards

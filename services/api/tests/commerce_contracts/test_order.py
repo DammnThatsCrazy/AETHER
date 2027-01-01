@@ -86,19 +86,6 @@ def _order(**overrides) -> CommerceOrder:
 # ── OrderStatus vocabulary ─────────────────────────────────────────────────
 
 
-def test_order_status_enum_values() -> None:
-    assert {s.value for s in OrderStatus} == {
-        "created",
-        "updated",
-        "paid",
-        "fulfilled",
-        "cancelled",
-        "refunded",
-        "partially_refunded",
-    }
-    assert OrderStatus("paid") is OrderStatus.paid
-
-
 # ── CommerceOrder construction ─────────────────────────────────────────────
 
 

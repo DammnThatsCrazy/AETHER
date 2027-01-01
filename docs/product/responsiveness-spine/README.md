@@ -11,6 +11,8 @@ status: beta
 
 > **Slice 6 of 6 — documentation.** Mirrors `services/api/governance/responsiveness/` and the integration instrumentation already committed on `feature/responsiveness-spine`.
 
+> **No API yet.** The service records this state, but nothing serves it: the `/v1/responsiveness` router was never mounted and was deleted in 2027-01. The endpoint, client and component names below are the original design.
+
 The Responsiveness & Time-to-Value (RTV) spine is a dedicated observability and performance contract layer that sits beside the existing Tenant Activation & Readiness Spine. It answers, for any tenant at any moment:
 
 - Is Aether responsive?
@@ -34,7 +36,7 @@ It does not fake progress. Every state transition is driven by real integration 
                            │ GET /v1/responsiveness + sub-paths
                            ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  services/api/governance/responsiveness/routes.py                     │
+│  HTTP API: designed, not built                                          │
 │  GET /v1/responsiveness                           # full envelope        │
 │  GET /v1/responsiveness/activation-milestones                              │
 │  GET /v1/responsiveness/surface-readiness                                 │
@@ -57,7 +59,6 @@ It does not fake progress. Every state transition is driven by real integration 
 │  models.py          — dataclasses + enums (all state shapes)              │
 │  service.py         — ResponsivenessService (aggregates + records)      │
 │  repository.py      — ResponsivenessRepository (flat BaseRepository rows)│
-│  routes.py          — FastAPI router, single-tenant, APIResponse envelope │
 └──────────────────────────┬──────────────────────────────────────────────┘
                            │ observes / records
               ┌────────────┼──────────────┬──────────────────┐
@@ -232,7 +233,6 @@ The service publishes best-effort event bus messages on state transitions:
 
 ## Related documentation
 
-- [endpoints.md](./endpoints.md) — full API reference
 - [performance-budget.md](./performance-budget.md) — contract targets and CI
 - [integration-guide.md](./integration-guide.md) — subsystem integration detail
 - [frontend-integration.md](./frontend-integration.md) — aether + Kyber consumption

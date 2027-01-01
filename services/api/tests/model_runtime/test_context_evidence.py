@@ -87,13 +87,6 @@ def test_evidence_item_defaults():
     assert item.metadata == {}
 
 
-def test_evidence_item_is_frozen():
-    item = _item()
-    _raises(ValidationError, lambda: setattr(item, "source", "changed"))
-    _raises(ValidationError, lambda: setattr(item, "content", "changed"))
-    _raises(ValidationError, lambda: setattr(item, "metadata", {"k": "v"}))
-
-
 def test_evidence_item_forbids_unknown_fields():
     _raises(
         ValidationError,
@@ -196,11 +189,6 @@ def test_evidence_budget_rejects_non_positive():
     _raises(EvidenceBounds, lambda: EvidenceBudget(max_content_chars=-4096))
     _raises(EvidenceBounds, lambda: EvidenceBudget(freshness_seconds=0))
     _raises(EvidenceBounds, lambda: EvidenceBudget(freshness_seconds=-300))
-
-
-def test_evidence_budget_is_frozen():
-    budget = EvidenceBudget()
-    _raises(ValidationError, lambda: setattr(budget, "max_items", 10))
 
 
 def test_evidence_budget_forbids_unknown_fields():

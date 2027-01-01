@@ -40,14 +40,6 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-def test_traversal_result_has_a2a_cycles_detected_field() -> None:
-    with backend_path():
-        from shared.graph.traversal import TraversalResult
-        r = TraversalResult()
-        assert hasattr(r, "a2a_cycles_detected")
-        assert isinstance(r.a2a_cycles_detected, list)
-
-
 def test_bfs_respects_depth_limit() -> None:
     """BFS with depth=1 must not return nodes 2+ hops away."""
     with backend_path():

@@ -2245,8 +2245,6 @@ class Social360Config:
     relationship_fidelity_mode: str = _env("AETHER_RELATIONSHIP_FIDELITY_MODE", "off")
     # Fidelity-aware, relationship-intelligent path composition (M8).
     path_fidelity_enabled: bool = _env_bool("AETHER_PATH_FIDELITY_ENABLED", False)
-    # Social lens capability on the product surfaces (M9/M10 exploration fabric).
-    social_lenses_enabled: bool = _env_bool("AETHER_SOCIAL_LENSES_ENABLED", False)
     # Propagation & Diffusion lens: tenant-scoped exposure -> adoption paths
     # over Relationship360/Social360 (read-only derived computation).
     propagation_lens_enabled: bool = _env_bool("AETHER_PROPAGATION_LENS_ENABLED", False)
@@ -2264,6 +2262,14 @@ class MeasurementAttributionConfig:
     # Recheck the chain for the campaign actions each tenant approved
     # (journeys.measurement.web3_policy). Read-only RPC calls; default OFF.
     web3_refresh_enabled: bool = _env_bool("AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED", False)
+
+
+@dataclass(frozen=True)
+class CampaignSourceSyncConfig:
+    # Supervised loop that pulls spend from connected ad accounts on a schedule
+    # and runs requested syncs (journeys.measurement.source_sync). Off by
+    # default: it calls the ad platforms with tenants' stored credentials.
+    enabled: bool = _env_bool("AETHER_CAMPAIGN_SOURCE_SYNC_ENABLED", False)
 
 
 @dataclass(frozen=True)
@@ -2502,6 +2508,7 @@ class Settings:
 
     # Identity Continuity runtime (blueprint §15)
     identity_continuity: IdentityContinuityConfig = field(default_factory=IdentityContinuityConfig)
+    campaign_source_sync: CampaignSourceSyncConfig = field(default_factory=CampaignSourceSyncConfig)
     measurement_attribution: MeasurementAttributionConfig = field(default_factory=MeasurementAttributionConfig)
 
     # Social360 + Relationship Fidelity product-surface rollout flags

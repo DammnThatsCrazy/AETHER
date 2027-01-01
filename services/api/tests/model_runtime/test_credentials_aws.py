@@ -16,7 +16,6 @@ from pydantic import SecretStr
 from intelligence.model_runtime.credentials.aws_secrets import (
     AwsSecretsCredentialResolver,
 )
-from intelligence.model_runtime.credentials.aws_source import AwsCredentialSource
 from intelligence.model_runtime.credentials.interface import CredentialCache
 from intelligence.model_runtime.credentials.models import (
     CredentialBackendUnavailable,
@@ -575,18 +574,6 @@ async def test_service_revoke_unknown_ref_returns_false():
 
     assert await service.revoke("t1", "llm/missing") is False
     assert fake.revoke_calls == [("t1", "llm/missing")]
-
-
-async def test_service_aws_source_is_not_none():
-    # Rotation builds an orchestrator over ``_source()``; for an AWS resolver
-    # that must be a real CredentialSource adapter, never None.
-    fake = LifecycleFakeBackend(stored={"llm/anthropic": ("****a1b2", "sk-ant-raw-00000000")})
-    resolver = AwsSecretsCredentialResolver(fake, aws_region="us-east-1")
-    service = CredentialService(resolver)
-
-    source = service._source()
-
-    assert isinstance(source, AwsCredentialSource)
 
 
 async def test_service_rotate_aws_with_replacement_factory_returns_rotated_metadata():

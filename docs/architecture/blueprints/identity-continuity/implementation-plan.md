@@ -34,7 +34,6 @@ status: beta
 | Verification | `services/api/identity/identity/verification.py` | Email/wallet ownership verification |
 | Hashing | `services/api/identity/identity/hashing.py` | Email/phone/wallet/fingerprint/external_id hashing |
 | Normalization | `services/api/identity/identity/normalization.py` | Value normalization |
-| Source precedence | `services/api/identity/identity/source_precedence.py` | Source priority ordering |
 | Metrics | `services/api/identity/identity/metrics.py` | Identity metrics |
 | Identity routes | `services/api/identity/identity/routes.py` | HTTP surface |
 | Identity schemas | `services/api/identity/identity/schemas.py` | Pydantic schemas |
@@ -203,7 +202,6 @@ status: beta
 **Goal:** Support bad-merge repair and conflict-based split candidates.
 
 **Files to create/modify:**
-- `services/api/identity/identity/split_service.py` — new service
   - `create_split_candidate(input)` — detect conflict, create split candidate
   - `approve_split(input)` — admin/operator approval
   - `execute_split(input)` — move source identities, reverse edges, create new entities
@@ -307,9 +305,8 @@ status: beta
   - `TenantActivationDashboard.tsx` — activation status surface
   - `Profile360IdentityPanel.tsx` — identity panel component
   - `IdentityReviewQueue.tsx` — review queue page
-  - `ConflictDetail.tsx` — conflict detail page
-  - `MergeSplitAudit.tsx` — merge/split audit page
-  - `SdkHealth.tsx` — SDK health page
+  - Conflict detail, merge/split audit and SDK health pages were built, never
+    mounted, and deleted in 2027-01
 - Wire feature flags: `identity_explainability_enabled`, `tenant_identity_activation_dashboard_enabled`
 
 **Acceptance:**

@@ -10,8 +10,6 @@ AETHER records its own delegation-engine decision for that run and Execution360
 
 from __future__ import annotations
 
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -20,21 +18,13 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from seeded_run import journey_result  # noqa: E402
 from slot_acceptance import assert_proofs  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def journey() -> dict:
-    completed = subprocess.run(
-        [sys.executable, "-W", "ignore", str(HERE / "seeded_agent_identity_journey.py")],
-        capture_output=True, text=True, timeout=600, check=False,
-    )
-    marker = "SEEDED_JOURNEY_RESULT "
-    for line in completed.stdout.splitlines():
-        if line.startswith(marker):
-            return json.loads(line[len(marker):])
-    pytest.fail(f"agent identity journey produced no result\nexit={completed.returncode}\n"
-                f"stdout tail:\n{completed.stdout[-3000:]}\nstderr tail:\n{completed.stderr[-3000:]}")
+    return journey_result("seeded_agent_identity_journey.py", "SEEDED_JOURNEY_RESULT ")
 
 
 def test_every_agent_event_is_accepted(journey):

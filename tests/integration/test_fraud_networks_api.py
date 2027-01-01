@@ -247,8 +247,7 @@ async def test_get_network_members() -> None:
         network_id = resp["id"]
 
         members_resp = await routes.get_members(network_id, FakeRequest(), tenant_id="t1")
-        assert isinstance(members_resp["data"], list)
-        assert len(members_resp["data"]) >= 0
+        assert {m["entity_id"] for m in members_resp["data"]} == {"eF", "eG"}
     finally:
         _restore_flag(routes, "fraud_networks_enabled", prev)
 

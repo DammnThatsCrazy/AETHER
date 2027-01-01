@@ -46,12 +46,6 @@ ALL_ERROR_TYPES = [
 ]
 
 
-def test_all_subclasses_are_provider_runtime_error():
-    for err_type in ALL_ERROR_TYPES:
-        assert issubclass(err_type, ProviderRuntimeError)
-        assert issubclass(err_type, ValueError)
-
-
 @pytest.mark.parametrize("err_type", ALL_ERROR_TYPES)
 def test_each_type_constructs_with_details(err_type):
     err = err_type("boom", details={"connection_id": "c1", "provider": "shopify"})

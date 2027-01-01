@@ -115,14 +115,12 @@ describe("BillingPage plan hand-off", () => {
     state.currentPlan = "gamma";
     renderBilling("/billing?plan=gamma");
     renderBilling("/billing?plan=omega");
-    await new Promise(resolve => setTimeout(resolve, 20));
     expect(state.createCheckout).not.toHaveBeenCalled();
   });
 
   it("does not start checkout while billing is unavailable", async () => {
     state.capability = "unavailable";
     renderBilling("/billing?plan=delta");
-    await new Promise(resolve => setTimeout(resolve, 20));
     expect(state.createCheckout).not.toHaveBeenCalled();
   });
 

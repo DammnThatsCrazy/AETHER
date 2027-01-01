@@ -6,9 +6,8 @@ visibility: I
 audience: [ops]
 status: experimental
 since_version: 0.1.0
-source_files: [services/api/journeys/measurement/routes/kyber.py, services/api/journeys/traffic/repair.py, apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx, apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx]
+source_files: [services/api/journeys/measurement/routes/kyber.py, services/api/journeys/traffic/repair.py, apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx]
 source_hashes:
-  "apps/kyber-web/src/pages/measurement/campaign-registry-health-page.tsx": "sha256:d4eefb1bd8be378b9648b5eab417465556d3c4f6adb371f37f71932d88f28241"
   "apps/kyber-web/src/pages/measurement/kyber-measurement-ops-page.tsx": "sha256:43979cee709902d025fa3a86d6a40872bd93db32fb8fdd76d18f0d76c26803ac"
   "services/api/journeys/measurement/routes/kyber.py": "sha256:35ef72b9b776c31a6d8fbb1767e653310ef47d23a43b9a674f1c8324ca0269bd"
   "services/api/journeys/traffic/repair.py": "sha256:309a31315d07945083aa693341cff37b4fe5cefbc71592925c38ad818acfab68"
@@ -31,9 +30,9 @@ Tenant reads and actions apply to the tenant whose access scope you have open.
 
 All endpoints require kyber operator authentication and are tenant-scoped.
 
-## Fleet health dashboard
+## Fleet health
 
-Navigate to **Kyber → Measurement → Campaign Registry Health** for:
+Kyber has no screen for this yet. `GET /v1/kyber/measurement/campaign/fleet-health` returns:
 
 - Spend mapping rate gauge (target: ≥90%)
 - Touchpoint mapping rate gauge (target: ≥90%)
@@ -42,11 +41,12 @@ Navigate to **Kyber → Measurement → Campaign Registry Health** for:
 
 ## Tenant drill-down
 
-Enter a tenant ID to view:
+`GET /v1/kyber/measurement/campaign/tenant/{tenant_id}` returns:
 
 - Per-tenant mapping quality
 - Open mapping reviews (up to 20 samples)
-- Operator actions: Dry-run reprocess / Trigger reprocess
+
+Reprocessing is a separate call, with an optional dry run.
 
 ## Reprocessing
 

@@ -25,7 +25,6 @@ export default defineConfig({
       'tests/value/**/*.test.ts',
       'tests/lenses/**/*.test.ts',
       'tests/e2e/**/*.test.ts',
-      'tests/graph/**/*.test.ts',
     ],
     reporters: ['default'],
     server: {

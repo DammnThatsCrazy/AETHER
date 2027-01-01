@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from shared.commerce_contracts.events import (
     COMMERCE_EVENT_FAMILIES,
@@ -68,9 +67,3 @@ def test_every_canonical_event_is_also_a_commerce_event() -> None:
         assert is_commerce_event(event_type) is True
         assert commerce_event_family(event_type) == "commerce"
         assert is_canonical_commerce_event(event_type) is True
-
-
-def test_family_is_an_immutable_frozenset() -> None:
-    assert isinstance(COMMERCE_EVENT_FAMILIES, frozenset)
-    with pytest.raises(AttributeError):
-        COMMERCE_EVENT_FAMILIES.add("commerce.order.archived")  # type: ignore[attr-defined]

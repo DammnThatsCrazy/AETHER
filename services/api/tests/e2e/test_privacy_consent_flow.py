@@ -182,7 +182,7 @@ class TestPrivacyConsentFlow:
         # cross-worker distribution.
         _seed_graph()
         result = _erase()
-        assert isinstance(result, dict), "DSR handler should return a result dict"
+        assert result["touchpoints_tombstoned"] >= len(_touchpoint_payloads())
 
     def test_05_journey_rebuild_after_consent_change(self):
         """Journey is rebuilt after consent revocation (consent_change trigger)."""
@@ -193,9 +193,7 @@ class TestPrivacyConsentFlow:
 
         compiler = JourneyCompiler()
         rebuilt = _run(compiler.rebuild_affected_by_consent_change(TENANT_ID, PROFILE_ID))
-        assert isinstance(rebuilt, list)
-        for version in rebuilt:
-            assert version.get("rebuild_reason") == "consent_change" or version is not None
+        assert [version["rebuild_reason"] for version in rebuilt] == ["consent_change"]
 
     def test_06_attribution_refuses_recompute_after_erasure(self):
         """DSR erasure tombstones the conversion, so attribution cannot be

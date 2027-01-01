@@ -70,7 +70,6 @@ def check_required_files() -> list[CheckResult]:
         BACKEND / "journeys/campaign/normalization.py",
         BACKEND / "journeys/campaign/repository.py",
         BACKEND / "journeys/campaign/routes.py",
-        BACKEND / "journeys/campaign/metrics.py",
         BACKEND / "journeys/measurement/connectors/writer.py",
         BACKEND / "alembic/versions/20260627_campaign_registry.py",
         BACKEND / "tests/unit/test_campaign_registry.py",
@@ -109,7 +108,6 @@ def check_alert_rules_present() -> CheckResult:
         "CampaignSpendMissingCanonicalId",
         "CampaignResolutionUnresolvedRateHigh",
         "CampaignSourceSyncFailed",
-        "CampaignSourceStale",
         "CampaignBackfillStuck",
     ]
     missing = [a for a in required_alerts if a not in content]

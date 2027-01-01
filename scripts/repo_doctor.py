@@ -1059,7 +1059,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         name="Social360 static guardrails (predicate-registry honesty vs live EdgeTypes + no legacy fabricated defaults)",
         results=results,
         stop_on_failure=stop,
-        remediation="REGISTERED predicates must name live EdgeTypes present in shared.graph.relationship_layers; remove any fabricated followers=0 / influence='low' / fixed audience_overlap idioms from the governed social surfaces (services/social, services/api/ingestion/silver, services/api/journeys/exploration/adapters/social360.py, services/api/identity/relationship_fidelity, shared/social360)",
+        remediation="REGISTERED predicates must name live EdgeTypes present in shared.graph.relationship_layers; remove any fabricated followers=0 / influence='low' / fixed audience_overlap idioms from the governed social surfaces (services/social, services/api/ingestion/silver, services/api/journeys/exploration/adapters/projection.py, services/api/identity/relationship_fidelity, shared/social360)",
     )
     run(
         [sys.executable, "scripts/validate_intelligence_projections.py"],

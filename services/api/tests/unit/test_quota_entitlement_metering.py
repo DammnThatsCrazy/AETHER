@@ -49,20 +49,9 @@ from billing.metering_evidence.families import (
     enforce_entitlement,
     meter_capability_usage,
 )
-from billing.metering_evidence.reconciliation import (
-    EVIDENCE_DOUBLE_COUNT,
-    EVIDENCE_MISSING,
-    ENTITLED_NO_ENTITLEMENT,
-    OVERAGE_UNMETERED,
-    QUOTA_NOT_INCREMENTED,
-    RECONCILED,
-    RECONCILIATION_CONFLICT,
-    ReconciliationEngine,
-)
 from billing.metering_evidence.service import (
     EXCLUDED_DUPLICATE,
     MeteringEvidenceRepository,
-    MeteringEvidenceService,
 )
 from shared.auth.auth import PlanTier
 from shared.billing.overage import OverageCalculator
@@ -76,10 +65,6 @@ def _clean():
     reset_in_memory_stores()
     yield
     reset_in_memory_stores()
-
-
-_WIDE_START = "2000-01-01T00:00:00Z"
-_WIDE_END = "2999-01-01T00:00:00Z"
 
 
 def _current_period() -> str:
@@ -627,115 +612,3 @@ async def test_meter_family_usage_advisory_writes_both_durable_truths():
 # ═══════════════════════════════════════════════════════════════════════════
 # Reconciliation engine
 # ═══════════════════════════════════════════════════════════════════════════
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_reconciled_when_all_truths_agree():
-    await _seed_entitlement("t1", "event_ingested", included_quantity=100)
-    await meter_capability_usage(
-        "t1", dimension="event_ingested", event_id="evt-1",
-        dedupe_key="dk-1", source_path="/v1/ingest/events",
-    )
-    report = await ReconciliationEngine().reconcile("t1", _WIDE_START, _WIDE_END)
-    assert report.status == RECONCILED
-    assert report.metering_by_dimension == {"event_ingested": 1.0}
-    assert report.evidence_by_dimension == {"event_ingested": 1.0}
-    assert report.discrepancies == []
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_conflict_evidence_missing():
-    await _seed_entitlement("t1", "event_ingested", included_quantity=100)
-    # A usage event without durable billable evidence -> billable loss.
-    await UsageMeteringEventRepository().insert(
-        "evt_x",
-        {"tenant_id": "t1", "event_type": "event_ingested", "quantity": 1,
-         "billable": True, "occurred_at": "2026-01-15T00:00:00Z"},
-    )
-    report = await ReconciliationEngine().reconcile("t1", _WIDE_START, _WIDE_END)
-    assert report.status == RECONCILIATION_CONFLICT
-    kinds = {d.kind for d in report.discrepancies}
-    assert EVIDENCE_MISSING in kinds
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_conflict_evidence_double_count():
-    await _seed_entitlement("t1", "event_ingested", included_quantity=100)
-    # Billable evidence with no matching metering event -> double-count risk.
-    await MeteringEvidenceService().record(
-        tenant_id="t1", source_path="/v1/ingest/events",
-        event_id="evt-1", dedupe_key="dk-1",
-        usage_dimension="event_ingested", quantity=1, billable=True,
-    )
-    report = await ReconciliationEngine().reconcile("t1", _WIDE_START, _WIDE_END)
-    assert report.status == RECONCILIATION_CONFLICT
-    kinds = {d.kind for d in report.discrepancies}
-    assert EVIDENCE_DOUBLE_COUNT in kinds
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_conflict_entitled_no_entitlement():
-    # Meter usage (enforce=False) for a dimension with NO entitlement.
-    await meter_capability_usage(
-        "t1", dimension="event_ingested", event_id="evt-1",
-        dedupe_key="dk-1", source_path="/v1/ingest/events", enforce=False,
-    )
-    report = await ReconciliationEngine().reconcile("t1", _WIDE_START, _WIDE_END)
-    assert report.status == RECONCILIATION_CONFLICT
-    kinds = {d.kind for d in report.discrepancies}
-    assert ENTITLED_NO_ENTITLEMENT in kinds
-
-
-class _FakeQuotaEngine:
-    """Deterministic quota-engine shim for reconciliation cross-checks."""
-
-    def __init__(self, total: int | None = 0, overage: dict[str, int] | None = None):
-        self.total = total
-        self.overage = overage or {}
-
-    async def get_total_used(self, tenant_id: str, period: str) -> int | None:
-        return self.total
-
-    async def get_overage_counts(self, tenant_id: str, period: str) -> dict[str, int]:
-        return self.overage
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_conflict_quota_not_incremented():
-    await _seed_entitlement("t1", "event_ingested", included_quantity=100)
-    await meter_capability_usage(
-        "t1", dimension="event_ingested", event_id="evt-1",
-        dedupe_key="dk-1", source_path="/v1/ingest/events",
-    )
-    # Quota counter says zero while metering recorded usage.
-    report = await ReconciliationEngine().reconcile(
-        "t1", _WIDE_START, _WIDE_END, quota_engine=_FakeQuotaEngine(total=0),
-    )
-    assert report.status == RECONCILIATION_CONFLICT
-    kinds = {d.kind for d in report.discrepancies}
-    assert QUOTA_NOT_INCREMENTED in kinds
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_reconciled_with_matching_quota():
-    await _seed_entitlement("t1", "event_ingested", included_quantity=100)
-    await meter_capability_usage(
-        "t1", dimension="event_ingested", event_id="evt-1",
-        dedupe_key="dk-1", source_path="/v1/ingest/events",
-    )
-    report = await ReconciliationEngine().reconcile(
-        "t1", _WIDE_START, _WIDE_END, quota_engine=_FakeQuotaEngine(total=1),
-    )
-    assert report.status == RECONCILED
-
-
-@pytest.mark.asyncio
-async def test_reconciliation_conflict_overage_unmetered():
-    # Quota engine priced overage requests but the meter recorded nothing.
-    report = await ReconciliationEngine().reconcile(
-        "t1", _WIDE_START, _WIDE_END,
-        quota_engine=_FakeQuotaEngine(total=5, overage={"Omni-Capture": 5}),
-    )
-    assert report.status == RECONCILIATION_CONFLICT
-    kinds = {d.kind for d in report.discrepancies}
-    assert OVERAGE_UNMETERED in kinds

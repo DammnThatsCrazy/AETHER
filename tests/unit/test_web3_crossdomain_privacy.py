@@ -46,34 +46,6 @@ def backend_path():
 # WEB3 COVERAGE — MODELS & CLASSIFIER
 # ═══════════════════════════════════════════════════════════════════════════
 
-class TestWeb3Models:
-    def test_completeness_status_values(self):
-        with backend_path():
-            from graph.web3.models import CompletenessStatus
-            assert CompletenessStatus.RAW_OBSERVED == "raw_observed"
-            assert CompletenessStatus.HIGH_CONFIDENCE == "high_confidence"
-
-    def test_canonical_action_families(self):
-        with backend_path():
-            from graph.web3.models import CanonicalAction
-            actions = {a.value for a in CanonicalAction}
-            for required in ["transfer", "swap", "lend", "borrow", "stake", "bridge", "vote"]:
-                assert required in actions, f"Missing: {required}"
-
-    def test_provenance_model(self):
-        with backend_path():
-            from graph.web3.models import Provenance
-            p = Provenance(source="dune", chain="ethereum")
-            assert p.source == "dune"
-            assert 0.0 <= p.classification_confidence <= 1.0
-
-    def test_chain_create(self):
-        with backend_path():
-            from graph.web3.models import ChainCreate, VMFamily
-            c = ChainCreate(chain_id="ethereum", canonical_name="Ethereum", vm_family=VMFamily.EVM, evm_chain_id=1)
-            assert c.chain_id == "ethereum"
-
-
 class TestWeb3Classifier:
     def test_known_selectors(self):
         with backend_path():
@@ -104,27 +76,6 @@ class TestWeb3Seed:
 # ═══════════════════════════════════════════════════════════════════════════
 # CROSS-DOMAIN — MODELS
 # ═══════════════════════════════════════════════════════════════════════════
-
-class TestCrossDomainModels:
-    def test_entity_types(self):
-        with backend_path():
-            from graph.crossdomain.models import EntityType
-            assert EntityType.PERSON == "person"
-            assert EntityType.INSTITUTION == "institution"
-
-    def test_ownership_roles(self):
-        with backend_path():
-            from graph.crossdomain.models import OwnershipRole
-            assert OwnershipRole.LEGAL_OWNER == "legal_owner"
-            assert OwnershipRole.BENEFICIAL_OWNER == "beneficial_owner"
-
-    def test_order_lifecycle(self):
-        with backend_path():
-            from graph.crossdomain.models import OrderStatus
-            statuses = {s.value for s in OrderStatus}
-            for required in ["pending", "submitted", "filled", "cancelled", "rejected"]:
-                assert required in statuses
-
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PRIVACY — CLASSIFICATION
@@ -163,52 +114,6 @@ class TestDataClassification:
 # ═══════════════════════════════════════════════════════════════════════════
 # PRIVACY — ACCESS CONTROL
 # ═══════════════════════════════════════════════════════════════════════════
-
-class TestAccessControl:
-    def test_role_hierarchy(self):
-        with backend_path():
-            from shared.privacy.access_control import ROLE_HIERARCHY
-            assert ROLE_HIERARCHY["viewer"] < ROLE_HIERARCHY["admin"]
-
-    def test_viewer_denied_regulated(self):
-        with backend_path():
-            from shared.privacy.access_control import AccessLevel, get_field_access_level
-            access = get_field_access_level("kyc_status", role="viewer")
-            assert access == AccessLevel.DENIED
-
-    def test_compliance_sees_regulated(self):
-        with backend_path():
-            from shared.privacy.access_control import AccessLevel, get_field_access_level
-            access = get_field_access_level("kyc_status", role="compliance", purpose="compliance")
-            assert access == AccessLevel.FULL
-
-    def test_pii_denied_without_consent(self):
-        with backend_path():
-            from shared.privacy.access_control import AccessLevel, get_field_access_level
-            access = get_field_access_level("email", role="editor", consent_granted=False)
-            assert access == AccessLevel.DENIED
-
-    def test_inferred_edges_never_exportable(self):
-        with backend_path():
-            from shared.privacy.access_control import can_traverse_edge
-            assert can_traverse_edge("X", role="admin", purpose="export", is_inferred=True) is False
-            assert can_traverse_edge("X", role="admin", purpose="training", is_inferred=True) is False
-
-    def test_training_eligibility(self):
-        with backend_path():
-            from shared.privacy.access_control import can_use_for_training
-            from shared.privacy.classification import DataClassification
-            assert can_use_for_training(DataClassification.PUBLIC) is True
-            assert can_use_for_training(DataClassification.REGULATED) is False
-
-    def test_log_redaction(self):
-        with backend_path():
-            from shared.privacy.access_control import redact_for_logging
-            data = {"email": "secret@test.com", "name": "John", "session_id": "abc"}
-            redacted = redact_for_logging(data)
-            assert redacted["email"] == "[REDACTED]"
-            assert redacted["name"] == "[REDACTED]"
-
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PRIVACY — RETENTION & DELETION
@@ -286,22 +191,3 @@ class TestProfileResolverTenantIsolation:
 # ═══════════════════════════════════════════════════════════════════════════
 # GRAPH — VERTEX / EDGE TYPE EXISTENCE
 # ═══════════════════════════════════════════════════════════════════════════
-
-class TestGraphExpansion:
-    def test_web3_vertices(self):
-        with backend_path():
-            from shared.graph.graph import VertexType
-            for v in ["CHAIN", "TOKEN", "APP", "FRONTEND_DOMAIN", "UNKNOWN_CONTRACT"]:
-                assert hasattr(VertexType, v), f"Missing vertex: {v}"
-
-    def test_crossdomain_vertices(self):
-        with backend_path():
-            from shared.graph.graph import VertexType
-            for v in ["INSTITUTION", "FINANCIAL_ACCOUNT", "INSTRUMENT", "ORDER", "EXECUTION"]:
-                assert hasattr(VertexType, v), f"Missing vertex: {v}"
-
-    def test_crossdomain_edges(self):
-        with backend_path():
-            from shared.graph.graph import EdgeType
-            for e in ["OWNS_ACCOUNT", "HOLDS_POSITION", "PLACED_ORDER", "OVERLAPS_WITH"]:
-                assert hasattr(EdgeType, e), f"Missing edge: {e}"
