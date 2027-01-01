@@ -94,6 +94,21 @@ class SemanticFactStore:
         )
         return {row["fact_id"] for row in rows}
 
+    async def for_object(
+        self, tenant_id: str, object_kind: str, object_id: str, *, known_at: datetime, limit: int,
+    ) -> list[dict[str, Any]]:
+        """Facts about one object that were known at ``known_at``, newest first."""
+        pool = await self._pool()
+        if pool is None:
+            rows = [row for (tenant, _), row in self._memory.items()
+                    if tenant == tenant_id and row["object_kind"] == object_kind and row["object_id"] == object_id
+                    and (row["observed_at"] or row["occurred_at"]) <= known_at]
+            return sorted(rows, key=lambda row: (row["occurred_at"], row["fact_id"]), reverse=True)[:limit]
+        return [dict(row) for row in await pool.fetch(
+            f"SELECT * FROM {TABLE} WHERE tenant_id = $1 AND object_id = $3 AND object_kind = $2 "
+            "AND COALESCE(observed_at, occurred_at) <= $4 ORDER BY occurred_at DESC, fact_id DESC LIMIT $5",
+            tenant_id, object_kind, object_id, known_at, limit)]
+
     async def count_by_actor(
         self, tenant_id: str, actor_ids: list[str], action: str, *,
         object_kind: Optional[str] = None, object_id: Optional[str] = None,

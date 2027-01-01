@@ -138,3 +138,66 @@ async def test_the_tenant_route_is_scoped_and_not_taken_for_an_integration_id():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         answer = await client.get("/v1/tenant-integrations/sources", params={"tenant_id": OLYMPUS_SOURCE_TENANT_ID})
     assert answer.status_code == 200 and answer.json()["data"]["scope"] == "t"
+
+
+@pytest.fixture
+async def operator(monkeypatch):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from connectors.integrations.connectors import routes
+    from fastapi.responses import JSONResponse
+
+    from shared.common.common import AetherError, ForbiddenError
+    from shared.semantic.authority_store import SourceAuthorityStore
+
+    monkeypatch.setattr(SourceAuthorityStore, "_rules", {})
+    allowed = {"operator": True}
+
+    def gate(_request):
+        if not allowed["operator"]:
+            raise ForbiddenError("operator only")
+        return SimpleNamespace(actor_id="op-1")
+
+    monkeypatch.setattr(routes, "_require_operator", gate)
+    app = FastAPI()
+    app.include_router(routes.admin_router)
+    app.add_exception_handler(AetherError, lambda _request, error: JSONResponse(error.to_dict(), error.code.value))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.allowed = allowed
+        yield client
+
+
+ADMIN = "/v1/admin/kyber/connectors"
+
+
+async def test_an_operator_reads_sources_and_keeps_authority_rules(operator):
+    await _seed()
+    own = (await operator.get(f"{ADMIN}/sources")).json()["data"]
+    assert own["scope"] == OLYMPUS_SOURCE_TENANT_ID and own["count"] == 1
+    assert (await operator.get(f"{ADMIN}/sources", params={"tenant_id": "t"})).json()["data"]["count"] == 7
+    counts = (await operator.get(f"{ADMIN}/sources/reconciliation", params={"tenant_id": "nobody"})).json()["data"]
+    assert counts["facts_missing"] == 0 and counts["facts_written"] == 0
+    made = await operator.post(f"{ADMIN}/source-authority/rules", json={
+        "domain": "order", "source_precedence": ["shopify"], "tenant_id": "t"})
+    rule = made.json()["data"]
+    assert rule["valid_from"] and rule["tenant_id"] == "t"
+    assert (await operator.get(f"{ADMIN}/source-authority/rules")).json()["data"]["count"] == 0
+    assert (await operator.get(f"{ADMIN}/source-authority/rules", params={"tenant_id": "t"})).json()["data"]["count"] == 1
+    from governance.security.audit_ledger import audit_ledger
+    kept = await audit_ledger._repo.find_many(filters={"tenant_id": "t", "resource_id": rule["rule_id"]})
+    assert [event["actor_id"] for event in kept] == ["op-1"]
+    close = f"{ADMIN}/source-authority/rules/{rule['rule_id']}/close"
+    assert (await operator.post(close)).status_code == 404
+    assert (await operator.post(close, params={"tenant_id": "t"})).json()["data"]["closed"]
+    for bad in ({"domain": "order"}, {"domain": "order", "source_precedence": ["a"], "property_path": "name"}):
+        assert (await operator.post(f"{ADMIN}/source-authority/rules", json=bad)).status_code in (400, 422)
+
+
+async def test_source_operations_are_closed_to_everyone_else(operator):
+    operator.allowed["operator"] = False
+    for call in (operator.get(f"{ADMIN}/sources"), operator.get(f"{ADMIN}/source-authority/rules"),
+                 operator.get(f"{ADMIN}/sources/reconciliation", params={"tenant_id": "t"}),
+                 operator.post(f"{ADMIN}/source-authority/rules", json={"domain": "o", "source_precedence": ["a"]}),
+                 operator.post(f"{ADMIN}/source-authority/rules/x/close")):
+        assert (await call).status_code == 403
