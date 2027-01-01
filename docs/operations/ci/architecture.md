@@ -47,7 +47,8 @@ The jobs, in order:
    `config/ci/ownership.yaml`. Each declares the paths that select it (or
    `always: true`) and whether it needs npm, pnpm, a Python profile, or full git
    history. The always-on `control-gates` check runs the router's `fast` lane
-   validators (`scripts/ci_control_gates.py`, up to four at a time); `build-selected` builds only the
+   validators (`scripts/ci_control_gates.py`, up to four at a time; one that
+   times out is run again alone before it fails); `build-selected` builds only the
    workspaces and backend image that Build Selection v2 derives from the diff,
    starting with the longest chain of dependent builds
    (`scripts/ci_build_selected.py`).
