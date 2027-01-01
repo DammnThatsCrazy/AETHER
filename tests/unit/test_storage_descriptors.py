@@ -453,7 +453,7 @@ def test_inventory_sees_direct_and_constant_named_stores(tmp_path):
     alone missed them."""
     gate = _load_gate_module()
     stores = gate.repo_store_names(ROOT)
-    assert "noesis_conversations" in stores        # BaseRepository("…") direct
+    assert "stablecoin_price_observations" in stores  # BaseRepository("…") direct
     assert "account_organizations" in stores       # BaseRepository(CONSTANT)
     assert "identity_decision_evidence" in stores  # super().__init__(CONSTANT)
 
