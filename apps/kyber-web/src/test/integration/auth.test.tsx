@@ -41,16 +41,18 @@ describe('Auth boot flow', () => {
   it('does not auto-authenticate when the backend has no session', async () => {
     stubAuthRoutes({ meStatus: 401 });
     renderWithProviders(<TestConsumer />);
+    // "unauthenticated" also shows while loading, so wait for the boot to settle.
     await waitFor(() =>
-      expect(screen.getByTestId('auth-status')).toHaveTextContent('unauthenticated'),
+      expect(screen.getByTestId('raw-status')).toHaveTextContent('unauthenticated'),
     );
+    expect(screen.getByTestId('auth-status')).toHaveTextContent('unauthenticated');
   });
 
   it('adopts the backend principal when a session cookie is present', async () => {
     stubAuthRoutes({ principal: makePrincipal({ display_name: 'Ada' }) });
     renderWithProviders(<TestConsumer />);
     await waitFor(() =>
-      expect(screen.getByTestId('auth-status')).toHaveTextContent('authenticated'),
+      expect(screen.getByTestId('auth-status')).toHaveTextContent(/^authenticated$/),
     );
     expect(screen.getByTestId('user-name')).toHaveTextContent('Ada');
     expect(screen.getByTestId('user-roles')).toHaveTextContent('kyber.role.support');

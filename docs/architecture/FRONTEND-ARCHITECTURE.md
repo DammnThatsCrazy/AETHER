@@ -51,7 +51,7 @@ reviewed_source_commits:
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
   "apps/aether-web/src/": "sha256:55b4146ae7a2d063ac70030f915e27b69c0d5acbce2cf95db6374b73a2d02117"
-  "apps/kyber-web/src/": "sha256:c16b16a929a090630237dc784b7f888110590dd6bcbb1eb210de53349babeaae"
+  "apps/kyber-web/src/": "sha256:e09dbf4706f0fc426a300553bff3e8cd44a1d0ed0772e3f6a395eb7d93d62e04"
   "packages/ui/core/src/": "sha256:bab831f090c6ed0ff414cc8997237d702a476b4da9c9c25163c7ca89cfacc5ef"
 ---
 
