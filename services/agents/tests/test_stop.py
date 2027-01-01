@@ -10,9 +10,9 @@ import pytest
 
 from agent_controller.runtime import backend_client, step_executor
 from agent_controller.runtime.backend_client import BackendRunClient, StopUnconfirmed
-from config.settings import AgentLayerSettings, WorkerType
+from config.settings import AgentLayerSettings, TaskPriority, WorkerType
 from guardrails.guardrails import Guardrails
-from models.core import TaskResult
+from models.core import AgentTask, TaskResult
 from task_queue import tasks
 from workers import outbound
 from workers.base import BaseWorker
@@ -134,6 +134,22 @@ def test_every_worker_call_goes_through_the_checked_functions():
                     and node.func.value.id in {"httpx", "requests"} and node.func.attr in direct:
                 found.append(f"{path.relative_to(workers)}:{node.lineno}")
     assert found == []
+
+
+@pytest.mark.parametrize("env, allowed", [("local", True), ("staging", False), ("production", False)])
+def test_work_no_stop_can_reach_runs_only_in_local_development(monkeypatch, calls, env, allowed):
+    """A job put straight on the queue never asks the API whether the agent is stopped."""
+    monkeypatch.setenv("AETHER_ENV", env)
+    worker = step_executor._resolve_registry(None)[WorkerType.WEB_CRAWLER]
+    monkeypatch.setattr(tasks, "_worker_registry", {WorkerType.WEB_CRAWLER: worker})
+    task = AgentTask(worker_type=WorkerType.WEB_CRAWLER, priority=TaskPriority.HIGH, payload={})
+    result = tasks.execute_task_sync(task)
+    assert (result.success, bool(calls)) == (allowed, allowed)
+    if not allowed:
+        assert "a stop could not reach" in result.error
+        with pytest.raises(outbound.StepStopped):
+            outbound.get("https://source.example/direct")
+        assert calls == []
 
 
 # ── Asking the backend ──────────────────────────────────────────────────────
