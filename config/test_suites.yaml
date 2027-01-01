@@ -963,6 +963,7 @@ suites:
       "tests/unit/test_ci_select.py",
       "tests/unit/test_ci_check_identity_continuity.py",
       "tests/unit/test_ci_gates_and_builds.py",
+      "tests/unit/test_ci_verified_tree.py",
       "tests/unit/test_ci_workflow_authority.py",
       "tests/unit/test_capability_contract.py",
       "tests/unit/test_ci_runtime_budgets.py",

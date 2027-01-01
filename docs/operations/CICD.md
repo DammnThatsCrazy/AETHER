@@ -39,7 +39,7 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:786963888bd5b468b72c881e4241adb28a5955d06602f5fd4c60a9a1656e579a"
+  ".github/workflows/": "sha256:63c087c33d7602267fcde482a8da5eda5e2b884d973be0cfadcbed70e86bb9de"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
@@ -352,7 +352,9 @@ were deleted in the CI V2 cutover; the repository ruleset must require
 
 Draft pull requests run nothing: `verdict` passes with a note, and the first run
 starts at `ready_for_review` and then on every new head SHA. It also runs on
-merge-queue SHAs and on pushes to `development`, `staging` and `main`. It selects
+merge-queue SHAs and on pushes to `development`, `staging` and `main`. A
+`development` push with the exact tree a pull request already passed reuses that
+result instead of running it again (`scripts/ci_verified_tree.py`). It selects
 suites with `scripts/ci_select.py` and `config/ci/ownership.yaml`, shards suite
 workers by the registry's expected runtime, and runs path-selected non-suite
 `checks`: aether-web typecheck, kyber-web Playwright e2e, the identity-continuity
@@ -361,7 +363,7 @@ proof-package builds, the functionality-proof gating jobs, Slither, the Access K
 container smoke (pnpm, Python or Docker), the always-on control gates that replace
 `universal-fast`, and the selected Node and backend image builds. The `checks` job runs on `ubuntu-24.04`, not `ubuntu-latest`: the latest image became Ubuntu 26.04, which Playwright cannot install chromium on, so the browser checks failed in setup. Move it back once the Playwright version in use supports the newer image. `verdict`
 uploads one tiny diagnostic artifact, `ci-verdict-evidence`, only for a passing
-non-draft run. A manual `workflow_dispatch` replay chooses its own diff base, so it
+non-draft run, and for a pull request a second copy named after the verified tree. A manual `workflow_dispatch` replay chooses its own diff base, so it
 publishes under the name `ci / verdict (manual replay)` and uploads no evidence;
 it can never satisfy the required context. Diagnostic artifact
 uploads in workflows that never download artifacts are `continue-on-error` with
