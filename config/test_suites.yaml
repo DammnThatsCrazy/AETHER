@@ -398,6 +398,7 @@ suites:
         "services/api/tests/measurement/test_experiment_effect.py",
         "services/api/tests/measurement/test_experiment_routes.py",
         "services/api/tests/measurement/test_cross_currency_projection.py",
+        "services/api/tests/measurement/test_source_sync.py",
         "services/api/tests/integration/test_campaign_report_snapshot.py",
       ]
     runner:
@@ -411,6 +412,7 @@ suites:
         "services/api/tests/measurement/test_experiment_effect.py",
         "services/api/tests/measurement/test_experiment_routes.py",
         "services/api/tests/measurement/test_cross_currency_projection.py",
+        "services/api/tests/measurement/test_source_sync.py",
         "services/api/tests/integration/test_campaign_report_snapshot.py",
         "-v",
         "--tb=short",
