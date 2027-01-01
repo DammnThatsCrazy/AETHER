@@ -18,6 +18,7 @@ import uuid
 from decimal import Decimal
 from typing import Awaitable, Callable, Optional, Protocol
 
+from shared.common.common import NotFoundError
 from shared.logger.logger import get_logger
 
 logger = get_logger("aether.rewards.senders")
@@ -142,8 +143,10 @@ class StripeCreditSender:
             key = await credential_authority.get_active_secret(
                 tenant_id, "stripe_credit", env, "server_api_key"
             )
-        except Exception:  # noqa: BLE001
+        except NotFoundError:
             key = None
+        except Exception as exc:  # noqa: BLE001 - an unreadable store is not a missing credential
+            return SenderResult("retryable", error=f"Stripe credential unreadable: {type(exc).__name__}")
         if not key:
             return SenderResult(
                 "fatal",

@@ -37,7 +37,10 @@ from intelligence.model_runtime.credentials.models import (
     RotationDecision,
 )
 from shared.credentials.interface import CredentialMetadata
+from shared.logger.logger import get_logger
 from shared.temporal.instant import ensure_aware_utc
+
+logger = get_logger("aether.model_runtime.credentials")
 
 __all__ = [
     "ExpiryBasedRotationPolicy",
@@ -196,7 +199,9 @@ class RotationOrchestrator:
         """
         try:
             revoked = await self._source.revoke(tenant_id, ref)
-        except Exception:
+        except Exception as exc:
+            # The type only: a source's message may quote the credential.
+            logger.warning("credential revoke failed: %s", type(exc).__name__)
             return False
         if not revoked:
             return False

@@ -321,7 +321,7 @@ class WebhookInboxProcessor:
                         record_id, {"processing": False, "processed": False}
                     )
                 except Exception:
-                    pass
+                    logger.exception("inbox_release_failed id=%s", record_id)
                 count += 1
 
         return count

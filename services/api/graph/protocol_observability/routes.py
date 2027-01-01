@@ -33,6 +33,10 @@ from graph.protocol_observability.x402_schemas import (
     X402ResourceAccessRequest, X402ObservationResponse,
 )
 
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.protocol_observability")
+
 router = APIRouter()
 
 
@@ -73,16 +77,19 @@ def _check_no_execution(data: dict) -> None:
         )
 
 
-async def _persist_mutations(mutations: list) -> None:
-    if not mutations:
-        return
+async def _persist_mutations(mutations: list) -> int:
+    """Write the graph part of an observation; returns how many were written.
+
+    The observation row is already stored, so a graph failure is logged and
+    shows in the returned count instead of failing the request.
+    """
+    written = 0
     try:
         from dependencies.providers import get_graph
         from shared.graph.mutation_gateway import GraphMutationGateway
         from shared.graph.mutation_intents import edge_intent, vertex_intent
 
-        graph = get_graph()
-        gateway = GraphMutationGateway(graph_client=graph)
+        gateway = GraphMutationGateway(graph_client=get_graph())
         for m in mutations:
             if isinstance(m, Vertex):
                 await gateway.apply(vertex_intent(
@@ -92,8 +99,10 @@ async def _persist_mutations(mutations: list) -> None:
                 await gateway.apply(edge_intent(
                     m, operation="edge_created", actor_id="protocol_observability",
                 ))
+            written += 1
     except Exception:
-        pass
+        logger.warning("observation graph write failed after %d of %d", written, len(mutations), exc_info=True)
+    return written
 
 
 @router.post("/v1/observability/x402/interactions", response_model=X402ObservationResponse, status_code=201)
@@ -108,11 +117,11 @@ async def observe_x402_interaction(req: X402InteractionRequest, request: Request
     repo = X402InteractionRepository()
     await repo.insert(record.interaction_id, record.model_dump(mode="json"))
     mutations = build_interaction_mutations(tenant_id, record.interaction_id, req.agent_id, req.resource_url)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=record.interaction_id,
         received_at=_utc_now(),
-        graph_mutations_queued=len(mutations),
+        graph_mutations_queued=written,
         tenant_id=tenant_id,
     )
 
@@ -131,11 +140,11 @@ async def observe_x402_challenge(req: X402ChallengeRequest, request: Request) ->
     repo = X402ChallengeRepository()
     await repo.insert(obs_id, record)
     mutations = build_challenge_mutations(tenant_id, obs_id, req.interaction_id)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=obs_id,
         received_at=record["received_at"],
-        graph_mutations_queued=len(mutations),
+        graph_mutations_queued=written,
         tenant_id=tenant_id,
     )
 
@@ -154,10 +163,10 @@ async def observe_x402_requirement(req: X402RequirementRequest, request: Request
     repo = X402RequirementRepository()
     await repo.insert(obs_id, record)
     mutations = build_requirement_mutations(tenant_id, obs_id, req.challenge_obs_id)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=obs_id, received_at=record["received_at"],
-        graph_mutations_queued=len(mutations), tenant_id=tenant_id,
+        graph_mutations_queued=written, tenant_id=tenant_id,
     )
 
 
@@ -175,10 +184,10 @@ async def observe_x402_signature(req: X402SignatureRequest, request: Request) ->
     repo = X402SignatureRepository()
     await repo.insert(obs_id, record)
     mutations = build_signature_mutations(tenant_id, obs_id, req.interaction_id)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=obs_id, received_at=record["received_at"],
-        graph_mutations_queued=len(mutations), tenant_id=tenant_id,
+        graph_mutations_queued=written, tenant_id=tenant_id,
     )
 
 
@@ -196,10 +205,10 @@ async def observe_x402_verification(req: X402VerificationRequest, request: Reque
     repo = X402VerificationRepository()
     await repo.insert(obs_id, record)
     mutations = build_verification_mutations(tenant_id, obs_id, req.interaction_id)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=obs_id, received_at=record["received_at"],
-        graph_mutations_queued=len(mutations), tenant_id=tenant_id,
+        graph_mutations_queued=written, tenant_id=tenant_id,
     )
 
 
@@ -215,11 +224,11 @@ async def observe_x402_settlement(req: X402SettlementRequest, request: Request) 
     repo = X402SettlementObsRepository()
     await repo.insert(record.settlement_obs_id, record.model_dump(mode="json"))
     mutations = build_settlement_mutations(tenant_id, record.settlement_obs_id, req.interaction_id)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=record.settlement_obs_id,
         received_at=_utc_now(),
-        graph_mutations_queued=len(mutations),
+        graph_mutations_queued=written,
         tenant_id=tenant_id,
     )
 
@@ -238,10 +247,10 @@ async def observe_x402_resource_access(req: X402ResourceAccessRequest, request: 
     repo = X402ResourceAccessRepository()
     await repo.insert(obs_id, record)
     mutations = build_resource_access_mutations(tenant_id, obs_id, req.interaction_id, req.access_granted)
-    await _persist_mutations(mutations)
+    written = await _persist_mutations(mutations)
     return X402ObservationResponse(
         observation_id=obs_id, received_at=record["received_at"],
-        graph_mutations_queued=len(mutations), tenant_id=tenant_id,
+        graph_mutations_queued=written, tenant_id=tenant_id,
     )
 
 

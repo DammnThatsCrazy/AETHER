@@ -26,6 +26,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from repositories.repos import BaseRepository
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.sessions")
 
 
 # ── Credential classes ──────────────────────────────────────────────────────
@@ -249,6 +252,7 @@ class SessionService:
             )
             return True
         except Exception:
+            logger.warning("session revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_principal(self, tenant_id: str, principal_id: str) -> int:
@@ -426,6 +430,7 @@ class ServiceCredentialService:
             )
             return True
         except Exception:
+            logger.warning("service credential revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:
@@ -503,6 +508,7 @@ class PublicIngestService:
             )
             return True
         except Exception:
+            logger.warning("ingest identifier revoke failed", exc_info=True)
             return False
 
     async def revoke_all_for_tenant(self, tenant_id: str) -> int:

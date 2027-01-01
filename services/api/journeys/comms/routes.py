@@ -799,6 +799,11 @@ async def operator_reconcile_suppressions(
     return APIResponse(data=result).to_dict()
 
 
+def _signal_unavailable(signals: dict[str, Any], name: str) -> None:
+    logger.warning("comms health signal %s unreadable", name, exc_info=True)
+    signals.setdefault("unavailable", []).append(name)
+
+
 async def _activation_signals(tenant_id: str) -> dict[str, Any]:
     """Best-effort turnkey/activation signals for the comms health card.
 
@@ -811,15 +816,15 @@ async def _activation_signals(tenant_id: str) -> dict[str, Any]:
         signals["provisional_identities"] = len(
             await ProviderIdentityRepository().list_provisional(tenant_id, limit=ALL_ROWS)
         )
-    except Exception:  # pragma: no cover - best-effort
-        pass
+    except Exception:
+        _signal_unavailable(signals, "provisional_identities")
     try:
         from journeys.comms.suppression_authority import SuppressionAuthorityService
         signals["active_suppressions"] = len(
             await SuppressionAuthorityService().list_for_tenant(tenant_id, limit=ALL_ROWS)
         )
-    except Exception:  # pragma: no cover - best-effort
-        pass
+    except Exception:
+        _signal_unavailable(signals, "active_suppressions")
     try:
         from journeys.comms.sync_runs import SyncRunService
         runs = await SyncRunService().list_for_tenant(tenant_id, limit=1)
@@ -831,8 +836,8 @@ async def _activation_signals(tenant_id: str) -> dict[str, Any]:
                 "records_received": r.get("records_received"),
                 "safe_error_code": r.get("safe_error_code"),
             }
-    except Exception:  # pragma: no cover - best-effort
-        pass
+    except Exception:
+        _signal_unavailable(signals, "last_sync_run")
     return signals
 
 

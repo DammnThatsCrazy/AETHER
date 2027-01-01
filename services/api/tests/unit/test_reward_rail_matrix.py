@@ -12,6 +12,7 @@ import os
 import sys
 import uuid
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 os.environ.setdefault("AETHER_ENV", "local")
 os.environ.setdefault("JWT_SECRET", "test-secret")
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 import pytest
 
 from repositories.repos import reset_in_memory_stores
+from shared.common.common import NotFoundError
 
 
 @pytest.fixture(autouse=True)
@@ -223,10 +225,17 @@ async def test_internal_credit_concurrent_postings_do_not_lose_balance_updates()
 
 
 @pytest.mark.asyncio
-async def test_stripe_credit_sender_fail_closed_without_credential(monkeypatch):
+@pytest.mark.parametrize(
+    ("failure", "outcome"),
+    [(NotFoundError("credential"), "fatal"), (ConnectionError("store down"), "retryable")],
+)
+async def test_stripe_credit_sender_without_credential(monkeypatch, failure, outcome):
+    """A missing key ends the payout; a store outage must not."""
+    from connectors.providers.credentials.authority import credential_authority
     from value.rewards.senders import StripeCreditSender
 
     monkeypatch.setenv("AETHER_ENV", "staging")
+    monkeypatch.setattr(credential_authority, "get_active_secret", AsyncMock(side_effect=failure))
     job = {
         "tenant_id": f"t-{uuid.uuid4().hex[:8]}",
         "payload": {
@@ -236,7 +245,7 @@ async def test_stripe_credit_sender_fail_closed_without_credential(monkeypatch):
         "provider_config": {},
     }
     result = await StripeCreditSender().send(job)
-    assert result.outcome == "fatal"
+    assert result.outcome == outcome
     assert "credential" in (result.error or "").lower()
 
 

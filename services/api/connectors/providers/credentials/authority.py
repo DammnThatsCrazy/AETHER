@@ -222,10 +222,7 @@ class CredentialAuthority:
     async def _idempotent_get(self, tenant_id: str, key: Optional[str]) -> Optional[dict]:
         if not key:
             return None
-        try:
-            stored = await get_store("credential_idempotency").get(f"{tenant_id}:{key}")
-        except Exception:
-            return None
+        stored = await get_store("credential_idempotency").get(f"{tenant_id}:{key}")
         return stored.get("result") if stored else None
 
     async def _idempotent_put(self, tenant_id: str, key: Optional[str], result: dict) -> None:
@@ -236,7 +233,7 @@ class CredentialAuthority:
                 f"{tenant_id}:{key}", {"result": result}, ttl_seconds=86400
             )
         except Exception:
-            pass
+            logger.warning("credential idempotency record not saved", exc_info=True)
 
     # ── mutations ─────────────────────────────────────────────────────────
     async def create_pending(

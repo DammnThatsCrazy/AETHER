@@ -23,11 +23,9 @@ except IndexError:
 
 @lru_cache(maxsize=1)
 def _index() -> dict[str, dict]:
-    try:
-        data = json.loads(_MATRIX_PATH.read_text(encoding="utf-8"))
-        return {s["signal_type"]: s for s in data.get("signals", [])}
-    except Exception:  # pragma: no cover - contract ships with the repo
-        return {}
+    # Raises when unreadable: an empty matrix would say no signal needs consent.
+    data = json.loads(_MATRIX_PATH.read_text(encoding="utf-8"))
+    return {s["signal_type"]: s for s in data["signals"]}
 
 
 def known_signal(signal_type: str) -> bool:

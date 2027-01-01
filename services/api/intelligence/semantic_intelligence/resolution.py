@@ -100,10 +100,7 @@ class SemanticSubjectResolver:
 
     async def _belongs_to_other_tenant(self, ref: str, tenant_id: str) -> bool:
         for repo in (self._entities, self._campaigns):
-            try:
-                record = await repo.find_by_id(ref)
-            except Exception:
-                record = None
+            record = await repo.find_by_id(ref)
             if record:
                 owner = record.get("tenant_id")
                 if owner not in (None, "", tenant_id):

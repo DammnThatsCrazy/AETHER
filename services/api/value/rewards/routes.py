@@ -583,26 +583,24 @@ async def _compute_attribution_weight(
     """
     conversion_id = properties.get("conversion_id")
     if conversion_id and tenant_id and profile_id:
-        try:
-            run_repo = AttributionRunRepository()
-            credits = await run_repo.list_credits_for_conversion(
-                tenant_id, conversion_id, active_only=True
+        # A failed read raises: a reward is never sized on a guess because the
+        # recorded credits could not be read.
+        credits = await AttributionRunRepository().list_credits_for_conversion(
+            tenant_id, conversion_id, active_only=True
+        )
+        if credits:
+            # Sum credit weights for this profile_id across all credits
+            profile_weight = sum(
+                float(c.get("credit_weight", 0))
+                for c in credits
+                if c.get("profile_id") == profile_id or c.get("campaign_id") == properties.get("campaign_id")
             )
-            if credits:
-                # Sum credit weights for this profile_id across all credits
-                profile_weight = sum(
-                    float(c.get("credit_weight", 0))
-                    for c in credits
-                    if c.get("profile_id") == profile_id or c.get("campaign_id") == properties.get("campaign_id")
-                )
-                if profile_weight > 0:
-                    return min(profile_weight, 1.0)
-                # Any positive credit means the entity is in the attribution path
-                total_weight = sum(float(c.get("credit_weight", 0)) for c in credits)
-                if total_weight > 0:
-                    return min(total_weight, 1.0)
-        except Exception:
-            pass  # fall through to heuristic
+            if profile_weight > 0:
+                return min(profile_weight, 1.0)
+            # Any positive credit means the entity is in the attribution path
+            total_weight = sum(float(c.get("credit_weight", 0)) for c in credits)
+            if total_weight > 0:
+                return min(total_weight, 1.0)
 
     base_weights: dict[str, float] = {
         "organic": 0.9, "social": 0.7, "referral": 0.8,
@@ -1119,12 +1117,8 @@ async def _evaluate_event_core(request: Request, body: EvaluateRequest) -> dict:
     if decision.eligible and decision.rail and decision.rail != "recommend_only":
         try:
             adapter = get_rail_adapter(decision.rail)
-            rail_config = {}
-            try:
-                rail_conf_record = await repos["rail_configs"].get_by_rail(tenant_id, decision.rail)
-                rail_config = rail_conf_record.get("config", {}) if rail_conf_record else {}
-            except Exception:
-                pass
+            rail_conf_record = await repos["rail_configs"].get_by_rail(tenant_id, decision.rail)
+            rail_config = rail_conf_record.get("config", {}) if rail_conf_record else {}
 
             idempotency_key = body.idempotency_key or str(uuid.uuid4())
             payload = await adapter.build_action_payload(
@@ -1484,12 +1478,8 @@ async def deliver_action(request: Request, action_id: str):
 
     rail = action.get("rail", "recommend_only")
     adapter = get_rail_adapter(rail)
-    rail_config = {}
-    try:
-        rail_conf_record = await repos["rail_configs"].get_by_rail(tenant_id, rail)
-        rail_config = rail_conf_record.get("config", {}) if rail_conf_record else {}
-    except Exception:
-        pass
+    rail_conf_record = await repos["rail_configs"].get_by_rail(tenant_id, rail)
+    rail_config = rail_conf_record.get("config", {}) if rail_conf_record else {}
 
     # Sender-backed rails deliver ONLY through the durable outbox (the
     # stripe_credit / x402_credit adapters raise if delivered inline). Enqueue

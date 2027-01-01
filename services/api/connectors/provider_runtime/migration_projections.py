@@ -301,12 +301,10 @@ async def list_projectable(
         from connectors.provider_runtime.connection import ProviderConnectionRepository
 
         connections = ProviderConnectionRepository()
-    migrated_identities: set[str] = set()
-    try:
-        for existing in await connections.list_for_tenant(tenant_id, limit=ALL_ROWS):
-            migrated_identities.add(getattr(existing, "provider_identity", ""))
-    except Exception:  # pragma: no cover - best-effort tenant read
-        pass
+    migrated_identities = {
+        getattr(existing, "provider_identity", "")
+        for existing in await connections.list_for_tenant(tenant_id, limit=ALL_ROWS)
+    }
 
     candidates: list[ProjectionCandidate] = []
     for connector_type in _KNOWN_FAMILIES:

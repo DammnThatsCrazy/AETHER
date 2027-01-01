@@ -399,14 +399,13 @@ class PaymentRailsService:
         """
         from connectors.integrations.providers.payment_rails.base import _is_local_env
 
-        try:
-            from connectors.providers.credentials.authority import credential_authority
+        from connectors.providers.credentials.authority import credential_authority
 
-            secrets = await credential_authority.get_verification_secrets(
-                tenant_id, provider, environment, "webhook_signing_secret"
-            )
-        except Exception:  # noqa: BLE001 — authority unavailable
-            secrets = []
+        # A failed read raises, so the provider retries. Calling it a bad
+        # signature would lose the event for good.
+        secrets = await credential_authority.get_verification_secrets(
+            tenant_id, provider, environment, "webhook_signing_secret"
+        )
         if secrets or not _is_local_env():
             return secrets
         # Local-development-only compatibility read against the legacy vault.

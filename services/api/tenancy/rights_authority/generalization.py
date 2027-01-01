@@ -1029,13 +1029,8 @@ class GeneralizationGateway:
     async def _append_decision_evidence(self, decision_id: str, evidence_id: str) -> None:
         repos = _pb1_repositories()
         repo = repos.rights_decision_repository
-        existing: list[str] = []
-        try:
-            record = await repo.get(decision_id)
-            if record is not None:
-                existing = list(_field_list(record, "evidence_refs"))
-        except Exception:  # pragma: no cover — decision row may be absent
-            existing = []
+        record = await repo.get(decision_id)
+        existing = [] if record is None else list(_field_list(record, "evidence_refs"))
         evidence_refs = [*existing, evidence_id]
         await repo.update_state(decision_id, {"evidence_refs": evidence_refs})
 

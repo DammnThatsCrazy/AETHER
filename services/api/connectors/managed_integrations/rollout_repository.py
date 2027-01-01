@@ -477,7 +477,7 @@ class RolloutRepository(_RolloutRepo):
         sql_where = f"WHERE {' AND '.join(where)}" if where else ""
         records = await pool.fetch(
             f"SELECT * FROM rollouts {sql_where} "
-            "ORDER BY created_at DESC, rollout_id ASC LIMIT " + str(len(args)),
+            "ORDER BY created_at DESC, rollout_id ASC LIMIT $" + str(len(args)),
             *args,
         )
         return [_rollout_row(dict(r)) for r in records]

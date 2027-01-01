@@ -58,7 +58,7 @@ async def _check_ip_limit(ip: str, key_prefix: str, limit: int) -> None:
     except RateLimitedError:
         raise
     except Exception:
-        pass
+        logger.warning("registration limit store unreachable; counting in this process", exc_info=True)
 
     # In-memory fallback
     bucket = _ip_buckets.get(redis_key)

@@ -68,17 +68,13 @@ async def resolve_x402_environment(tenant_id: str) -> str:
 
     Reads the tenant's persisted x402 capability state: PARTNER_LIVE uses the
     ``live`` RPC credential, everything else ``sandbox``. A reporter can never
-    choose the environment.
+    choose the environment. A failed read raises: a live settlement checked
+    against the sandbox chain would be reported as not found.
     """
-    try:
-        from tenancy.capabilities.lifecycle import get_lifecycle_authority
+    from tenancy.capabilities.lifecycle import get_lifecycle_authority
 
-        state = await get_lifecycle_authority().get_state(tenant_id, "x402", "live", "commerce")
-        if state and state.get("readiness_state") == "partner_live":
-            return "live"
-    except Exception:  # noqa: BLE001 — default to the safe environment
-        pass
-    return "sandbox"
+    state = await get_lifecycle_authority().get_state(tenant_id, "x402", "live", "commerce")
+    return "live" if state and state.get("readiness_state") == "partner_live" else "sandbox"
 
 
 async def observe_settlement(

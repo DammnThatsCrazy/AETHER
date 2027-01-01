@@ -574,13 +574,13 @@ class TestEconomicSubRoutes:
 
 class TestAgentExecutionsEndpoint:
     @pytest.mark.asyncio
-    async def test_agent_executions_empty_when_unavailable(self):
+    async def test_agent_executions_failed_read_is_an_error_not_no_executions(self):
         from identity.profile.routes import get_agent_executions
         req = make_request()
-        with patch("repositories.repos.AgentExecutionRepository", side_effect=ImportError):
-            result = await get_agent_executions(ENTITY_ID, req, limit=10, status=None)
-        assert result["data"]["items"] == []
-        assert result["data"]["source_status"] == "missing"
+        with patch("repositories.repos.AgentExecutionRepository") as MockRepo:
+            MockRepo.return_value.find_many = AsyncMock(side_effect=ConnectionError("down"))
+            with pytest.raises(ConnectionError):
+                await get_agent_executions(ENTITY_ID, req, limit=10, status=None)
 
     @pytest.mark.asyncio
     async def test_agent_executions_tenant_isolation(self):

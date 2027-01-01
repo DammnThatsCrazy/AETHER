@@ -130,10 +130,10 @@ async def test_treasury_balance_runway_from_spend_rate():
             provider="prov",
         )
     result = await _views(settlements).treasury_balance(TENANT)
-    # 30 events × $1 over 30d → daily rate = $1.00; balance_usd=0 → 0 days runway
     assert result["spend_last_30d_usd"] == pytest.approx(30.0, rel=0.01)
-    # balance is 0 (no treasury seeded) and rate > 0 → runway = 0 days
-    assert result["runway_days"] == 0
+    # No treasury is recorded, so the balance and runway are unknown, not $0 and 0 days.
+    assert result["balance_usd"] is None
+    assert result["runway_days"] is None
 
 
 # ── facilitator_performance ───────────────────────────────────────────────────

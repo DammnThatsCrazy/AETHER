@@ -138,14 +138,12 @@ class AwsCredentialSource:
     async def list(self, tenant_id: str) -> list[CredentialMetadata]:
         """Return masked metadata for every secret owned by ``tenant_id``.
 
-        Fails closed to an empty list on backend error — never leaks a secret
-        and never raises into the facade.
+        A backend error raises: an empty list would say "no credentials".
         """
         try:
-            items = await self._backend.list(tenant_id)
-        except Exception:
-            return []
-        items = list(items or [])
+            items = list(await self._backend.list(tenant_id) or [])
+        except Exception as exc:
+            raise CredentialBackendUnavailable("credential list failed") from exc
         assert_no_raw_secrets(repr(items))
         return items
 

@@ -24,6 +24,9 @@ from shared.measurement.registry import get_definition
 from shared.measurement.sufficiency import evaluate_sufficiency
 from shared.measurement.uncertainty import as_uncertainty, wilson_interval
 from shared.measurement.value_states import ValueState
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.measurement")
 
 
 def rate_result(
@@ -157,6 +160,8 @@ async def record_rate(
                 )
         return await repo.insert_result(record)
     except Exception:
+        # Usually the duplicate of an active result; if not, the log says what was lost.
+        logger.warning("measurement %s not recorded", metric_name, exc_info=True)
         try:
             return await repo.get_active(
                 context.tenant_id, metric_name, result.metric_version, context.context_hash()

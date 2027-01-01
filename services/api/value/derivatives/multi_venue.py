@@ -253,6 +253,7 @@ async def _sweep_tenants() -> list[str]:
     try:
         return await ConnectorCheckpointRepo().distinct_tenant_ids()
     except Exception:  # noqa: BLE001 - best-effort enumeration
+        logger.warning("venue sweep skipped: tenants unreadable", exc_info=True)
         return []
 
 

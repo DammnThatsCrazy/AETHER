@@ -585,13 +585,9 @@ async def register(body: RegisterRequest, request: Request = None):
     _SAFE = APIResponse(data={"message": "Check your email for a verification code.", "email": email}).to_dict()
 
     # If already fully registered, return safe response (anti-enumeration)
-    try:
-        from repositories.repos import UserRepository
-        existing = await UserRepository().find_by_email(email)
-        if existing:
-            return _SAFE
-    except Exception:
-        pass
+    from repositories.repos import UserRepository
+    if await UserRepository().find_by_email(email):
+        return _SAFE
 
     from shared.auth.password import hash_password
     from shared.auth.verification import generate_otp, store_otp
@@ -658,13 +654,9 @@ async def verify_email(body: VerifyEmailRequest, response: Response = None, requ
     await throttle.verify_failures.clear(email_key, cache)
 
     # Retrieve pending registration (graceful if missing — re-verify after restart)
-    pending: dict = {}
-    try:
-        from repositories.repos import UserRepository
-        user_repo = UserRepository()
-        pending = await user_repo.find_by_id(f"pending:{email}") or {}
-    except Exception:
-        pass
+    from repositories.repos import UserRepository
+    user_repo = UserRepository()
+    pending = await user_repo.find_by_id(f"pending:{email}") or {}
 
     name = pending.get("name", "")
     plan_tier_value = pending.get("plan_tier", "alpha")
@@ -869,16 +861,10 @@ async def login(body: LoginRequest, response: Response = None, request: Request 
     await throttle.login_failures.clear(email_key, cache)
 
     # Confirm tenant is active
-    plan_tier_value = "alpha"
-    try:
-        tenant_rec = await _repo.find_by_id(tenant_id) or {}
-        if tenant_rec.get("status") == "inactive":
-            raise BadRequestError("This account has been deactivated.")
-        plan_tier_value = tenant_rec.get("plan_tier", "alpha") or "alpha"
-    except BadRequestError:
-        raise
-    except Exception:
-        pass
+    tenant_rec = await _repo.find_by_id(tenant_id) or {}
+    if tenant_rec.get("status") == "inactive":
+        raise BadRequestError("This account has been deactivated.")
+    plan_tier_value = tenant_rec.get("plan_tier", "alpha") or "alpha"
 
     metrics.increment("auth_logins", labels={"method": "password"})
     logger.info(f"Login: tenant={tenant_id}")

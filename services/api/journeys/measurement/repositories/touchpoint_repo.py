@@ -1642,15 +1642,16 @@ def _iso(value: Any) -> Optional[str]:
     return str(value)
 
 
-async def _shadow_divergence_rate(tenant_id: str) -> float:
-    """Legacy-vs-canonical divergence rate for the classification_drift field."""
+async def _shadow_divergence_rate(tenant_id: str) -> Optional[float]:
+    """Legacy-vs-canonical divergence rate for the classification_drift field; ``None`` if unreadable."""
     try:
         from journeys.traffic.shadow import ShadowDivergenceRepository
 
         result = await ShadowDivergenceRepository().divergence_rate(tenant_id)
         return float(result.get("rate") or 0.0)
-    except Exception:  # pragma: no cover — drift is advisory, never blocks the route
-        return 0.0
+    except Exception:  # drift is advisory and never blocks the route
+        logger.warning("classification drift unreadable", exc_info=True)
+        return None
 
 
 def _assemble_operations(
@@ -1713,7 +1714,7 @@ def _assemble_operations(
         },
         "utm_inconsistency_rate": round(utm_inconsistency_rate, 6),
         "classification_drift": {
-            "legacy_vs_canonical_divergence_rate": round(drift_rate, 6),
+            "legacy_vs_canonical_divergence_rate": None if drift_rate is None else round(drift_rate, 6),
         },
     }
 

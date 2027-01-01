@@ -765,7 +765,7 @@ async def _resolve_channel_credentials(channel: dict) -> str:
         if record:
             return record.get("api_key") or ""
     except Exception:
-        pass
+        logger.warning("channel credential unreadable", exc_info=True)
     return ""
 
 

@@ -164,7 +164,7 @@ async def run_overage_cycle(billing_period: Optional[str] = None) -> dict:
                     error=str(e),
                 )
             except Exception:
-                pass
+                logger.exception("overage failure not recorded: tenant=%s period=%s", tenant_id, period)
 
     summary = {"period": period, "processed": processed, "skipped": skipped, "failed": failed}
     logger.info(f"Overage cycle complete: {summary}")

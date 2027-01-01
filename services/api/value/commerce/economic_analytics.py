@@ -136,19 +136,20 @@ class CommerceEconomicAnalytics:
     async def treasury_balance(self, tenant_id: str) -> dict:
         """
         Return treasury balance and compute 30-day spend runway.
-        Balance is read from the CommerceStore treasury; runway is derived
+        Balance is read from the CommerceStore treasury and is None when the
+        tenant has none or it cannot be read; runway is derived
         from the last 30 days of settled spend rate.
         """
         try:
             from value.x402.commerce_store import get_commerce_store
             store = get_commerce_store()
             treasury = await store.get_treasury(tenant_id)
-            balance_usd = float(treasury.balance_usd) if treasury else 0.0
+            balance_usd = float(treasury.balance_usd) if treasury else None
             preferred_chains = treasury.preferred_chains if treasury else []
             preferred_assets = treasury.preferred_assets if treasury else []
         except Exception as e:
             logger.warning(f"treasury read failed for {tenant_id}: {e}")
-            balance_usd = 0.0
+            balance_usd = None
             preferred_chains = []
             preferred_assets = []
 
@@ -169,7 +170,7 @@ class CommerceEconomicAnalytics:
             if r.get("currency") in ("USDC", "USD")
         )
         daily_rate = spend_30d_usd / 30.0 if spend_30d_usd else 0.0
-        runway_days = int(balance_usd / daily_rate) if daily_rate > 0 else None
+        runway_days = int(balance_usd / daily_rate) if daily_rate > 0 and balance_usd is not None else None
 
         return {
             "tenant_id": tenant_id,

@@ -31,6 +31,9 @@ from typing import Optional
 
 from value.economic.ai_models import AIInvocationObserved, AIPriceCard, CostBasis
 from value.economic.ai_pricing import AIPriceCardRegistry, get_price_card_registry
+from shared.logger.logger import get_logger
+
+logger = get_logger("aether.economic")
 
 # (usage field on the invocation, rate field on the price card, unit divisor)
 USAGE_RATE_MAP: tuple[tuple[str, str, float], ...] = (
@@ -124,6 +127,7 @@ async def select_cost(
                 tenant_id=observed.tenant_id,
             )
     except Exception:
+        logger.warning("price card unreadable; cost is estimated", exc_info=True)
         card = None
 
     if card is not None:

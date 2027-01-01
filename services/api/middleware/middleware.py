@@ -29,7 +29,14 @@ from typing import Any, Callable, Optional
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from shared.common.common import AetherError, ForbiddenError, UnauthorizedError, problem_dict, problem_response
+from shared.common.common import (
+    AetherError,
+    ForbiddenError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+    problem_dict,
+    problem_response,
+)
 from shared.context.request_context import (
     CORRELATION_HEADER,
     LEGACY_REQUEST_ID_HEADER,
@@ -1249,6 +1256,21 @@ def register_middleware(app: FastAPI) -> None:
         return response
 
 
+def _record_extraction_alert(identity: Any, assessment: Any) -> None:
+    """Record a model-extraction alert. A lost alert is logged; the request goes on."""
+    try:
+        from intelligence.intelligence.extraction_intel import record_extraction_alert
+        record_extraction_alert(
+            actor_id=identity.primary_key,
+            risk_score=assessment.score,
+            band=assessment.band.value,
+            reasons=assessment.reasons,
+        )
+    except Exception:
+        metrics.increment("extraction_alert_lost")
+        logger.exception("extraction alert not recorded: band=%s", assessment.band.value)
+
+
 async def _run_extraction_mesh(
     request: Request,
     api_key: str,
@@ -1317,7 +1339,8 @@ async def _run_extraction_mesh(
         try:
             await budget_engine.connect()
         except Exception:
-            pass  # Continue without budget enforcement
+            # The engine counts in this process until Redis is back.
+            logger.warning("extraction budget store unreachable", exc_info=True)
 
         budget_result = await budget_engine.check_and_increment(
             identity, model_name, batch_size
@@ -1371,17 +1394,7 @@ async def _run_extraction_mesh(
         if policy_decision.action == "deny":
             metrics.increment("extraction_mesh_policy_denied")
 
-            # Record alert
-            try:
-                from intelligence.intelligence.extraction_intel import record_extraction_alert
-                record_extraction_alert(
-                    actor_id=identity.primary_key,
-                    risk_score=assessment.score,
-                    band=assessment.band.value,
-                    reasons=assessment.reasons,
-                )
-            except Exception:
-                pass
+            _record_extraction_alert(identity, assessment)
 
             return JSONResponse(
                 status_code=403,
@@ -1396,16 +1409,7 @@ async def _run_extraction_mesh(
 
         # Record alerts for orange/red bands
         if policy_decision.should_alert:
-            try:
-                from intelligence.intelligence.extraction_intel import record_extraction_alert
-                record_extraction_alert(
-                    actor_id=identity.primary_key,
-                    risk_score=assessment.score,
-                    band=assessment.band.value,
-                    reasons=assessment.reasons,
-                )
-            except Exception:
-                pass
+            _record_extraction_alert(identity, assessment)
 
     # ── 7. Record lineage ────────────────────────────────────────────
     if attribution is not None and assessment is not None:
@@ -1967,18 +1971,30 @@ async def _authenticate_async(
         if _token_declares_mcp_audience(token):
             raise UnauthorizedError("MCP OAuth token requires the hosted MCP service")
         # Try API key first (SDK pattern); fall back to JWT (SSO/user pattern)
+        outage: Optional[Exception] = None
         try:
             ctx = await api_key_validator.validate_async(token)
             _remember_credential(request, token)
             return ctx
-        except Exception:
+        except (UnauthorizedError, ForbiddenError):
             pass
+        except Exception as exc:
+            outage = exc
         # A session token may also arrive via Bearer.
-        sess_ctx = await _resolve_session_token(token)
+        try:
+            sess_ctx = await _resolve_session_token(token)
+        except ServiceUnavailableError as exc:
+            sess_ctx, outage = None, exc
         if sess_ctx is not None:
             _remember_credential(request, token)
             return sess_ctx
-        payload = jwt_handler.decode(token)
+        try:
+            payload = jwt_handler.decode(token)
+        except UnauthorizedError:
+            # Not a JWT, and the stores that could know it did not answer.
+            if outage is not None:
+                raise _credential_store_down(outage) from outage
+            raise
         ctx = jwt_handler.extract_context(payload)
         _remember_credential(request, token)
         return ctx
@@ -2119,12 +2135,21 @@ async def _current_tenant_status(rec: dict) -> str:
     return str(tenant.get("status", "inactive"))
 
 
+def _credential_store_down(exc: Exception) -> ServiceUnavailableError:
+    """Still no access, but told apart from a bad credential: a 401 signs people out."""
+    logger.warning("credential store unreadable (%s)", type(exc).__name__)
+    return ServiceUnavailableError("Sign-in check")
+
+
 async def _resolve_session_token(token: str) -> Optional[TenantContext]:
+    from tenancy.auth.sessions import session_service
+    from tenancy.auth.sessions.service import SessionValidationError
     try:
-        from tenancy.auth.sessions import session_service
         rec = await session_service.validate_session(token)
-    except Exception:
+    except SessionValidationError:
         return None
+    except Exception as exc:
+        raise _credential_store_down(exc) from exc
     # The opaque session identifies the principal, but mutable authorization
     # comes from durable tenant/user records on every request.  A role or plan
     # captured when the session was issued would remain valid after downgrade,
@@ -2138,8 +2163,7 @@ async def _resolve_session_token(token: str) -> Optional[TenantContext]:
         if principal_id:
             user_record = await UserRepository().find_by_id(principal_id) or {}
     except Exception as e:
-        logger.warning("session authority hydration failed (%s) — failing closed", type(e).__name__)
-        return None
+        raise _credential_store_down(e) from e
 
     try:
         plan_tier = PlanTier(tenant_record.get("plan_tier") or tenant_record.get("plan"))
@@ -2173,11 +2197,14 @@ async def _resolve_session_token(token: str) -> Optional[TenantContext]:
 
 
 async def _resolve_public_ingest(identifier: str) -> Optional[TenantContext]:
+    from tenancy.auth.sessions import public_ingest_service
+    from tenancy.auth.sessions.service import SessionValidationError
     try:
-        from tenancy.auth.sessions import public_ingest_service
         rec = await public_ingest_service.validate_identifier(identifier)
-    except Exception:
+    except SessionValidationError:
         return None
+    except Exception as exc:
+        raise _credential_store_down(exc) from exc
     # Ingest-only: viewer role, ingest permission only — cannot read analytics
     # or call admin routes.
     return TenantContext(
@@ -2191,11 +2218,14 @@ async def _resolve_public_ingest(identifier: str) -> Optional[TenantContext]:
 
 
 async def _resolve_service_credential(cred: str) -> Optional[TenantContext]:
+    from tenancy.auth.sessions import service_credential_service
+    from tenancy.auth.sessions.service import SessionValidationError
     try:
-        from tenancy.auth.sessions import service_credential_service
         rec = await service_credential_service.validate_credential(cred)
-    except Exception:
+    except SessionValidationError:
         return None
+    except Exception as exc:
+        raise _credential_store_down(exc) from exc
     return TenantContext(
         tenant_id=rec.get("tenant_id", ""),
         role=Role.EDITOR,

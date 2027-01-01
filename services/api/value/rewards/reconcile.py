@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable, Callable, Optional
 
+from shared.common.common import NotFoundError
 from shared.common.all_rows import ALL_ROWS
 from shared.logger.logger import get_logger, metrics
 
@@ -120,7 +121,7 @@ class RewardClaimReconciler:
                     if action_id:
                         try:
                             action = await self._actions.get(action_id, tenant_id)
-                        except Exception:  # noqa: BLE001 - action missing is a non-change
+                        except NotFoundError:  # action missing is a non-change
                             action = None
                         if action is not None and action.get("status") != "delivered":
                             try:
@@ -160,7 +161,7 @@ class RewardClaimReconciler:
             # delivered action.
             try:
                 action = await self._actions.get(action_id, tenant_id)
-            except Exception:
+            except NotFoundError:
                 action = None
             if not action:
                 return {"changed": False, "reason": "action_missing", "action_payload_id": action_id}

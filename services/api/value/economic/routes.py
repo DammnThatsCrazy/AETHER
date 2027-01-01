@@ -230,7 +230,8 @@ def _aggregate_spend(spend_by_currency: dict[str, Any]) -> tuple[
         try:
             amount = _Decimal(str(amount_value))
         except Exception:
-            continue  # skip unparseable amounts
+            unpriced.append(currency)  # unreadable, so not in the total
+            continue
         per_currency[currency] = EconomicAmountResponse(
             native_amount=float(amount),
             native_currency=currency,

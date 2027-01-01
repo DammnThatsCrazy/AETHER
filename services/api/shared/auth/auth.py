@@ -16,9 +16,12 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 from enum import Enum
 
-from shared.common.common import UnauthorizedError, ForbiddenError, utc_now
+from shared.common.common import ForbiddenError, ServiceUnavailableError, UnauthorizedError, utc_now
+from shared.logger.logger import get_logger
 from shared.cache.cache import TTL  # noqa: E402 — used in _lookup_api_key_from_db
 from config.settings import settings
+
+logger = get_logger("aether.auth")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -508,8 +511,8 @@ class APIKeyValidator:
 async def _lookup_api_key_from_db(key_hash: str) -> Optional[dict]:
     """Durable Postgres fallback for API key lookup when Redis misses.
 
-    Only called on cache miss.  Returns None if the key is not found or if
-    the DB is unavailable (best-effort — missing key still means unauthorized).
+    Only called on cache miss.  Returns None if the key is not found; raises
+    ServiceUnavailableError if the DB cannot be read.
     """
     try:
         from repositories.repos import APIKeyRepository
@@ -539,8 +542,10 @@ async def _lookup_api_key_from_db(key_hash: str) -> Optional[dict]:
             "site_ids": record.get("site_ids"),
             "platform": record.get("platform"),
         }
-    except Exception:
-        return None
+    except Exception as exc:
+        # An outage is not a bad key: a 401 makes clients throw the key away.
+        logger.warning("API key lookup failed", exc_info=True)
+        raise ServiceUnavailableError("Sign-in check") from exc
 
 
 async def _update_last_used_at(key_hash: str) -> None:
@@ -605,6 +610,7 @@ async def _maybe_apply_billing_plan_tier(ctx: TenantContext) -> TenantContext:
         if plan != ctx.plan_tier:
             ctx.plan_tier = plan
     except Exception:
+        logger.warning("billing plan unreadable; using the key's own plan", exc_info=True)
         return ctx
     return ctx
 

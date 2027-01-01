@@ -552,7 +552,7 @@ const sourceClassificationOperationsSchema = z.object({
   }).passthrough().optional(),
   utm_inconsistency_rate: z.number().optional(),
   classification_drift: z.object({
-    legacy_vs_canonical_divergence_rate: z.number().optional(),
+    legacy_vs_canonical_divergence_rate: z.number().nullable().optional(),
   }).passthrough().optional(),
 }).passthrough();
 

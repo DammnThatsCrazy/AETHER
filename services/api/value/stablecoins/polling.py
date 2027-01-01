@@ -314,6 +314,7 @@ async def _enabled_poll_tenants(scheduler: StablecoinPollingScheduler) -> list[s
                 if tid not in seen:
                     seen.append(tid)
         except Exception:  # noqa: BLE001 - best-effort enumeration
+            logger.warning("stablecoin poll: tenants unreadable in %s", type(repo).__name__, exc_info=True)
             continue
     return seen
 

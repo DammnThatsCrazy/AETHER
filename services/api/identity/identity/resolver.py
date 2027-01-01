@@ -1800,18 +1800,6 @@ class IdentityResolutionService:
             )
             return None, None
 
-    async def _current_resolution_revision(
-        self, tenant_id: str, canonical_entity_id: str
-    ) -> int:
-        """Read the current resolution revision for a canonical entity (0 default)."""
-        try:
-            row = await self._repo.get_subject_by_canonical_entity_id(
-                tenant_id, canonical_entity_id
-            )
-            return int((row or {}).get("resolution_revision") or 0)
-        except Exception:  # noqa: BLE001
-            return 0
-
     async def _queue_resolver_restatement(
         self,
         *,

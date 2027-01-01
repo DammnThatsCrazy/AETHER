@@ -1748,12 +1748,8 @@ async def get_profile_consent(
     """Consent state, activation eligibility, allowed/restricted use cases, DSR state."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    try:
-        from repositories.repos import ConsentRepository
-        repo = ConsentRepository()
-        record = await repo.get_consent(tenant.tenant_id, user_id)
-    except Exception:
-        record = None
+    from repositories.repos import ConsentRepository
+    record = await ConsentRepository().get_consent(tenant.tenant_id, user_id)
     if record is None or record.get("tenant_id") != tenant.tenant_id:
         return APIResponse(data={
             "entity_id": user_id,
@@ -1784,12 +1780,8 @@ async def get_activation_eligibility(
     """Whether this entity may be activated for targeting, observation, or is blocked."""
     tenant = request.state.tenant
     tenant.require_permission("read")
-    try:
-        from repositories.repos import ConsentRepository
-        repo = ConsentRepository()
-        record = await repo.get_consent(tenant.tenant_id, user_id)
-    except Exception:
-        record = None
+    from repositories.repos import ConsentRepository
+    record = await ConsentRepository().get_consent(tenant.tenant_id, user_id)
     if record is None or record.get("tenant_id") != tenant.tenant_id:
         return APIResponse(data={
             "entity_id": user_id,
@@ -2000,29 +1992,26 @@ async def get_agent_executions(
     # case for free: whenever concatenation across >1 agent_ids exceeds
     # `limit`, the post-slice length below is exactly `limit`, which is
     # precisely the condition the heuristic treats as "truncated".
-    try:
-        from repositories.repos import AgentConfigRepository, AgentExecutionRepository
-        config_repo = AgentConfigRepository()
-        configs = await config_repo.find_many(
-            {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS
-        )
-        agent_ids = list({
-            *(c.get("agent_id") or c.get("id")
-              for c in configs
-              if c.get("tenant_id") == tenant.tenant_id and (c.get("agent_id") or c.get("id"))),
-            user_id,  # include the profiled entity itself in case it is an agent
-        })
-        exec_repo = AgentExecutionRepository()
-        items = []
-        for agent_id in agent_ids:
-            filters: dict = {"tenant_id": tenant.tenant_id, "agent_id": agent_id}
-            if status:
-                filters["status"] = status
-            rows = await exec_repo.find_many(filters, limit=limit)
-            items.extend(r for r in rows if r.get("tenant_id") == tenant.tenant_id)
-        items = items[:limit]
-    except Exception:
-        items = []
+    from repositories.repos import AgentConfigRepository, AgentExecutionRepository
+    config_repo = AgentConfigRepository()
+    configs = await config_repo.find_many(
+        {"tenant_id": tenant.tenant_id, "owner_entity_id": user_id}, limit=ALL_ROWS
+    )
+    agent_ids = list({
+        *(c.get("agent_id") or c.get("id")
+          for c in configs
+          if c.get("tenant_id") == tenant.tenant_id and (c.get("agent_id") or c.get("id"))),
+        user_id,  # include the profiled entity itself in case it is an agent
+    })
+    exec_repo = AgentExecutionRepository()
+    items = []
+    for agent_id in agent_ids:
+        filters: dict = {"tenant_id": tenant.tenant_id, "agent_id": agent_id}
+        if status:
+            filters["status"] = status
+        rows = await exec_repo.find_many(filters, limit=limit)
+        items.extend(r for r in rows if r.get("tenant_id") == tenant.tenant_id)
+    items = items[:limit]
     return APIResponse(
         data={
             "entity_id": user_id,

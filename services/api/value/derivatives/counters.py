@@ -323,10 +323,7 @@ async def compute_kyber_graph_quality(
     positions = await positions_repo.find_many(limit=ALL_ROWS)
     ledger_rows: list[dict] = []
     for tenant_id in await _fetch_tenant_ids(accounts_repo):
-        try:
-            ledger_rows.extend(await ledger_repo.list_records(tenant_id, limit=ALL_ROWS))
-        except Exception:  # pragma: no cover - ledger read fragility
-            continue
+        ledger_rows.extend(await ledger_repo.list_records(tenant_id, limit=ALL_ROWS))
     counters = aggregate_graph_quality_from_rows(
         ledger_rows, positions, accounts, now=now,
     )

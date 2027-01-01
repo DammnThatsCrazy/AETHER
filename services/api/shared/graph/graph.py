@@ -2443,11 +2443,7 @@ class _NeptuneGraphBackend:
     async def upsert_vertex(self, vertex: Vertex) -> str:
         tenant = vertex_tenant(vertex.properties)
         g = await self._ensure_connected()
-        try:
-            exists = g.V(vertex.vertex_id).hasNext()
-        except Exception:
-            exists = False
-        if not exists:
+        if not g.V(vertex.vertex_id).hasNext():
             await self.add_vertex(vertex)
             return vertex.vertex_id
         # Only a vertex with the same owner (either spelling) is updated.

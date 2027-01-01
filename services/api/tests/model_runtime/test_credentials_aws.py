@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from pydantic import SecretStr
 
 from intelligence.model_runtime.credentials.aws_secrets import (
@@ -547,13 +548,13 @@ async def test_service_list_metadata_empty_backend_returns_empty():
     assert await service.list_metadata("t1") == []
 
 
-async def test_service_list_metadata_backend_error_fails_closed():
+async def test_service_list_metadata_backend_error_is_not_an_empty_list():
     resolver = AwsSecretsCredentialResolver(RaisingListBackend(), aws_region="us-east-1")
     service = CredentialService(resolver)
 
-    # Fail closed to an empty (secret-free) list rather than raising into the
-    # facade or leaking backend noise.
-    assert await service.list_metadata("t1") == []
+    # "No credentials" would be false. The error carries no backend detail.
+    with pytest.raises(CredentialBackendUnavailable, match="^credential list failed$"):
+        await service.list_metadata("t1")
 
 
 async def test_service_revoke_delegates_to_aws_resolver_and_returns_true():
