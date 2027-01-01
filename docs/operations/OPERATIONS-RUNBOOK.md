@@ -57,7 +57,7 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/config/settings.py": "sha256:6a2315e11e89eec4af016da360ec23c21761a8fab1162d6c7720858cd37c4aeb"
   "services/api/connectors/provider_runtime/": "sha256:3b2a0642dc3f3fa0f03e6f5bb5f93dd828b502a37f257ada8469daccaae4eaf0"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
@@ -68,8 +68,8 @@ source_hashes:
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
-  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
+  "services/api/workers/runtime/roles.py": "sha256:04d4d8e5d287d4fb309dfa995cfe6e9367bb75d387c33e17eac94c3824728a1a"
+  "services/api/workers/runtime/specs.py": "sha256:7cecf1732a89f5cacf27ebff93266dea1c35fc2817ed21b6b1f4173d52b4bc8c"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -106,6 +106,31 @@ break. It is **off by default**; enable with `LEDGER_CHAIN_VERIFIER_ENABLED=1`
 (cadence `LEDGER_CHAIN_VERIFIER_INTERVAL_SECONDS`, default 6h). The read
 surface `GET /v1/security/ledger/chain-verification` (operator-gated) exposes
 per-tenant status and the verified / verification-failure dashboard aggregate.
+
+### Audit archive (write-once copy of the audit ledger)
+
+The `audit_archive` supervised worker (maintenance role) copies each tenant's
+audit-ledger events to the object-locked bucket named by
+`STORAGE_AUDIT_ARCHIVE_BUCKET` (`aws_s3_bucket.audit_archive` in Terraform). Every
+`AUDIT_ARCHIVE_INTERVAL_SECONDS` (default 900) it writes one sealed segment per
+chain for the events that settled more than two minutes ago. Each segment names
+the SHA-256 of the one before it. Writes are conditional (`If-None-Match: *`), so
+a segment is never overwritten, and the worker's role cannot delete or shorten a
+retention. Every `AUDIT_ARCHIVE_VERIFY_SECONDS` (default 86400) it compares the
+copy with the ledger and raises a P1 `audit_archive_mismatch` alert if an archived
+event is missing, altered, or a segment link is broken.
+
+It runs when the bucket is set, unless `AUDIT_ARCHIVE_ENABLED=0`. On demand:
+
+```bash
+python -m governance.security.audit_archive archive
+python -m governance.security.audit_archive verify --tenant <tenant_id>
+```
+
+On `audit_archive_mismatch`: the copy is the reference. Compare the reported
+event ids with the ledger rows, and treat a changed or missing ledger row as a
+security incident ([Breach notification](runbooks/BREACH-NOTIFICATION.md)).
+The bucket is not applied in any environment yet.
 
 ### Tuning
 

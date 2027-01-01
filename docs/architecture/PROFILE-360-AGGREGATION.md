@@ -12,7 +12,7 @@ estimated_read_minutes: 8
 toc_depth: 3
 source_hashes:
   "services/api/identity/profile/aggregator.py": "sha256:ea48a893bee139e7f93c353ebcf245397fbdfe08254108aea06a2eb56cd77c73"
-  "services/api/identity/profile/intelligence.py": "sha256:731bec299ead635bb695029d34e5f00436619ce220c789a3c4d329c223480dff"
+  "services/api/identity/profile/intelligence.py": "sha256:b58b044f084d01d8816b6b9f8086efef8a0ca4b560b2135b3d3f5a18d42457b7"
   "services/api/identity/profile/read_result.py": "sha256:be38b15f1b60afa0743471e48ac1e9dfddfddd42880b4f78e6e848761b72d056"
   "services/api/identity/profile/routes.py": "sha256:aa3e6d16757a756ee8945df2b83a1e2076e83034542f2bf1625ff86e1f05f017"
   "services/api/replay/reconciliation/coverage.py": "sha256:f0d8fa44c1570a9fbf06e7a10c4e5ca1fbc0dc5f6f4549096d8d845b9cec94c9"
@@ -237,6 +237,16 @@ has raised that category to a fence that forbids viewing. A withheld section
 keeps its envelope, with `items: []` and
 `summary: {withheld: true, denied_reason, fence, data_category}`. An unreadable
 fence store withholds the section (`fence_unavailable`).
+
+A section the fence lets through is then shaped for the viewer. A tenant can set
+a viewer rule per category (`PUT /v1/policy/viewer-rules/{category}`,
+`services/api/governance/policy/viewer_rules.py`): members who hold the rule's
+permission, and admins, see the section in full. Other signed-in members of the
+tenant see the same items with values replaced by `[redacted]` and a summary of
+`{view, data_category, count}`, or only whether any items exist, or nothing
+(`denied_reason: "viewer_not_permitted"`). With no rule, or for a caller who is
+not a signed-in member (an API key), the section is returned as the fence
+allows. Unreadable rules show the section to no one but admins.
 
 ### Kyber Profile360 surface
 

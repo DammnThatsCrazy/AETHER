@@ -37,13 +37,13 @@ source_hashes:
   "config/readiness/features/interoperability-intelligence.yaml": "sha256:99f3bd9c8f300ddaf4acddc0f8fa1ca1398c40a85714f23ea838c9990b0b2293"
   "config/readiness/features/payment-rail-observability.yaml": "sha256:35f8b2e23e1f314c1019e034ecea6e4c18505b5b30f4dd306c5b7dd9c5aea608"
   "config/readiness/features/stablecoin-intelligence.yaml": "sha256:5c29163de8ee74d854a0b0d51f7dd96dcfc0d27a05f3bb1d3b82fd9b7549f14e"
-  "config/storage_policies.yaml": "sha256:37a522c43cd07623d2e05ec46ed56ec3109053368b7fb12676dbfad0efc1daf4"
+  "config/storage_policies.yaml": "sha256:846f333e7e2039da2749c156dbcd3b268157e440fb38acc8a06e35246c7d94e5"
   "docs/_generated/adapter-certification-matrix.json": "sha256:a0905786f6c85708910a404e3a9212ca4ffcf06ef1ef48938729b87aa1c4967c"
-  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/config/settings.py": "sha256:6a2315e11e89eec4af016da360ec23c21761a8fab1162d6c7720858cd37c4aeb"
   "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/shared/plans/service_catalog.py": "sha256:9c219b76d41c52f8691d2ed11f888c91f051768a58933174e0852d1741519a15"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
+  "services/api/workers/runtime/specs.py": "sha256:7cecf1732a89f5cacf27ebff93266dea1c35fc2817ed21b6b1f4173d52b4bc8c"
 ---
 
 # Financial Observability Baseline Manifest

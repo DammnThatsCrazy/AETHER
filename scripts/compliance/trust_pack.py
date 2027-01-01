@@ -242,7 +242,7 @@ def questionnaire(pack: dict) -> list[dict]:
         ("STA-03", "Supply chain", "Do you manage vendor risk?",
          _policy(pack, "vendor-management") + " " + _record(pack, "vendor-review")),
         ("STA-04", "Supply chain", "How do you manage vulnerable dependencies?",
-         "Dependabot proposes updates; critical production npm advisories fail the dependency gate unless accepted with an expiry; a CycloneDX SBOM is generated for releases."),
+         "Dependabot proposes updates. On every pull request that changes dependencies, a critical production npm advisory fails unless accepted with an expiry, and a high one fails unless it is on the recorded list of known highs, each due for triage by a set date. A CycloneDX SBOM of the locked JavaScript packages is built on those pull requests and for releases, with a Python SBOM for releases."),
         ("SEF-01", "Incidents", "Do you have an incident response and breach notification process?",
          f"Yes (docs/operations/runbooks/BREACH-NOTIFICATION.md). As processor: {b['processor_notice']}. "
          f"As controller: the authority within {b['controller_deadline_hours']} hours where required. "

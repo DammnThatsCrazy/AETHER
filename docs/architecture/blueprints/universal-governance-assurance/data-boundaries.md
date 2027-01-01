@@ -130,7 +130,7 @@ fence (INV-POLICY-PRECEDENCE).
 | Cross-surface passage | **Enforced** behind `FEATURE_TENANT_SURFACES`: `tenancy/surfaces/identity_gate.py` |
 | Tenant rights profiles | **Defined and resolver-tested**: `connectors/integrations/data_rights/models.py` |
 | Operator access and exports | **Enforced**: break-glass, Kyber operator gate, export governance |
-| Different visibility per viewer (redacted, aggregated, or existence-only views) | **Not built.** Planned in PC-07 and PC-15. |
+| Different visibility per viewer (redacted, aggregated, or existence-only views) | **Built for the six fenced Profile360 sections** (2027-01-01). `PUT/DELETE /v1/policy/viewer-rules/{category}` (`consent:manage`) names the permission that sees the category in full and what other tenant members see: redacted values, existence only, or nothing. Admins always see it in full. Audited, and fails closed (`none`) if the rules cannot be read. A viewer rule only narrows what the fence allows. **Aggregated views are not built**, and the rules do not yet apply to exports or other read paths. |
 | Purpose that survives into derived intelligence, exports, and training | **Partial.** Planned in PC-07. |
 | Tenant-facing "your fences" page | **API built** (`GET /v1/policy/fences`). **No UI yet** (PC-15). |
 

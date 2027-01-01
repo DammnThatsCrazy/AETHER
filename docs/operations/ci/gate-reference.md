@@ -57,7 +57,8 @@ gates — not that every target runs on every PR.
 
 | Command | What it checks | When it runs | Blocking? |
 |---|---|---|---|
-| `npm run security:deps` | Fails on a critical production npm advisory not covered by an unexpired entry in `config/dependency_audit_exceptions.yaml` (`scripts/security/check_npm_audit.py`); high advisories are reported. | Local and supply-chain review. | No — `make supply-chain-check` stays the strict release gate. |
+| `npm run security:deps` | Fails on a critical production npm advisory not covered by an unexpired entry in `config/dependency_audit_exceptions.yaml`, and on a high one not on its `known_high` ratchet or past the entry's `review_by` date (`scripts/security/check_npm_audit.py`). | `ci.yml` → check `dependency-supply-chain` when a `package.json`, lockfile or the exceptions file changes; local and supply-chain review. | Yes, in that check; `make supply-chain-check` runs it in the release gate. |
+| `python scripts/security/build_sbom.py` | Deterministic CycloneDX SBOM of every package in `package-lock.json` and `pnpm-lock.yaml`; fails when one has no integrity hash. | `ci.yml` → check `dependency-supply-chain` (writes and uploads `sbom-js`); router check `lockfile_sbom` (`--check`) in the fast and PR lanes on lockfile changes. | Yes. |
 | `make test-fast` | Change-aware fast lane via `scripts/check_router.py --lane fast`. | Local, quick feedback. | No — a subset the router may select, not a standalone gate. |
 | `make test-pr` | Change-aware PR lane via `scripts/check_router.py --lane pr`. | Local approximation of what a PR-scoped disposition would run. | No — same caveat; the real authority is `verification-disposition`. |
 | `make test-integration` | Selected integration lane. | Local; conceptually behind `main-integration`. | No, standalone. |
@@ -89,7 +90,7 @@ gates — not that every target runs on every PR.
 | Command | What it checks | When it runs | Blocking? |
 |---|---|---|---|
 | `make secret-scan` | Fail-closed secret scan of tracked files. | Part of `make security-release-check`, invoked from `make release-gate`. | Release-only. |
-| `make supply-chain-check` | Fail-closed supply-chain gate: npm production CRITICAL vulns + required SBOM generation. | Part of `make release-gate`. | Release-only. |
+| `make supply-chain-check` | Fail-closed supply-chain gate: the npm audit gate above (uncovered criticals, new highs), the lockfile CycloneDX SBOM (`scripts/security/build_sbom.py`) and the Python SBOM; pip-audit advisory. | Part of `make release-gate`. | Release-only. |
 | `make security-release-check` | Fail-closed security gate: secrets + security-control regressions. | Part of `make release-gate`. | Release-only. |
 | `make ops-readiness` | One-person ops readiness gate (flags, stores, bridge fail-closed, approval gating, production `platform_operator_tenant_ids` pinned). | Part of `make release-gate`. | Release-only. |
 | `make production-status` | Readiness scorecard + blockers. | Ad hoc; strict mode (`production_status.py --strict`) runs inside `make release-gate`. | Advisory standalone; blocking (strict) inside `release-gate`. |

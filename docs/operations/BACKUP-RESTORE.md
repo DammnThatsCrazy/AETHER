@@ -21,6 +21,11 @@ in-memory (no backup needed); staging/production back the managed services.
   audit, retention) — automated daily snapshots + PITR where available.
 - **Graph endpoint** (Neptune) — provider snapshots.
 - **Object storage** (audit exports, artifacts) — versioned bucket.
+- **Audit archive** — object-locked bucket (`STORAGE_AUDIT_ARCHIVE_BUCKET`),
+  a write-once copy of the audit ledger kept 2555 days. It is not restored over:
+  after a database restore, `python -m governance.security.audit_archive verify`
+  shows which archived events the restored ledger lacks. Not applied in any
+  environment yet.
 - **Secret manager** — backed up by the provider; rotate, don't export.
 
 ## Restore drill

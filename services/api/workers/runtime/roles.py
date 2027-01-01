@@ -243,6 +243,9 @@ ROLE_TO_SPEC_NAMES: dict[str, frozenset[str]] = {
             # build_worker_specs but unmapped — an orphan spec that would never
             # run in a dedicated/consolidated deployment.)
             "ledger_chain_verifier",
+            # Write-once audit ledger copy (PC-03): one periodic loop beside
+            # the chain verifier, so it rides maintenance the same way.
+            "audit_archive",
             # Reconciled Control Plane continuous reconcile scheduler: one
             # periodic governed loop (reconcile → plan → execute through the
             # §34/§35 path), so it rides maintenance like readiness

@@ -130,6 +130,15 @@ async def test_unreadable_revocation_state_is_reported_not_guessed(monkeypatch):
     assert out["revocation"] == {"readable": False, "any_revocation": None}
 
 
+async def test_tenant_posture_says_whether_the_audit_archive_is_kept(monkeypatch):
+    from governance.security import audit_archive
+
+    monkeypatch.setattr(audit_archive, "archive_store", lambda: None)
+    assert (await posture.tenant_posture("t1"))["audit_archive"] == "not_configured"
+    monkeypatch.setattr(audit_archive, "archive_store", lambda: object())
+    assert (await posture.tenant_posture("t1"))["audit_archive"] == "configured"
+
+
 # --- trust pack ----------------------------------------------------------------
 
 def test_trust_pack_renders_honestly():

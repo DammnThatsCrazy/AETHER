@@ -181,6 +181,20 @@ checks:
       - "python3 -m venv /tmp/slither-venv && /tmp/slither-venv/bin/pip install --quiet slither-analyzer"
       - "cd packages/contracts/smart-contracts && npm ci --ignore-scripts && npx hardhat compile"
       - "cd packages/contracts/smart-contracts && PATH=/tmp/slither-venv/bin:$PATH slither . --hardhat-artifacts-directory artifacts --exclude-optimization --exclude-dependencies --fail-high"
+  - id: dependency-supply-chain
+    replaces: repo-health.yml
+    # PC-11: the npm audit (new critical or high advisories fail, see
+    # config/dependency_audit_exceptions.yaml) and the lockfile CycloneDX SBOM,
+    # uploaded as the `sbom-js` artifact, on every change to the dependencies.
+    # repo-health.yml still runs the audit nightly, where new advisories against
+    # unchanged lockfiles appear.
+    include: ["package.json", "**/package.json", "package-lock.json", "pnpm-lock.yaml",
+              "config/dependency_audit_exceptions.yaml", "scripts/security/check_npm_audit.py",
+              "scripts/security/build_sbom.py"]
+    node: false
+    python: true
+    run: ["python scripts/security/build_sbom.py --output sbom-js.cdx.json",
+          "python scripts/security/check_npm_audit.py"]
   - id: control-gates
     replaces: repo-consistency.yml
     # The legacy `universal-fast` job: the router's `fast` lane validators plus

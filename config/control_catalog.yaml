@@ -374,6 +374,54 @@ controls:
     exceptions: []
     next_review_at: null
 
+  - control_id: AC-agent-operations
+    name: Agent operations and credentials are reviewed and bounded
+    description: >
+      Every tool the MCP server offers and every Access Kit operation has an
+      entry in config/agent_operation_review.yaml. CI fails when a tool or
+      operation is added, starts writing, reaches a new caller class, or
+      changes its required permission or delegation without a reviewed entry,
+      and when a tool that can write is offered to delegated OAuth callers.
+      All current entries are a baseline recorded on 2027-01-01 that no person
+      has reviewed yet. Service credentials always expire (90 days by default,
+      365 at most) and one without a readable expiry is refused. The platform
+      agent's key is permanent by the owner's 2026-12-25 decision; it can only
+      read, every change it makes needs an owner's approval of that exact
+      change, the owner can revoke it at any time, and it stops working if its
+      creating owner stops being an active owner.
+    control_family: identity-and-access
+    governance_domains: [GOV-09, GOV-02]
+    owner: trust
+    scope: agent-access
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: preventive
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: enforced
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [config/agent_operation_review.yaml, scripts/validate_agent_operation_review.py, tests/unit/test_trust_containment.py]
+    validator: pytest tests/unit/test_agent_operation_review.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC6.1, CC6.2, CC8.1]
+    gdpr_article_mapping: ["Art. 25", "Art. 32"]
+    nist_csf_mapping: [PR.AC-4]
+    nist_ssdf_mapping: [PW.1]
+    owasp_asvs_mapping: [V4]
+    owasp_masvs_mapping: []
+    legacy_source: null
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
+    exceptions: []
+    next_review_at: null
+
   - control_id: AU-audit-ledger
     name: Security events go to a tamper-evident audit ledger
     description: >
@@ -445,6 +493,50 @@ controls:
     last_executed_at: "2026-12-23T04:24:39+00:00"
     last_evidence_at: "2026-12-23T04:24:39+00:00"
     evidence_refs: [config/release/evidence/controls/AU-export-governance.json]
+    exceptions: []
+    next_review_at: null
+
+  - control_id: AU-audit-archive
+    name: The audit ledger has a write-once copy outside the database
+    description: >
+      A supervised worker copies new security audit events, per tenant, into
+      hash-linked segments in a separate S3 bucket with object lock on by
+      default for the audit retention period (2555 days). The task role can
+      write and read there but not delete or unlock. A daily verification
+      compares the live table with the archive and raises a P1 operator alert
+      on a missing or altered event. Not deployed: the bucket is declared in
+      Terraform but applied nowhere, so no environment keeps the copy yet.
+      Events newer than the last pass (15 minutes by default) are not yet copied.
+    control_family: audit
+    governance_domains: [GOV-20, GOV-01]
+    owner: trust
+    scope: backend-audit
+    environments: [staging, production]
+    frequency: continuous
+    implementation_type: detective
+    status: implemented
+    assurance:
+      design: defined
+      implementation: implemented
+      integration: integrated
+      enforcement: disabled
+      verification: ci
+      evidence: missing
+      assessment: unassessed
+    required_evidence: [services/api/governance/security/audit_archive.py, infra/aws/terraform/main.tf]
+    validator: pytest services/api/tests/unit/test_audit_archive.py
+    failure_severity: P1
+    policy_references: []
+    soc2_mapping: [CC7.2, CC4.1]
+    gdpr_article_mapping: ["Art. 5(2)", "Art. 32(1)(b)"]
+    nist_csf_mapping: [PR.DS-1]
+    nist_ssdf_mapping: []
+    owasp_asvs_mapping: [V7]
+    owasp_masvs_mapping: []
+    legacy_source: null
+    last_executed_at: null
+    last_evidence_at: null
+    evidence_refs: []
     exceptions: []
     next_review_at: null
 
@@ -710,25 +802,36 @@ controls:
   - control_id: VM-dependency-audit
     name: Dependencies are audited for known vulnerabilities
     description: >
-      npm and pip dependency audits run in CI. They report vulnerabilities but never block a change.
+      The npm production audit (scripts/security/check_npm_audit.py) fails on a
+      critical advisory not accepted, with an expiry, in
+      config/dependency_audit_exceptions.yaml, and on a high advisory that is not
+      on its known_high list or is past the entry's review_by date. The list
+      holds the highs present on 2027-01-01, untriaged, so it can only shrink. It
+      runs in the `dependency-supply-chain` CI check on every change to a
+      package.json or lockfile, nightly in repo-health, and in the release gate.
+      That check also builds a CycloneDX SBOM of the locked npm and pnpm packages
+      (every one must carry an integrity hash) and uploads it; the fast lane
+      checks the SBOM builds on every lockfile change. pip-audit is advisory
+      only, and the Python SBOM is built in the release gate alone. Evidence has
+      not been recorded.
     control_family: vulnerability-management
     governance_domains: [GOV-13]
     owner: platform
     scope: supply-chain
     environments: [staging, production]
     frequency: continuous
-    implementation_type: detective
+    implementation_type: preventive
     status: implemented
     assurance:
       design: defined
       implementation: implemented
       integration: integrated
-      enforcement: shadow
-      verification: untested
+      enforcement: enforced
+      verification: ci
       evidence: missing
       assessment: unassessed
     required_evidence: [docs/operations/DEPENDENCY-AUDIT.md]
-    validator: null
+    validator: pytest tests/unit/test_supply_chain_gates.py tests/unit/test_sbom_builder.py
     failure_severity: P1
     policy_references: []
     soc2_mapping: [CC7.1]

@@ -65,9 +65,40 @@ def test_a_new_advisory_on_an_accepted_package_still_fails():
     assert audit.evaluate(report, exc, date(2026, 12, 23))[0]
 
 
-def test_high_severity_is_reported_not_failed():
+def test_a_new_high_advisory_fails():
     errors, notes = audit.evaluate({"vulnerabilities": _vuln("x", "high", "GHSA-h")}, [], date(2026, 12, 23))
-    assert errors == [] and notes == ["high: x"]
+    assert errors and "high: x ['GHSA-h']" in errors[0] and notes == ["high: x"]
+
+
+def test_a_recorded_high_advisory_passes_until_its_review_date():
+    report = {"vulnerabilities": _vuln("tar", "high", "GHSA-t")}
+    known = [{"package": "tar", "advisories": ["GHSA-t"], "review_by": "2027-04-01"}]
+    assert audit.evaluate(report, [], date(2027, 1, 1), known)[0] == []
+    errors, _ = audit.evaluate(report, [], date(2027, 4, 2), known)
+    assert any("due for triage" in e for e in errors) and any("not covered" in e for e in errors)
+
+
+def test_a_new_high_advisory_on_a_recorded_package_fails():
+    report = {"vulnerabilities": _vuln("tar", "high", "GHSA-new")}
+    known = [{"package": "tar", "advisories": ["GHSA-t"], "review_by": "2027-04-01"}]
+    errors, notes = audit.evaluate(report, [], date(2027, 1, 1), known)
+    assert errors and "GHSA-new" in errors[0]
+    assert "no longer reported, remove from known_high: tar ['GHSA-t']" in notes
+
+
+def test_an_accepted_exception_also_covers_a_high_advisory():
+    report = {"vulnerabilities": _vuln("tar", "high", "GHSA-t")}
+    exc = [{"package": "tar", "advisories": ["GHSA-t"], "expires": "2027-06-01"}]
+    assert audit.evaluate(report, exc, date(2027, 1, 1), [])[0] == []
+
+
+def test_the_committed_known_high_list_is_well_formed():
+    import yaml
+
+    config = yaml.safe_load((ROOT / "config/dependency_audit_exceptions.yaml").read_text())
+    for entry in config.get("known_high") or []:
+        assert entry["package"] and entry["advisories"] and entry["owner"]
+        date.fromisoformat(str(entry["review_by"]))
 
 
 def test_a_failed_audit_response_is_not_a_clean_report():

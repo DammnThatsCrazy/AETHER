@@ -261,6 +261,35 @@ class TestSessionAndCredentialSemantics:
             with pytest.raises(sessions.SessionValidationError):
                 _run(svc.validate_credential(raw))
 
+    def test_service_credentials_always_expire(self):
+        """PC-08: a service credential never lasts forever, and an unreadable
+        expiry is refused rather than read as unexpiring."""
+        from datetime import datetime, timedelta, timezone
+
+        with trust_flags(**_ON):
+            sessions = importlib.import_module("tenancy.auth.sessions")
+            service = importlib.import_module("tenancy.auth.sessions.service")
+            svc = sessions.ServiceCredentialService()
+            acct = _run(svc.create_service_account("t-1", "ci"))
+            now = datetime.now(timezone.utc)
+
+            _raw, cred = _run(svc.issue_credential("t-1", acct["id"], purpose="ci", permissions=["read"]))
+            lasts = datetime.fromisoformat(cred["expires_at"]) - now
+            assert timedelta(days=service.SERVICE_CREDENTIAL_DEFAULT_DAYS - 1) < lasts
+            assert lasts <= timedelta(days=service.SERVICE_CREDENTIAL_DEFAULT_DAYS, minutes=1)
+
+            for bad in ("not a time", (now - timedelta(seconds=1)).isoformat(),
+                        (now + timedelta(days=service.SERVICE_CREDENTIAL_MAX_DAYS + 1)).isoformat()):
+                with pytest.raises(ValueError):
+                    _run(svc.issue_credential("t-1", acct["id"], purpose="ci", permissions=["read"],
+                                              expires_at=bad))
+
+            raw, cred = _run(svc.issue_credential("t-1", acct["id"], purpose="ci", permissions=["read"]))
+            for stored in (None, "garbage", (now - timedelta(minutes=1)).isoformat()):
+                _run(svc._creds.update(cred["id"], {"expires_at": stored}))
+                with pytest.raises(sessions.SessionValidationError):
+                    _run(svc.validate_credential(raw))
+
 
 class TestStatusEnforcement:
 

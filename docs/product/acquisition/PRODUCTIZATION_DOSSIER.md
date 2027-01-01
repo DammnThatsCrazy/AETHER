@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 13
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:fb8cd198e330fa84ae6d51e21672acfb881a91ba337378b89d000a9098fe1468"
+  "scripts/production_status.py": "sha256:3814a3e12c8156afb8d7f7c4861326f87b8eb4e20d12643e393578d8eb6fe95c"
 ---
 
 # Acquisition Productization Dossier
@@ -126,14 +126,16 @@ wave — presented honestly as scaffolding, not a landed feature.
 ## 6. Security and compliance (4/5)
 
 - Secret-scan (`npm run security:secrets`, fail-closed) and dependency-audit
-  (`npm run security:deps`, advisory) are CI-gated.
+  (`npm run security:deps`: uncovered critical and new high advisories fail) are
+  CI-gated; a CycloneDX SBOM of the lockfiles is built on dependency changes.
 - Tenant isolation enforced at the repository level with dedicated tests.
 - Consent fail-closed; DSR erase/restrict paths exist.
-- One control catalog (`config/control_catalog.yaml`) with 24 controls: 19
+- One control catalog (`config/control_catalog.yaml`) with 26 controls: 21
   implemented and 5 designed only (IR, PR, PT, TM and COST-LEAN-01). Each
-  control's assurance level is derived from its stated dimensions. The 18
+  control's assurance level is derived from its stated dimensions. 18 of the 22
   controls with validators have internal evidence recorded on 2026-12-23,
-  which expires after 30 days; none is externally assessed.
+  which expires after 30 days; none is externally assessed. The write-once
+  audit copy (AU-audit-archive) is built but not deployed.
 - **Caveat:** smart contracts are tested but **unaudited** — an external audit is
   a hard gate before any real-funds deployment.
 

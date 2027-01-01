@@ -289,6 +289,7 @@ resource "aws_iam_role_policy" "task" {
       jsondecode(jsonencode(local.neptune_statements)),
       jsondecode(jsonencode(local.ses_statements)),
       jsondecode(jsonencode(local.object_store_statements)),
+      jsondecode(jsonencode(local.audit_archive_statements)),
     )
   })
 }
@@ -315,6 +316,28 @@ locals {
 
   object_store_runtime_environment = var.object_store_bucket != "" ? [
     { name = "STORAGE_OBJECT_BUCKET", value = var.object_store_bucket },
+  ] : []
+
+  # The audit archive (STORAGE_AUDIT_ARCHIVE_BUCKET): create and read only.
+  # No DeleteObject, DeleteObjectVersion, PutObjectRetention or
+  # BypassGovernanceRetention, so the task cannot remove or unlock a segment.
+  audit_archive_statements = var.audit_archive_bucket_arn != "" ? [
+    {
+      Sid      = "AuditArchiveList"
+      Effect   = "Allow"
+      Action   = ["s3:ListBucket"]
+      Resource = var.audit_archive_bucket_arn
+    },
+    {
+      Sid      = "AuditArchiveObjects"
+      Effect   = "Allow"
+      Action   = ["s3:GetObject", "s3:PutObject"]
+      Resource = "${var.audit_archive_bucket_arn}/*"
+    },
+  ] : []
+
+  audit_archive_runtime_environment = var.audit_archive_bucket != "" ? [
+    { name = "STORAGE_AUDIT_ARCHIVE_BUCKET", value = var.audit_archive_bucket },
   ] : []
 }
 
@@ -701,6 +724,7 @@ resource "aws_ecs_task_definition" "backend" {
           local.email_runtime_environment,
           local.self_signup_runtime_environment,
           local.object_store_runtime_environment,
+          local.audit_archive_runtime_environment,
           local.first_admin_bootstrap_runtime_environment,
           [
             { name = "CREDENTIAL_CIPHER", value = var.credential_kms_key_id != "" ? "aws_kms" : "local" },
@@ -932,6 +956,7 @@ resource "aws_ecs_task_definition" "runtime_service" {
         local.email_runtime_environment,
         local.self_signup_runtime_environment,
         local.object_store_runtime_environment,
+        local.audit_archive_runtime_environment,
         local.first_admin_bootstrap_runtime_environment,
         [
           { name = "CREDENTIAL_CIPHER", value = var.credential_kms_key_id != "" ? "aws_kms" : "local" },

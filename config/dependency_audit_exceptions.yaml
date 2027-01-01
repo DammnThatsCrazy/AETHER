@@ -5,6 +5,14 @@
 # CRITICAL advisory in production dependencies that is not listed here. Each
 # exception names the advisories, why the risk is accepted, who owns it and
 # when it expires; an expired exception fails the gate again.
+#
+# HIGH advisories are held by a ratchet: the gate fails on any high advisory
+# that `known_high` does not list, so a new one cannot land unnoticed. The list
+# is what npm audit reported on 2027-01-01, when the ratchet started. None of
+# it has been triaged or accepted; it is recorded so it can only shrink. Each
+# entry must be triaged (fixed, or moved to `exceptions` with a reason) by its
+# review_by date, after which the gate fails on it again. Remove an entry once
+# the fix lands: the gate prints entries npm no longer reports.
 # =============================================================================
 
 schema_version: 1
@@ -12,3 +20,69 @@ schema_version: 1
 # listed here until 2026-12-24, when package.json overrides moved it to 6.0.10
 # and 7.1.2. Nothing is accepted now.
 exceptions: []
+
+known_high:
+  - package: "@babel/plugin-transform-modules-systemjs"
+    advisories: [GHSA-fv7c-fp4j-7gwp]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "@xmldom/xmldom"
+    advisories: [GHSA-27p8-2357-5qqv, GHSA-2v35-w6hq-6mfw, GHSA-3px3-54cx-rmw9, GHSA-4w3w-2rp5-g8jm, GHSA-6gmq-8vp8-gcm6, GHSA-6h8r-xr42-gp59, GHSA-6mj3-qw4j-hgrw, GHSA-8344-3jmq-59r6, GHSA-93r5-fhx6-vmg9, GHSA-965w-775f-mr7g, GHSA-c7q8-3ch8-vqpv, GHSA-f6ww-3ggp-fr8h, GHSA-g53g-w8rj-fmg7, GHSA-j759-j44w-7fr8, GHSA-vr34-hp96-76pp, GHSA-w2rr-34g9-rvrj, GHSA-wh4c-j3r5-mjhp, GHSA-x4fp-j954-r2f4, GHSA-x6wf-f3px-wcqx]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "brace-expansion"
+    advisories: [GHSA-3jxr-9vmj-r5cp, GHSA-6j4f-fj2g-mc7p, GHSA-mh99-v99m-4gvg, GHSA-q2hr-2g5m-vwhr, GHSA-qhr7-859c-m2p7, GHSA-rgw5-rvv9-x895]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "browserslist"
+    advisories: [GHSA-73wf-gq98-2v4g, GHSA-c83g-rgw3-j3cx]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "compression"
+    advisories: [GHSA-vc2v-76pw-4v95]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "image-size"
+    advisories: [GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "joi"
+    advisories: [GHSA-4528-x5fx-h6hg, GHSA-6h2x-m376-mqjq, GHSA-6w3j-5fw6-r9vr, GHSA-gg4h-3hg2-grpc, GHSA-q7cg-457f-vx79, GHSA-wr44-6hxh-3jwq]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "js-yaml"
+    advisories: [GHSA-2883-xcg3-v3hh, GHSA-2xrw-5p2q-h55j, GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj, GHSA-h67p-54hq-rp68]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "node-forge"
+    advisories: [GHSA-2c5r-wgj8-9fr5, GHSA-2g46-22mc-6gwp, GHSA-2j99-9xr9-8qvj, GHSA-2vgq-wchc-25w7, GHSA-4487-j8r4-4g2f, GHSA-4642-5mcj-2rqw, GHSA-4f24-j528-49r3, GHSA-4f2g-8g52-xpr2, GHSA-525v-9gp9-w22h, GHSA-5cwg-6vw7-rj6p, GHSA-5x38-2vff-x55p, GHSA-6889-vf6x-f3g5, GHSA-6cv4-p8m7-4r25, GHSA-6jp5-wpxx-g65c, GHSA-6pgf-8pq2-6hv6, GHSA-6qrw-m8cv-hcxf, GHSA-6wvx-3r32-xmcg, GHSA-7748-3pxh-4r6r, GHSA-7v6x-962f-pq9p, GHSA-7wch-p9px-956x, GHSA-8hrf-8g6f-7xwp, GHSA-9wg5-mj3p-v49q, GHSA-c2f4-jhh5-6jxf, GHSA-c8g7-6j84-27x3, GHSA-ch2x-r546-f75q, GHSA-fmgx-xj44-xhxr, GHSA-gf9w-p28v-g2cc, GHSA-h46v-rmh6-fq4f, GHSA-h6cr-wjv9-3cpp, GHSA-hqq3-7jhf-c5jx, GHSA-hvfg-x766-5wj9, GHSA-j8rw-jp99-435v, GHSA-j9p8-jr9h-jf4f, GHSA-jc66-7q78-782g, GHSA-mvv2-m5qf-cfcc, GHSA-q5xr-2c22-5qfr, GHSA-rhr8-3pm8-cq29, GHSA-v27q-xm59-5w47, GHSA-w4xr-hqv8-ch44, GHSA-w73w-hhm4-q25p, GHSA-w9q8-q27m-pgqx, GHSA-wh4r-fjr5-fj52, GHSA-x728-49rf-gm68]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "postcss"
+    advisories: [GHSA-6g55-p6wh-862q, GHSA-fxqj-rqcc-2cmp, GHSA-qx2v-qp2m-jg93, GHSA-r28c-9q8g-f849]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "react-router"
+    advisories: [GHSA-2j2x-hqr9-3h42, GHSA-2rq8-3rm6-2w8f, GHSA-337j-9hxr-rhxg, GHSA-49rj-9fvp-4h2h, GHSA-7m2v-44vx-v55w, GHSA-84g9-w2xq-vcv6, GHSA-8wpx-2pj4-ggvx, GHSA-8x6r-g9mw-2r78, GHSA-chx6-hx7r-mcp5, GHSA-h8fp-f39c-q6mh, GHSA-mjj8-rxh9-q8f5, GHSA-qhgm-jj2j-75wj, GHSA-qwww-vcr4-c8h2, GHSA-wrjc-x8rr-h8h6, GHSA-x8j4-g9rr-8j87]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "source-map-js"
+    advisories: [GHSA-68fv-2mgg-jv7q]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "tar"
+    advisories: [GHSA-25mm-r35j-6hgm, GHSA-2h56-6pjq-xv8m, GHSA-343g-5v7x-x325, GHSA-3wwj-8j6r-q339, GHSA-4pf9-5fpx-xmr6, GHSA-5mp5-f8vr-fwgg, GHSA-5qxq-cgm8-6j7r, GHSA-5vw7-xqq4-x9hg, GHSA-6wwr-g865-f46r, GHSA-72fp-85cc-g945, GHSA-7c32-79xj-j3jp, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544, GHSA-9239-v992-p74f, GHSA-98v3-7xjr-fg83, GHSA-9hmx-4f52-v64x, GHSA-9pfw-68pj-348w, GHSA-ffhw-4r4q-5cwv, GHSA-fv35-hr65-fh5c, GHSA-gvrf-jx37-rjv5, GHSA-hjrx-998g-jwmr, GHSA-hqgx-p3r3-2cfg, GHSA-jmj2-9c5q-vw73, GHSA-mhqm-9wj8-w7r4, GHSA-mpg7-vg3p-wc3m, GHSA-p4w4-63wp-74wq, GHSA-p96f-8xj2-g85p, GHSA-ph3c-p786-j4rp, GHSA-q375-c72j-q2hj, GHSA-qm2x-gh7j-rqqf, GHSA-qv2w-fc3h-pm27, GHSA-rgjp-p5j7-w36x, GHSA-wpwg-r92p-fjjh, GHSA-xm6h-2993-3ch9]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "toml"
+    advisories: [GHSA-4qx8-w7c3-pj3p, GHSA-82x6-q7mm-w9cf, GHSA-9j65-hcg3-gc64, GHSA-9qmh-m7c6-f92p, GHSA-h895-cgqg-jf52, GHSA-v5mp-jgw5-2x6j]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "ws"
+    advisories: [GHSA-25qv-j4h4-x525, GHSA-37g9-w4hg-h9qr, GHSA-58qx-3vcg-4xpx, GHSA-8862-65x6-997w, GHSA-96hv-2xvq-fx4p, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr]
+    owner: platform
+    review_by: "2027-04-01"
+  - package: "zod"
+    advisories: [GHSA-mrhx-c7xc-m3w5]
+    owner: platform
+    review_by: "2027-04-01"

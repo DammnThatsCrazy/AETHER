@@ -857,3 +857,25 @@ variable "self_signup_enabled" {
   default     = null
   nullable    = true
 }
+
+variable "audit_archive_lock_mode" {
+  type        = string
+  description = "Object lock mode on the audit archive bucket. GOVERNANCE: a principal granted s3:BypassGovernanceRetention can still remove a segment early (the task role is not). COMPLIANCE: nobody, the account root included, can remove one before its retention ends, and the setting cannot be relaxed later; choose it only once the account and retention period are settled."
+  default     = "GOVERNANCE"
+
+  validation {
+    condition     = contains(["GOVERNANCE", "COMPLIANCE"], var.audit_archive_lock_mode)
+    error_message = "audit_archive_lock_mode must be GOVERNANCE or COMPLIANCE."
+  }
+}
+
+variable "audit_archive_retention_days" {
+  type        = number
+  description = "Days each audit archive segment stays locked. Matches the audit_log retention in services/api/governance/security/retention.py (2555 days, about 7 years)."
+  default     = 2555
+
+  validation {
+    condition     = var.audit_archive_retention_days >= 1
+    error_message = "audit_archive_retention_days must be at least 1."
+  }
+}

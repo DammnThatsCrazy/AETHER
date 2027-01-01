@@ -110,6 +110,10 @@ def _fenced(data_category: str):
     category floor keep their own gates. The section keeps its envelope shape,
     with no items and ``summary.withheld``. An unreadable fence store withholds
     the section (``fence_unavailable``).
+
+    Past the fence, the tenant's viewer rule for the category decides what this
+    viewer sees: in full, redacted, existence only, or nothing
+    (``governance/policy/viewer_rules.py``).
     """
     def wrap(fn):
         @functools.wraps(fn)
@@ -126,7 +130,15 @@ def _fenced(data_category: str):
                      "fence": verdict.fence, "data_category": data_category},
                     [],
                 )
-            return await fn(self, entity_id, tenant_id, window, *args, **kwargs)
+            from governance.policy.viewer_rules import apply_view, current_viewer, viewer_rules
+
+            view = await viewer_rules.view_for(tenant_id, data_category, current_viewer(tenant_id))
+            if view == "none":
+                # Not even computed: the viewer may not learn whether it holds anything.
+                return apply_view(_envelope(entity_id, tenant_id, fn.__name__, window, [], {}, []),
+                                  view, data_category)
+            return apply_view(await fn(self, entity_id, tenant_id, window, *args, **kwargs),
+                              view, data_category)
         guarded.fence_category = data_category  # type: ignore[attr-defined]
         return guarded
     return wrap

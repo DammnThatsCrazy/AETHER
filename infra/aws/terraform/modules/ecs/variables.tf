@@ -545,6 +545,18 @@ variable "object_store_bucket_arn" {
   default     = ""
 }
 
+variable "audit_archive_bucket" {
+  type        = string
+  description = "Audit archive bucket (object lock on), injected as STORAGE_AUDIT_ARCHIVE_BUCKET (empty string = not set; no write-once audit copy is kept)"
+  default     = ""
+}
+
+variable "audit_archive_bucket_arn" {
+  type        = string
+  description = "Audit archive bucket ARN (used for IAM policy scoping; empty string = no permissions)"
+  default     = ""
+}
+
 variable "neptune_endpoint" {
   type        = string
   description = "Neptune cluster writer endpoint (empty string = in-memory fallback)"
