@@ -46,6 +46,7 @@ async def _seed():
     for key, feed, stamp in (
         ("e1", "laptop", None), ("e2", "laptop", None),
         ("e3", "account-f1-balances", {"source_id": "financial_account:f1"}),
+        ("e4", "account-f2-balances", None),  # Stored before reports named their rights source.
     ):
         await bronze.insert(key, {
             "tenant_id": "t", "source": "agentic_observability", "source_tag": "mcp", "received_at": "2027-01-01",

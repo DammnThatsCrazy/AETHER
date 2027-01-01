@@ -77,13 +77,15 @@ async def _refusal(tenant_id: str, payload: Mapping[str, Any], rights: Any) -> O
 
 async def _financial_source_current(tenant_id: str, payload: Mapping[str, Any]) -> bool:
     """A financial report is used again only while its account or collector may still be used."""
+    from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
     from actions.agentic_observability.mcp_feed import stored_rights_source
     from ingestion.ingestion.feed_rights import current_source_rights
 
-    source = stored_rights_source(dict(payload))
-    if source is None:
+    if stored_rights_source(dict(payload)) is None:
         return True
     try:
+        accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant_id)]
+        source = stored_rights_source(dict(payload), accounts)
         return (await current_source_rights(tenant_id, source)).allowed
     except Exception as exc:  # noqa: BLE001 - not knowing is not a refusal
         raise ReadmissionUnavailable("source rights authority is unavailable") from exc

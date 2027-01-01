@@ -696,6 +696,9 @@ async def test_a_grant_governs_an_account_and_its_withdrawal_stops_reading_and_r
     # The provider is not asked either, and another account is not affected.
     assert refused["state"] == "rights_missing" and len(bridge.calls) == asked and len(reports) == 1
     assert await replay_refusal("t1", stored["payload"]) == SOURCE_RIGHTS
+    # A report from before the stamp is found through its account's feed name.
+    before = {**stored["payload"], "properties": {**stored["payload"]["properties"], "sourceRights": None}}
+    assert await replay_refusal("t1", before) == SOURCE_RIGHTS
     other = await connected()
     assert (await accounts.sync("t1", other["id"], now=NOW))["state"] == "current"
 

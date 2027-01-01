@@ -33,7 +33,7 @@ from aether_agentic.venue_reads import VENUES
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation, account_rights_source
+from actions.agentic_observability.mcp_feed import FeedSubject, MCPFeedObservation, account_feed, account_rights_source
 from graph.onchain.rpc_gateway import RPCGateway
 from ingestion.ingestion.feed_rights import current_source_rights
 from repositories.lake import BronzeRepository
@@ -441,7 +441,7 @@ async def _submit(row: dict, source: str, found: list[dict]) -> None:
     from actions.agentic_observability.routes import accept_observation
 
     # Two connected accounts can hold both sides of one trade, so each connection is its own series.
-    feed = f"account-{row['id'][:16]}-{source}"
+    feed = account_feed(row["id"], source)
     governed_by = account_rights_source(row["id"])
     corrected = await _corrected(row["tenant_id"], feed, sorted({item["record_id"] for item in found}))
     for item in found:

@@ -1,6 +1,7 @@
 """Bounded MCP reports. Feed attribution is independent of actor authority."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
@@ -122,16 +123,29 @@ def account_rights_source(connection: str) -> str:
     return f"financial_account:{connection}"
 
 
-def stored_rights_source(payload: dict) -> str | None:
-    """Which source governs a stored financial report, or None when the event is no such report."""
+def account_feed(connection: str, source: str) -> str:
+    """The feed name of one source that Aether reads from a connected account."""
+    return f"account-{connection[:16]}-{source}"
+
+
+def stored_rights_source(payload: dict, connections: Iterable[str] = ()) -> str | None:
+    """Which source governs a stored financial report, or None when the event is no such report.
+
+    ``connections`` are the tenant's connected accounts. A report from before the
+    stamp names its account only through its feed, so without them it would look
+    like a collector of the tenant's own.
+    """
     properties = payload.get("properties")
     feed = properties.get("mcpFeed") if isinstance(properties, dict) else None
     if not isinstance(feed, dict):
         return None
     stamp = properties.get("sourceRights")
     named = stamp.get("source_id") if isinstance(stamp, dict) else None
-    # Reports from before the stamp are governed by the feed they name.
-    return str(named or feed_rights_source(str(feed.get("integration_id") or "")))
+    if named:
+        return str(named)
+    name = str(feed.get("integration_id") or "")
+    account = next((item for item in connections if name.startswith(account_feed(item, ""))), None)
+    return account_rights_source(account) if account else feed_rights_source(name)
 
 
 def payload_intact(row: dict) -> bool:

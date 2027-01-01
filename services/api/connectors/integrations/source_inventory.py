@@ -134,14 +134,16 @@ async def _measurement(tenant: str) -> tuple[list[dict[str, Any]], bool]:
 
 
 async def _collectors(tenant: str) -> tuple[list[dict[str, Any]], bool]:
+    from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
     from actions.agentic_observability.mcp_feed import feed_rights_source, stored_rights_source
     from repositories.lake import BronzeRepository
 
+    accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant)]
     rows = await BronzeRepository("sdk_events").find_feed_page(tenant, limit=RECENT_ROWS)
     found: dict[str, dict[str, Any]] = {}
     for row in rows:
         payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
-        source, feed = stored_rights_source(payload), (payload.get("properties") or {}).get("mcpFeed") or {}
+        source, feed = stored_rights_source(payload, accounts), (payload.get("properties") or {}).get("mcpFeed") or {}
         name = str(feed.get("integration_id") or "")
         if not name or source != feed_rights_source(name):
             continue  # Aether read this one itself, and its connection is listed already.
