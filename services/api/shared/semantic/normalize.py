@@ -145,6 +145,7 @@ def _build(
     id_source_type: Optional[str] = None,
     action: Optional[str] = None,
     derived: Optional[bool] = None,
+    lineage: Optional[dict[str, Optional[str]]] = None,
 ) -> Optional[SemanticFact]:
     if derived is None:
         derived = bool(binding and binding.get("derived"))
@@ -165,10 +166,31 @@ def _build(
                 source_event_type=event_type,
                 provider=provider or None,
                 account_id=account_id or None,
+                **(lineage or {}),
             ),
         )
     except ValueError:
         return None
+
+
+def _feed_lineage(envelope: dict[str, Any]) -> dict[str, Any]:
+    """Provider, connection and rights source of a financial report.
+
+    Only the server's own marker makes an event a financial report; properties
+    with the same names on an ordinary SDK event name no source.
+    """
+    feed = _path(envelope, "properties.mcpFeed")
+    if envelope.get("validated_mcp_feed") is not True or not isinstance(feed, dict):
+        return {"lineage": {"event_id": _first_text(envelope, ("id", "messageId"))}}
+    return {
+        "provider": _first_text(feed, ("provider",)),
+        "lineage": {
+            "event_id": _first_text(envelope, ("id", "messageId")),
+            "connection_id": _first_text(feed, ("integration_id",)),
+            "revision": _first_text(feed, ("record_id",)),
+            "rights_source": _first_text(envelope, ("properties.sourceRights.source_id",)),
+        },
+    }
 
 
 def _sdk_actor(envelope: dict[str, Any], context: dict[str, Any]) -> SemanticActor:
@@ -227,6 +249,7 @@ def fact_from_sdk_event(envelope: dict[str, Any], *, tenant_id: Optional[str] = 
             "page_url": _first_text(context, ("page.url",)),
             "country": _first_text(context, ("location.country", "geo.country")),
         }),
+        **_feed_lineage(envelope),
     )
 
 
@@ -273,6 +296,12 @@ def fact_from_provider_event(payload: dict[str, Any]) -> Optional[SemanticFact]:
                           "acquisition_mode": context.get("acquisition_mode")}),
         provider=provider,
         account_id=account_id,
+        lineage={
+            "connection_id": _first_text(context, ("connection_id",)),
+            "event_id": _first_text(payload, ("event_id",)),
+            "revision": _first_text(payload, ("source_revision_key",)),
+            "rights_source": _first_text(payload, ("observation_envelope.rights.source_id",)),
+        },
     )
 
 

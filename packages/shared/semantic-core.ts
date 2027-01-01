@@ -109,8 +109,12 @@ export const semanticFieldIds = [
   'fact.tenant_id',
   'object.ref',
   'provenance.account_id',
+  'provenance.connection_id',
+  'provenance.event_id',
   'provenance.provider',
   'provenance.registry_version',
+  'provenance.revision',
+  'provenance.rights_source',
   'provenance.source_event_type',
   'provenance.source_record_id',
   'provenance.source_type',
@@ -150,6 +154,10 @@ export interface SemanticProvenance {
   sourceEventType: string;
   provider?: string | null;
   accountId?: string | null;
+  connectionId?: string | null;
+  eventId?: string | null;
+  revision?: string | null;
+  rightsSource?: string | null;
 }
 
 /** One canonical fact (Python twin: shared/semantic/fact.py::SemanticFact). */

@@ -151,6 +151,14 @@ SEMANTIC_FIELDS: dict[str, dict[str, str]] = {
         "dataType": "string",
         "sensitivity": "tenant_internal"
     },
+    "provenance.connection_id": {
+        "dataType": "string",
+        "sensitivity": "tenant_internal"
+    },
+    "provenance.event_id": {
+        "dataType": "string",
+        "sensitivity": "tenant_internal"
+    },
     "provenance.provider": {
         "dataType": "string",
         "sensitivity": "public"
@@ -158,6 +166,14 @@ SEMANTIC_FIELDS: dict[str, dict[str, str]] = {
     "provenance.registry_version": {
         "dataType": "string",
         "sensitivity": "public"
+    },
+    "provenance.revision": {
+        "dataType": "string",
+        "sensitivity": "tenant_internal"
+    },
+    "provenance.rights_source": {
+        "dataType": "string",
+        "sensitivity": "tenant_internal"
     },
     "provenance.source_event_type": {
         "dataType": "string",

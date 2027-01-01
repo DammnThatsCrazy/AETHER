@@ -15,6 +15,7 @@ from actions.agentic_observability import financial_accounts as accounts
 from actions.agentic_observability import financial_account_routes as routes
 from actions.agentic_observability.mcp_feed import FeedSubject
 from config.settings import settings
+from repositories.repos import _IN_MEMORY_STORES
 from shared.credentials.service import credential_service
 from shared.graph.graph import Vertex, VertexType, _InMemoryGraphBackend, get_graph_client
 
@@ -29,6 +30,8 @@ async def world(monkeypatch):
     monkeypatch.setattr(settings, "agentic_observability", replace(settings.agentic_observability, mcp_enabled=True))
     graph = get_graph_client()
     monkeypatch.setattr(graph, "_backend", _InMemoryGraphBackend())
+    # A test that erases somebody must not leave them erased for the next one.
+    _IN_MEMORY_STORES.pop("dsr_erasure_markers", None)
     for tenant in ("t1", "t2"):
         for row in await accounts.FinancialConnectionRepository().all(tenant):
             await accounts.disconnect(tenant, row["id"])

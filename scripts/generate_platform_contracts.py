@@ -4641,6 +4641,10 @@ def gen_semantic_core_ts(reg: dict) -> str:
         "  sourceEventType: string;",
         "  provider?: string | null;",
         "  accountId?: string | null;",
+        "  connectionId?: string | null;",
+        "  eventId?: string | null;",
+        "  revision?: string | null;",
+        "  rightsSource?: string | null;",
         "}",
         "",
     ]
