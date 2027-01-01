@@ -272,6 +272,8 @@ def validate_grant_classification(body: DataRightsGrantCreate) -> None:
         raise GrantClassificationError("raw_data_owner_mismatch")
     if not relationship_consistent(rel, body.connector_class):
         raise GrantClassificationError("rights_class_mismatch")
+    if body.tenant_export_allowed and body.raw_data_owner != "tenant":
+        raise GrantClassificationError("export_requires_tenant_owned_data")
     olympus_scope = body.tenant_id == OLYMPUS_SOURCE_TENANT_ID
     olympus_class = (
         rel in ("olympus_source", "internal_system") or body.connector_class == "olympus_provider"
@@ -379,6 +381,10 @@ class DataRightsService:
             consent_basis=body.consent_basis,
             subject_ref=body.subject_ref,
             source_relationship=body.source_relationship,
+            generated_output_rights=(
+                GeneratedOutputRights(tenant_license=TenantLicenseRights(export=True))
+                if body.tenant_export_allowed else None
+            ),
             granted_by_user_id=granted_by_user_id,
             granted_at=now,
             expires_at=body.expires_at,

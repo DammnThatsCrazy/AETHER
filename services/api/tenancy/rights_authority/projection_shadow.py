@@ -10,7 +10,8 @@ Each use is a :class:`ShadowUse` with its own gate (blueprint §16: rollout per
 gate, no global flip):
 
 * **projection reads** (``RIGHTS_PROJECTION_READ_ROLLOUT``): every governed 360
-  frame read, per source the tenant holds or held a grant for, ``render_insights`` to
+  frame read, every financial evidence answer, lake read and raw-record read
+  (:func:`govern_read`), per source the tenant holds or held a grant for, ``render_insights`` to
   ``tenant_internal`` for that subject. Scheduled off the request path
   (:func:`shadow_frame_read`) so the read gains no latency or failure.
 * **exports** (``RIGHTS_EXPORT_ROLLOUT``): every generated export artifact and
@@ -44,9 +45,8 @@ are counted in ``rights_projection_read_shadow``: one row per tenant, use scope
 and source, holding no subject reference. ``GET /v1/rights/projection-shadow``
 summarizes them (:func:`projection_shadow_summary`).
 
-Retention is not shadowed: the resolver's retention, deletion and survival
-values are documented placeholders until retention authority (blueprint §9)
-exists, so a comparison would only record noise.
+Retention has its own gate (``RIGHTS_RETENTION_ROLLOUT``) and its own authority:
+:mod:`tenancy.rights_authority.retention_authority`.
 """
 
 from __future__ import annotations
@@ -328,13 +328,22 @@ async def enforce_frame_read(request: Any, frame_request: Any, **kwargs: Any) ->
     _raise_if_restricted(PROJECTION_READ, result)
 
 
+def sources_named(*prefixes: str) -> Callable[[str], Awaitable[Iterable[str]]]:
+    """Only the tenant's sources under these names, for a read that knows what it draws on."""
+    async def held(tenant_id: str) -> Iterable[str]:
+        return [source for source in await _active_source_ids(tenant_id) if source.startswith(prefixes)]
+    return held
+
+
 async def govern_read(request: Any, *, scope_id: str, subject_kind: str, subject_id: str,
                       **kwargs: Any) -> None:
     """The WO-01 rights decision for a governed read other than a 360 frame.
 
     Same gate as frames (``RIGHTS_PROJECTION_READ_ROLLOUT``): ``shadow``
     schedules the decision off the request path; ``enforce`` decides before
-    the read and raises :class:`RightsRestricted`; ``off`` does nothing.
+    the read and raises :class:`RightsRestricted`; ``off`` does nothing. Pass
+    ``source_ids`` when the read knows its sources, so that a withdrawn grant
+    does not close reads that never touch that source.
     """
     mode = rollout_mode(PROJECTION_READ)
     if mode == "off":
@@ -347,15 +356,16 @@ async def govern_read(request: Any, *, scope_id: str, subject_kind: str, subject
     if mode == "enforce":
         _raise_if_restricted(PROJECTION_READ, await evaluate_projection_read(**args, **kwargs))
     else:
-        schedule_projection_read_shadow(**args)
+        schedule_projection_read_shadow(**args, **kwargs)
 
 
-async def require_governed_read(request: Any, *, scope_id: str, subject_kind: str, subject_id: str) -> None:
+async def require_governed_read(request: Any, *, scope_id: str, subject_kind: str, subject_id: str,
+                                **kwargs: Any) -> None:
     """:func:`govern_read` for a route: a refused read answers 403 ``rights_restricted``."""
     from fastapi import HTTPException
 
     try:
-        await govern_read(request, scope_id=scope_id, subject_kind=subject_kind, subject_id=subject_id)
+        await govern_read(request, scope_id=scope_id, subject_kind=subject_kind, subject_id=subject_id, **kwargs)
     except RightsRestricted as exc:
         raise HTTPException(status_code=403, detail=exc.detail()) from exc
 

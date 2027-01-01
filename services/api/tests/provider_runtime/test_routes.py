@@ -646,13 +646,16 @@ def test_raw_records_are_those_of_the_asked_connection(client, orchestrator, mon
     data = client.get("/v1/provider-connections/conn_test/raw-records").json()["data"]
     assert [row["payload"]["record_id"] for row in data["items"]] == ["a"] and data["total"] == 1
 
+    # Only this connection's own sources decide, not whatever else the tenant withdrew.
     from tenancy.rights_authority import projection_shadow as gate
 
-    async def refuse(*_args, **_kwargs):
-        raise gate.RightsRestricted("projection_read", ["provider-account:conn_test:x"], ["grant_revoked"])
+    monkeypatch.setenv(gate.PROJECTION_READ.env_var, "enforce")
+    for held, status in (("financial_feed:laptop", 200), ("provider-account:conn_test:x", 403)):
+        async def withdrawn(_tenant, held=held):
+            return [held]
 
-    monkeypatch.setattr(gate, "govern_read", refuse)
-    assert client.get("/v1/provider-connections/conn_test/raw-records").status_code == 403
+        monkeypatch.setattr(gate, "_active_source_ids", withdrawn)
+        assert client.get("/v1/provider-connections/conn_test/raw-records").status_code == status, held
 
 
 # ── Kyber admin (operator-gated, fail-closed) ───────────────────────────────

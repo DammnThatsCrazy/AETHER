@@ -907,9 +907,10 @@ async def raw_records(connection_id: str, request: Request, limit: int = 50):
     orchestrator = _get_orchestrator()
     connection = await _load_connection(orchestrator, connection_id, tenant_id)
     from repositories.lake import BronzeRepository
-    from tenancy.rights_authority.projection_shadow import require_governed_read
+    from tenancy.rights_authority.projection_shadow import require_governed_read, sources_named
 
-    await require_governed_read(request, scope_id="provider_raw_records",
+    own = sources_named(f"provider-account:{connection.connection_id}:", f"provider-stream:{connection.connection_id}:")
+    await require_governed_read(request, scope_id="provider_raw_records", source_ids=own,
                                 subject_kind="provider_connection", subject_id=connection.connection_id)
     # Only what this connection delivered: another account of the same provider has its own connection.
     rows, total = await _await_or_error(BronzeRepository("provider_records").find_connection_raw(

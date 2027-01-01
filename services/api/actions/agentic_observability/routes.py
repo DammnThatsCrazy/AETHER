@@ -27,6 +27,7 @@ from actions.agentic_observability.provenance import AgentEvidenceReference
 from ingestion.ingestion.validation import SCHEMA_VERSION
 from actions.agentic_observability.mcp_feed import (
     FeedSubject, MCPFeedObservation, delegation_context, evidence_summary, feed_rights_source, read_report,
+    account_rights_source,
 )
 from actions.agentic_observability.models import (
     AgenticObservationRecord, MCPConnectionObserved,
@@ -343,9 +344,10 @@ async def observe_agent_tool(req: AgentToolRequest, request: Request) -> Observa
 
 async def _govern_financial_read(request: Request, scope: str, subject: FeedSubject | None) -> None:
     """The rights decision for an answer built from stored financial reports, taken before they are read."""
-    from tenancy.rights_authority.projection_shadow import require_governed_read
+    from tenancy.rights_authority.projection_shadow import require_governed_read, sources_named
 
-    await require_governed_read(request, scope_id=f"financial:{scope}",
+    await require_governed_read(request, source_ids=sources_named(feed_rights_source(""), account_rights_source("")),
+                                scope_id=f"financial:{scope}",
                                 subject_kind=subject.kind if subject else "organization",
                                 subject_id=subject.id if subject else _tenant_id(request))
 

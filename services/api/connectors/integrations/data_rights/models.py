@@ -436,6 +436,8 @@ class DataRightsGrantCreate(BaseModel):
     tenant_lake_allowed: bool = False
     tenant_graph_allowed: bool = False
     tenant_insights_allowed: bool = False
+    # Recorded as generated_output_rights.tenant_license.export; only for data the tenant owns.
+    tenant_export_allowed: bool = False
     olympus_baseline_allowed: bool = False
     cross_tenant_aggregate_allowed: bool = False
     model_training_allowed: bool = False

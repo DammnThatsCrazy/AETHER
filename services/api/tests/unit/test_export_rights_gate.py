@@ -121,3 +121,28 @@ async def test_a_row_breakdown_is_never_mistaken_for_a_source(monkeypatch):
     with pytest.raises(TypeError):
         await S.enforce_export(tenant_id="t-none", export_type="consent", job_id="j", actor=None,
                                per_source={"rows": 3})
+
+
+async def test_a_grant_can_allow_export_of_the_tenants_own_data_and_only_when_asked(monkeypatch):
+    """Without a way to record it, enforce would refuse every export of every tenant with a source."""
+    from connectors.integrations.data_rights.models import DataRightsGrantCreate
+    from connectors.integrations.data_rights.service import GrantClassificationError, data_rights_service
+
+    monkeypatch.setenv(S.EXPORT.env_var, "enforce")
+    own = {"source_id": "crm", "connector_id": "csv_import", "connector_class": "tenant_import",
+           "data_category": "customer", "raw_data_owner": "tenant", "source_relationship": "organization_system",
+           "legal_basis": "contract"}
+
+    async def export(tenant, **rights):
+        await data_rights_service.create_grant(
+            DataRightsGrantCreate(tenant_id=tenant, **own, **rights), granted_by_user_id="u")
+        await S.enforce_export(job_id="j", tenant_id=tenant, export_type="audit_log", actor="u")
+
+    await export("exports-yes", tenant_export_allowed=True)
+    with pytest.raises(S.RightsRestricted):
+        await export("exports-no")
+    with pytest.raises(GrantClassificationError, match="export_requires_tenant_owned_data"):
+        await data_rights_service.create_grant(DataRightsGrantCreate(
+            tenant_id="t", tenant_export_allowed=True, **{**own, "raw_data_owner": "partner",
+            "source_relationship": "partner_feed", "connector_class": "partner_feed", "contract_id": "c"},
+        ), granted_by_user_id="u")
