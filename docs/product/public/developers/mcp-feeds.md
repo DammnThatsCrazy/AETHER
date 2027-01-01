@@ -785,6 +785,20 @@ python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --health d
 python examples/mcp/workflow.py --plan examples/mcp/fixture.plan.json --checkpoint demo.sqlite3 --backfill 2026-06-01T00:00:00Z 2026-06-02T00:00:00Z --hours 12 --recheck
 ```
 
+Aether cannot look at a collector that you run. Without more, a stopped one
+looks like a source where nothing happened. Let it say how it is doing:
+
+```bash
+python examples/mcp/workflow.py --plan PLAN --health STATE --report-health --expect-every 7200
+```
+
+`--report-health` also works with a sending `--checkpoint` run. Aether keeps
+the newest statement of each stream: state, times and counts, no rows and no
+error texts. It shows in your source list, and turns `silent` when no new
+statement arrives within `--expect-every` seconds (one day by default).
+Remove a collector you took down with
+`DELETE /v1/observability/mcp/collector-health/{integration_id}`.
+
 Health reads the local file. A nonzero exit flags failed, stale or
 behind-schedule active sources. Pause applies between windows. Read
 `rows` for the last check and `late` and `empty_windows` for cumulative

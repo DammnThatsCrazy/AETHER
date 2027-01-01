@@ -29,10 +29,10 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
-  "services/api/connectors/provider_runtime/": "sha256:cdf3bd4e06d851b3eefcbd1c5475167d14dbf932ffc366f0cface7a02005455e"
+  "services/api/connectors/provider_runtime/": "sha256:521d99d1a5e0272f5d0006922301b8c67451402d7ca2a63eca2bda596ee36c85"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
   "services/api/shared/integration_contracts/": "sha256:51c94e7bc4e7d41faf5e4498caeb39dddfebb7139c9138bc13a1ccf9f0262912"
   "services/api/shared/rate_limit/feature_gate.py": "sha256:8cc037fcab180fd9949d448f8c90d8b419faebdf056d28a4dab8e8af823dfec9"
@@ -251,7 +251,9 @@ Downstream consumers (analytics, outbox, intelligence)
 
 The pipeline honors three invariants:
 
-- **Idempotency.** Legacy raw keys remain readable. Schema v2 raw keys include
+- **Idempotency.** Legacy raw keys remain readable. A v1 record is keyed by its
+  connection, account and native id, so two accounts that reuse an id never
+  share a record. Schema v2 raw keys include
   the verified source account, object, and source revision, so a changed
   source object is retained while a duplicate revision returns the original
   Bronze lineage ID. The typed canonical Bronze/outbox transaction deduplicates
@@ -521,6 +523,14 @@ payloads — and are operator-gated.
 - Tenants and their agents read connection state and the health report through
   the governed reads (`GET /v1/governed-reads/sources[/{connection_id}]`), which
   never return the credential reference or configuration values.
+
+While the Reconciled Control Plane is on (off by default),
+`connectors/provider_runtime/control_plane.py` registers each connection with it,
+reports the connection's state on every pass, and tests a `failed` connection again
+for an approved ChangeSet. This runtime keeps the credentials and every state move.
+
+`GET /v1/provider-connections/{connection_id}/raw-records` returns only the records
+that connection delivered, as a governed read on that connection's own sources.
 
 ## Limits & follow-on
 

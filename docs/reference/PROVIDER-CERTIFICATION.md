@@ -15,7 +15,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 10
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:cdf3bd4e06d851b3eefcbd1c5475167d14dbf932ffc366f0cface7a02005455e"
+  "services/api/connectors/provider_runtime/": "sha256:521d99d1a5e0272f5d0006922301b8c67451402d7ca2a63eca2bda596ee36c85"
   "services/api/connectors/providers/routes.py": "sha256:e932f5e18377d1c7b2f213fa288042abf26b554d318d8adceb89c70909386b18"
   "services/api/shared/certification/readiness.py": "sha256:313478219b358e356847b4468b6e174620950dd12b90eeb68ab03856556bda6d"
   "services/api/shared/integration_contracts/certification.py": "sha256:2969b5f1176212f462882a7361fcdeebdaf13a390148eba0626c459451fdf101"

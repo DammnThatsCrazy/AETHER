@@ -59,6 +59,7 @@ permitted uses. Field names below match `models.py`.
 | `tenant_lake_allowed` | boolean | May data be written to the tenant lake? (default `false`) |
 | `tenant_graph_allowed` | boolean | May data produce edges in the tenant graph? (default `false`) |
 | `tenant_insights_allowed` | boolean | May data feed tenant-scoped insights/computation? (default `false`) |
+| `tenant_export_allowed` | boolean, create only | May the tenant take this data out in exports? (default `false`). Stored as `generated_output_rights.tenant_license.export` and accepted only when `raw_data_owner` is `tenant`. Under `RIGHTS_EXPORT_ROLLOUT=enforce` a tenant with any source that lacks it cannot export |
 | `olympus_baseline_allowed` | boolean | May data enter the Olympus shared baseline? (default `false`) |
 | `cross_tenant_aggregate_allowed` | boolean | May data be used in cross-tenant aggregates? (default `false`) |
 | `model_training_allowed` | boolean | May data be used for model training? (default `false`) |
@@ -91,7 +92,9 @@ Tenant admins create `personal_account` and `organization_system` grants through
 `DataRightsGrantRepository` persists canonical grants in the migration-owned
 `data_rights_grants` table and creation/revocation events in
 `data_rights_grant_events`; each lifecycle update writes its event in the same
-database transaction. Tenant-scoped reads and revocations include the tenant
+database transaction. Every revoke also lists the clean-up work the grant leaves
+behind in `rights_impacts`, whichever route revoked it. Listing it deletes
+nothing. Tenant-scoped reads and revocations include the tenant
 key in repository queries. Local development and unit tests retain an isolated
 in-memory store. Provider raw admission in staging/production checks that the
 database and required migration schema are available; any missing schema or
@@ -259,6 +262,7 @@ the following defaults apply automatically:
 | `tenant_lake_allowed` | `true` | Tenant explicitly submitted this data to the lake |
 | `tenant_graph_allowed` | `true` | Graph edges within tenant graph only |
 | `tenant_insights_allowed` | `true` | Tenant-scoped insights over its own data |
+| `tenant_export_allowed` | `false` | Exports need an explicit choice, also for the tenant's own data |
 | `olympus_baseline_allowed` | `false` | Tenant data stays in tenant partition |
 | `cross_tenant_aggregate_allowed` | `false` | No cross-tenant aggregation by default |
 | `model_training_allowed` | `false` | Training rights require explicit opt-in |

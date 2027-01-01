@@ -181,9 +181,25 @@ an asynchronous RCP request path instead of bypassing the plane.
 
 **Boundary.** The request is not a publish: `SDKConfigService` still owns the
 actual manifest write and its `rollout_percentage`, request execution/rollout
-projection remains open, and Provider Runtime changes are not converged.
+projection remains open. Provider connections converged later, see the next section.
 Program C stays unsatisfied in the readiness record; no staging/production
 activation is claimed.
+
+---
+
+## Consuming lane — Provider Runtime (provider connections)
+
+| Deliverable | Evidence |
+|---|---|
+| Every provider connection is registered and admitted before a pass, in batches, without reading credentials | `provider_runtime/control_plane.py` `register_missing_connections`; `test_provider_connections.py` |
+| Desired beside observed state per connection; a state only a person can clear becomes an ActionRequired, a connection switched off on purpose is no drift | `connection_evidence`; `test_provider_connections.py` |
+| A `failed` connection with a credential is tested again through an approved `provider_runtime_change`, by the runtime's own orchestrator | `ConnectionRecovery`; `test_provider_connections.py` |
+| The sweep reads every registration, and drift that persists is planned once | `scheduler.py`; `test_scheduler.py` |
+
+**Boundary.** The dependency runs one way: the plane never imports the Provider
+Runtime, which keeps every credential and state move. Everything stays behind the
+plane's flags and activation state, which are off. Staging enablement, credential
+rotation and certification are not done here.
 
 ---
 

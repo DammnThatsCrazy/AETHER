@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:4dfa93098a1a7cf46e6aef4fe9568dc40d9a2e0fb535d8ce27a7699f62b5906a"
+  "services/api/actions/": "sha256:7189fb825a4b3327336c7bd1f395ff1489259f0ababe8bba4ba52d04e2728127"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:181e9055b93ce217e28916c06aeefe0e83aff6f7ad9b794d7f8cdef7b25f208d"
-  "services/api/governance/": "sha256:5b7b7e946d2af08de799ffce3708ff90b760874cf4a6e32644c214e1c486cb0d"
-  "services/api/graph/": "sha256:36a2a17dee9f8e80fcf760abe8f0620c03b3e638337237f10694e6888fd7abda"
+  "services/api/connectors/": "sha256:f98d9b03942180051c3030bc08b7237f263a0ddc0f3fa74c473f79ffc4ec6219"
+  "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
+  "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
-  "services/api/ingestion/": "sha256:b395265932d5dd89e3c9f1c8515e24d4f6aa5cad969c59bf36261fe66c9677c2"
-  "services/api/intelligence/": "sha256:11e141c1c816bba468705bd34234a41a483618db4d63b5eea0315cb4c5eeafd9"
+  "services/api/ingestion/": "sha256:f7ba3921f54fa5db9f2cb6627de33f3a90dd3fc4ec80842ce9dea72742d628f9"
+  "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:8c29d4ab5996879d85b1faffbe023a032bf2866c239ed1f11ba00844d8306c1a"
-  "services/api/value/": "sha256:6da0024527d5d9153e1fdade59b64349704930b0c33c9c7ff0ca965370832a3d"
-  "services/api/workers/": "sha256:1ef605dddfc57791bcc5dae6e5c0b05c5b246694f9f789c7bcfdfe4f46e5ca87"
+  "services/api/tenancy/": "sha256:7a20d4f40fa9d5eb25d9b6448906a07323622e5e0b9a3d814a02a95495f88102"
+  "services/api/value/": "sha256:86f4ccee83e36417b2bbac1f3dfbbc1c21118fd3d9ba2a517a772d421d2b0766"
+  "services/api/workers/": "sha256:cae8d3408d7c84909cb56247b74573818afbfd7524bed72483d47e3fde1ae8b5"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -932,7 +932,10 @@ provider's connector policy must not cover its other products.
 
 ## Source operations (Kyber operator)
 
-All routes are under `/v1/admin/kyber/connectors` and refuse tenants.
+All routes are under `/v1/admin/kyber/connectors` and refuse tenants. They are always mounted, also while
+the connector switches are off. With operator authorization enforced, `/sources*` needs
+`kyber.reconciled_control.read`, reading rules and keys needs `kyber.policy.read`, and adding or closing
+one needs `kyber.source_authority.manage` with a fresh step-up.
 
 | Method | Path | Description |
 |---|---|---|
@@ -1963,9 +1966,9 @@ credential slot must be ACTIVE, entitlement must approve).
 |--------|----------|-------------|
 | POST | `/v1/lake/ingest` | Ingest provider data into Bronze tier (batch, source-tagged) |
 | POST | `/v1/lake/rollback` | Roll back the authenticated tenant's records by source_tag across specified tiers; refuses over 10,000 matching rows before deleting |
-| GET | `/v1/lake/audit/{domain}/{source_tag}` | Query the authenticated tenant's Bronze records for a source_tag |
+| GET | `/v1/lake/audit/{domain}/{source_tag}` | Query the authenticated tenant's Bronze records for a source_tag. A governed read under `RIGHTS_PROJECTION_READ_ROLLOUT` |
 | POST | `/v1/lake/materialize` | Write Gold metric/feature/highlight |
-| GET | `/v1/lake/gold/{domain}/{entity_id}` | Query Gold metrics for an entity |
+| GET | `/v1/lake/gold/{domain}/{entity_id}` | Query Gold metrics for an entity. A governed read under `RIGHTS_PROJECTION_READ_ROLLOUT` |
 | GET | `/v1/lake/quality/{domain}` | Run data quality checks on a domain's Bronze tier |
 | POST | `/v1/lake/promote` | Promote a source_tag's Silver records into Gold (`admin`) |
 | GET | `/v1/lake/status` | Record counts per domain per tier |
@@ -6085,6 +6088,8 @@ number of outbox rows written. The relay and Silver projection run later.
 | GET | `/v1/observability/mcp/observations/{observation_id}` | Inspect a tenant-scoped report, current access, dated delegation context and an optional predecessor |
 | POST | `/v1/observability/mcp/intelligence` | Requires `read` and excludes delegated MCP OAuth. Returns bounded evidence for a subject, two subjects, a market or a receipt |
 | POST | `/v1/observability/mcp/observations` | Queue a mapped financial feed record from an approved reader |
+| POST | `/v1/observability/mcp/collector-health` | `write`. What a collector at the tenant says about itself: up to 50 `streams` with state, `checked_at`, pause and failure counts, plus `expected_every_seconds`. Only the newest statement per stream is kept, at most 1,000 streams. It is shown in the source inventory and decides nothing. 422 for a `checked_at` in the future |
+| DELETE | `/v1/observability/mcp/collector-health/{integration_id}` | `write`. Remove the statements of a collector that was taken down. Its reports stay |
 | GET | `/v1/observability/financial-accounts` | `read`. Accounts Aether reads for the tenant, the supported providers and `schedule_enabled`. Never a key |
 | POST | `/v1/observability/financial-accounts` | `admin`. Connect an account. 422 when the key can trade or move money, 409 when the provider cannot say and `read_only_confirmed` is missing |
 | PATCH | `/v1/observability/financial-accounts/{connection_id}` | `admin`. Pause, resume or replace the key. 409 when the new values name another account |
@@ -6310,10 +6315,10 @@ Feature-flagged (`AETHER_CONNECTOR_DATA_RIGHTS_ENABLED`). Tenant API key require
 | GET | `/v1/integrations/data-rights` | List data rights grants for caller's tenant |
 | POST | `/v1/integrations/data-rights/grants` | Create a tenant-source grant; `source_relationship` (`personal_account` or `organization_system`) and a matching `raw_data_owner` are required |
 | GET | `/v1/integrations/data-rights/grants/{grant_id}` | Get one grant |
-| POST | `/v1/integrations/data-rights/grants/{grant_id}/revoke` | Revoke a grant (immediate denial) |
+| POST | `/v1/integrations/data-rights/grants/{grant_id}/revoke` | Revoke a grant (immediate denial). Also lists the clean-up work the grant leaves behind |
 | POST | `/v1/integrations/data-rights/policy-check` | Run a named policy check against a grant |
 
-All permission fields default to false, including tenant-lake, tenant-graph, and tenant-insights uses. A create request must explicitly grant each intended use. Grant records and append-only create/revoke lifecycle events persist through the canonical tenant-scoped rights repository; tenant grant reads and revocations are scoped in the repository itself. This persistence does not change feature-flag defaults or enable provider ingestion.
+All permission fields default to false, including tenant-lake, tenant-graph, and tenant-insights uses. A create request must explicitly grant each intended use. `tenant_export_allowed` records that the data may leave in exports (`generated_output_rights.tenant_license.export`) and is accepted only with `raw_data_owner: tenant`; otherwise the request returns 400 `export_requires_tenant_owned_data`. Grant records and append-only create/revoke lifecycle events persist through the canonical tenant-scoped rights repository; tenant grant reads and revocations are scoped in the repository itself. This persistence does not change feature-flag defaults or enable provider ingestion.
 
 Every grant carries a `source_relationship` (legacy rows read `unclassified` and cannot be created). The tenant route accepts only `personal_account` and `organization_system`: any operator relationship (`partner_feed`, `olympus_source`, `public_reference`, `internal_system`) returns 403, the reserved `olympus` scope is refused, and a failed classification (`raw_data_owner` not matching the relationship, a `connector_class` incompatible with it, `personal_account` without a subject and consent basis) returns 400. The relationship is descriptive and can only deny; it never authorizes use.
 
@@ -6672,7 +6677,7 @@ gate as the ingestion/webhook connector routes). Tenant API key required.
 |--------|------|-------------|
 | GET | `/v1/integration-catalog` | Every connectable manifest as a flat entry (identity key, display name, `experience_category`, readiness state/rank/level, auth, sync, data outputs) in stable experience-grouping order; deferred bureaus (enabled-nowhere) are excluded. |
 | GET | `/v1/tenant-integrations` | The tenant's configured connectors with connection facts (`enabled` / `secret_configured` / `sync_status` / `last_synced_at`) plus the manifest's catalog readiness. |
-| GET | `/v1/tenant-integrations/sources` | Every source of the tenant in one list, whichever system connected it: native connectors, provider connections, financial accounts, measurement connectors, server feeds and collectors the tenant runs itself. Each connection keeps its own entry with accounts, `hosting` (`aether` or `tenant`) and recorded rights. A system that could not be read is named in `unavailable`. |
+| GET | `/v1/tenant-integrations/sources` | Every source of the tenant in one list, whichever system connected it: native connectors, provider connections, financial accounts, measurement connectors, payment rails, AI visibility sources, label feeds, websites and apps with the SDK, server feeds and collectors the tenant runs itself. Each connection keeps its own entry with accounts, `hosting` (`aether` or `tenant`) and recorded rights. `systems` names each system with `status` `read` or `unavailable`. A collector that reports its health shows it per stream, and reads `silent` once a statement is overdue. |
 | GET | `/v1/tenant-integrations/source-authority` | Which source's value stands for one object (`object_kind`, `object_id`, optional `as_of` with time zone and `environment_id`). `standing` is `reported` (one independent upstream), `corroborated` (two or more), `verified` or `disputed`; a disputed answer has no value. |
 | GET | `/v1/tenant-integrations/{integration_id}` | One tenant integration (404 unless the tenant has a stored record for it). |
 | GET | `/v1/integration-readiness` | Catalog-level readiness matrix reusing the `CredentialReadiness` ladder + `readiness_rank` (single source). |
@@ -6810,9 +6815,10 @@ Tenant connection lifecycle (`/v1/provider-connections/*`, API key + tenant requ
   (state, readiness, last sync/webhook, rate-limit, error signals).
 - `GET /v1/provider-connections/{connection_id}/raw-records` — read raw provider
   records from the Bronze `provider_records` store after checking connection
-  ownership. Results are filtered by tenant and provider identity because Bronze
-  currently stores these rows at that granularity; this endpoint does not run
-  replay or filter by individual connection/account.
+  ownership. Only records this connection delivered are returned, so another
+  account of the same provider never appears. The read is a governed read decided
+  on the sources of this connection (see **Enforce** under the rights gates). It
+  does not run replay.
 
 Kyber operator surface (`/v1/admin/kyber/provider-connections/*`, operator scope,
 fail-closed):
@@ -7641,10 +7647,12 @@ the restricting reason codes, from `rights_projection_read_shadow` (one row per
 tenant, surface and source; no subject references).
 
 Exports use the same ladder under their own gate, `RIGHTS_EXPORT_ROLLOUT`
-(default `off`; staging `shadow`). Each generated export artifact records, inside
-the export job, one decision per source the exporter reports in its per-source
-breakdown (else per active source): `export` to `tenant_export`, artifact
-`export:{artifact_id}`. The artifact is unchanged. The summary reports each use
+(default `off`; staging `shadow`). Each generated export artifact, and each route
+that hands data out (downloads, CSV and PDF files, evidence packs, shared case
+files), records one decision per source the tenant holds or held a grant for:
+`export` to `tenant_export`. An exporter's per-source row counts are not rights
+sources and are never decided on. `export` is allowed only by a grant created with
+`tenant_export_allowed`. In `shadow` nothing else changes. The summary reports each use
 under `by_use` and each gate under `modes`; export rows have scope
 `export:{export_type}`.
 
@@ -7655,10 +7663,13 @@ refs) instead of a placeholder: the blueprint §9 precedence over the stored
 authorities that exist (an active legal hold, the source grant's state and its
 own `retention_authority` / `termination_authority`, and the storage policy
 when the artifact class is a storage resource type), falling back to the
-retention-safe platform default (`preserve`). Levels with no stored authority
-yet (legal prohibition, contract, source license, tenant rights profile, event
-retention class) are never invented. In `shadow` the storage retention sweep
-records the decision per scope in its report (`retention_authority`: decisions,
+retention-safe platform default (`preserve`). Stored events are decided per source
+and per event retention class: while the class's window runs the event stays, so a
+`financial_7y` event outlives a shorter storage window, and the grant of one source
+never keeps or releases the events of another. A packed object goes only as a whole,
+so one event that must stay keeps it. Levels with no stored authority yet (legal
+prohibition, contract, source license, tenant rights profile) are never invented.
+In `shadow` the storage retention sweep records the decision per scope in its report (`retention_authority`: decisions,
 `would_block`, bases); in `enforce` it also skips a removal the decision does
 not allow, and an unavailable decision blocks (fail closed).
 
@@ -7681,6 +7692,15 @@ data leaves, and fail closed:
   `record:entity_record` / `record:relationship_record`) before any section,
   lineage, delegation or attribution read; a `403` from any section's frame
   also refuses the whole Record, never one degraded section.
+- Financial evidence (`POST /v1/observability/mcp/intelligence`,
+  `GET /v1/observability/mcp/observations/{id}`), lake reads and the raw records of
+  a provider connection are decided before they are read. Financial evidence is
+  decided only on financial sources, and raw records only on the sources of that
+  connection, so a grant withdrawn elsewhere does not close them.
+- A route that hands data out is decided before it answers, downloads included: an
+  artifact made while a grant was active answers `403 rights_restricted` once the
+  grant no longer allows it. Someone outside the workspace (a shared case file or
+  shared orders) gets the same answer as for an item that does not exist.
 - An export is decided after the artifact is generated and before it is
   written. A restricted export fails the `export.generate` job with error
   `rights_restricted` (result carries the same detail); no artifact is stored.
@@ -7701,6 +7721,9 @@ The pipeline loads the grant by id and refuses any unknown or cross-tenant
 grant (`RevocationError` → `404`) before a single decision/impact row is
 recorded. Response: `APIResponse.data` = the revocation summary (decisions
 denied, impacts cascaded/queued, pending remediation).
+
+Revoking a grant through any other route lists the same clean-up work. Clean-up rows
+that have moved past `pending` are not reset by a second run.
 
 ## Reconciled Control Plane (operator surface, v8.12.0, flag-gated)
 

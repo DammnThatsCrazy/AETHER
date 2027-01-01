@@ -14,7 +14,7 @@ estimated_read_minutes: 5
 toc_depth: 3
 source_hashes:
   "services/api/intelligence/intelligence/decision_models.py": "sha256:2009bb35ad702c39966fc04bf37bba675ebf6f60f3031cb00f267d3e6d14c64f"
-  "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
+  "services/api/intelligence/intelligence/routes.py": "sha256:b0aef720c1540b84b86a37f8e3f8e193e1fc0d985c4e186ec04154001e6382b1"
 ---
 # Playbooks
 

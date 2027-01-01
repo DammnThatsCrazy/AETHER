@@ -1,7 +1,7 @@
 # Feature readiness record — see config/readiness/schema.json.
 # Program A+B plus the first Program C slice of the Post-734 Reconciled Control
 # Plane plan: reconciled authority map, durable production activation authority
-# and scheduler runtime convergence. SDK manifest/Provider Runtime convergence,
+# and scheduler runtime convergence, and provider connections. SDK manifest convergence,
 # recovery, operator actions, security/scale/staging proof and staged activation
 # (Programs C-G remainder) remain repository work and are listed explicitly —
 # this record does not claim a production-ready control plane.
@@ -36,7 +36,7 @@ repository_ceiling:
   type: CODE_COMPLETE
   achieved: true
 remaining_after_ceiling:
-  - Program C — SDK request execution/rollout projection and Provider Runtime convergence through RCP DesiredState/ChangeSet/Rollout; scheduler gate + async SDK request intake landed
+  - Program C — SDK request execution/rollout projection through RCP DesiredState/ChangeSet/Rollout and scheduler observation of site installs; scheduler gate, async SDK request intake and provider connection convergence landed
   - Program D — recovery, continuity and reconciliation after interruption
   - Program E — read model and operator command surface
   - Program F — security, scale and credentialed staging proof
@@ -88,18 +88,22 @@ implementation:
     rationale: >-
       The scheduler now consumes the durable effective activation decision and
       an RCP-enabled SDK manifest request records a planned ChangeSet plus a
-      stage-zero rollout instead of publishing directly. SDKConfigService still
-      owns the actual publish and its rollout_percentage, request execution is
-      not wired, and Provider Runtime remains a declarative actuator; the
+      stage-zero rollout instead of publishing directly. Provider connections
+      are registered and admitted, observed on each pass, and a failed one is
+      tested again through an approved ChangeSet. SDKConfigService still owns the
+      actual publish and its rollout_percentage, SDK request execution is not
+      wired and site installs are not observed by the scheduler; the
       no-parallel-authority requirement is not yet met.
     evidence:
     - services/api/connectors/managed_integrations/activation.py
     - services/api/connectors/managed_integrations/scheduler.py
     - services/api/ingestion/sdk_config/rcp_requests.py
+    - services/api/connectors/provider_runtime/control_plane.py
+    - tests/unit/reconciled_control/test_provider_connections.py
     - tests/unit/reconciled_control/test_scheduler.py
     - tests/unit/reconciled_control/test_sdk_manifest_requests.py
   remaining_work:
-  - Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; converge Provider Runtime
+  - Program C — execute SDK manifest requests through the RCP rollout and project delivery state back to SDKConfigService; observe site installs in the scheduler
   - Program D — recovery, continuity and interruption reconciliation
   - Program E — operator command surface for governed transitions
   - Program F — security/scale review and credentialed staging proof
@@ -181,7 +185,7 @@ confidence:
   evidence_gaps:
   - No credentialed staging/production evidence.
   - The Postgres transition path is migration- and parity-checked, but no live local database test exercised concurrent CAS writers.
-  - The scheduler consumes effective activation and SDK manifest requests are planned through RCP, but request execution/rollout projection and Provider Runtime changes still bypass RCP (remaining Program C).
+  - The scheduler consumes effective activation and SDK manifest requests are planned through RCP, but SDK request execution/rollout projection still bypasses RCP (remaining Program C).
 release_profiles:
   local:
     participation: required

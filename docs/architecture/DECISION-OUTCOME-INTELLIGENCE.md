@@ -22,7 +22,7 @@ source_hashes:
   "services/api/intelligence/intelligence/outcome_ledger.py": "sha256:dd5db767c304ca1a41d3384f84b56974e49ee96e8f9e750fe3f6fdf1dd19a91a"
   "services/api/intelligence/intelligence/recommendation_families.py": "sha256:1d4ef3823c50ca7cd13617c779fb0c83266dd9d57f1b61e4f819f8c820b5bb6a"
   "services/api/intelligence/intelligence/repositories.py": "sha256:89fc229eeb1b7dd12ced0bc8cc50ab8413277a2ca0e2d8e396b8c088f07c3e07"
-  "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
+  "services/api/intelligence/intelligence/routes.py": "sha256:b0aef720c1540b84b86a37f8e3f8e193e1fc0d985c4e186ec04154001e6382b1"
 ---
 # Decision & Outcome Intelligence
 

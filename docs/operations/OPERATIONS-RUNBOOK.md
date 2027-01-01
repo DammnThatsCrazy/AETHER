@@ -58,18 +58,18 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
-  "services/api/connectors/provider_runtime/": "sha256:cdf3bd4e06d851b3eefcbd1c5475167d14dbf932ffc366f0cface7a02005455e"
+  "services/api/connectors/provider_runtime/": "sha256:521d99d1a5e0272f5d0006922301b8c67451402d7ca2a63eca2bda596ee36c85"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
   "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:19298353ed250633350fb16bfed920d930465fb6c837ccdf1cd6f171b2e774e3"
-  "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
+  "services/api/main.py": "sha256:701142951b1ac8ebd8c5da478a88c5515706557c884906162446006324d159ac"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
   "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
-  "services/api/workers/runtime/specs.py": "sha256:5d64d21ed4ed7d168a41a6e5501f99c60226c4f60bedd25c1e1f5fe282f42f7d"
+  "services/api/workers/runtime/specs.py": "sha256:837912206d8908ba1289953500db0d01f21baf03d5e7338655cd4ac36eab7729"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -1133,8 +1133,14 @@ for events already recorded.
 
 - `GET /v1/admin/kyber/connectors/sources?tenant_id=` lists every source of one
   tenant with its connections, accounts and recorded rights. Without a tenant it
-  lists the sources Olympus runs for itself. A system that could not be read is
-  named under `unavailable`, never shown as empty.
+  lists the sources Olympus runs for itself. A system that could not be read has
+  the status `unavailable` under `systems`, never shown as empty.
+- These routes are mounted without the connector switches. Once operator
+  authorization is enforced, an operator without the named capability gets `403`,
+  and changing a rule or key needs a fresh step-up.
+- A collector the tenant runs can say how it is doing. `silent` means its own
+  statement is overdue, `failing` that its last reads failed, `paused` that someone
+  paused it there. Aether cannot restart it: tell the tenant.
 - `GET /v1/admin/kyber/connectors/sources/reconciliation?tenant_id=&hours=24`
   compares delivered evidence with the semantic facts made from it and changes
   nothing. `facts_missing` should be 0. To store missing facts, run
@@ -1156,7 +1162,8 @@ for events already recorded.
 - `?as_of=` on `/sources` answers from daily snapshots. They exist from the day
   `AETHER_SOURCE_SNAPSHOTS_ENABLED` was turned on and are never filled in later.
   A day on which one system could not be read is tried again each hour and
-  otherwise left out, so a broken store never looks like removed sources.
+  otherwise left out, so a broken store never looks like removed sources. A
+  workspace that removed its last source keeps an empty day from then on.
 
 ## Ingestion Funnel Observability & SDK Version Tiers (WS-E)
 

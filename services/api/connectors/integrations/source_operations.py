@@ -248,8 +248,8 @@ async def capture(tenant: str, *, now: Optional[datetime] = None) -> bool:
     found = await source_inventory(tenant)
     if any(system["status"] != "read" for system in found["systems"].values()):
         return False  # Tried again on the next pass, so a store that was down never looks like removed sources.
-    if not found["items"]:
-        return False
+    if not found["items"] and not await repository.find_many(filters={"tenant_id": tenant}, limit=1):
+        return False  # Never had a source. Once it had one, an empty day is kept, or removed sources would still show.
     await repository.insert(key, {
         "tenant_id": tenant, "taken_at": now.isoformat(), "complete": found["complete"], "systems": found["systems"],
         "items": [{name: value for name, value in item.items() if name != "label"} for item in found["items"]]})

@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:5dba95c70cb716d596d3b4210fb4e6213510aac92bf5e4687e51cfbd1726b2b8"
+  "config/storage_policies.yaml": "sha256:37a522c43cd07623d2e05ec46ed56ec3109053368b7fb12676dbfad0efc1daf4"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:1738b9c6391dc8890a6766e09ecd479c3b2b703933790200ba818d503e34dcca"
@@ -82,7 +82,7 @@ source_hashes:
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/lake.py": "sha256:9199ba9ed85f4de7c4cc9edd5038bbfeee08c29995cc4e8f031f5e3101391e67"
+  "services/api/repositories/lake.py": "sha256:3d0b1519ee680daf4a5eb21dd5ec9361c1a1e9b0c5c424017536d14f570e9964"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -197,6 +197,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `web3_campaign_policies` | `Web3PolicyRepository` | One row per tenant: the on-chain actions that count for its campaigns, the check interval and the last result |
 | `financial_connections` | `FinancialConnectionRepository` | Accounts Aether reads for a tenant: provider, owner, progress and gaps per source. The key is in the credential store, never here |
 | `source_inventory_snapshots` | `SourceSnapshotRepository` | The source inventory of one workspace on one day, without labels. Kept for 400 days, erased with the workspace |
+| `collector_health` | `CollectorHealthRepository` | The newest statement of each collector stream the tenant runs: state, times and counts. Erased with the workspace |
 | `agent_world_recipes` | `WorldRecipeRepository` | Saved Parallel Worlds questions and their period: no answer and no user ID |
 | `governance_choice_people_rules` | `PeopleRuleRepository` | One row per tenant: how far Choice 360 may show people and the smallest group it may name |
 | `governance_decisions` | `GovernanceRepository` | Governance service |
@@ -729,6 +730,7 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   Rows stored before it keep their key.
 - `20270104_source_operations` creates `source_inventory_snapshots`, gives equivalence keys a start and an
   end, and indexes the graph mutation ledger by source event.
+- `20270105_collector_health` creates `collector_health`, what a collector at the tenant says about itself.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

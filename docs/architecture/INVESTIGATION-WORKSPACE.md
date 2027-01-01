@@ -14,7 +14,7 @@ estimated_read_minutes: 5
 toc_depth: 3
 source_hashes:
   "services/api/intelligence/intelligence/investigations.py": "sha256:3369a68e9650eedefd7709a2e2ff91e2294d3dabe50cf38659a6309365bef517"
-  "services/api/intelligence/intelligence/routes.py": "sha256:95e488553dc4ca3a06a3a0becc68522e74a09179d43a2d44b218ccf84c9ec6ed"
+  "services/api/intelligence/intelligence/routes.py": "sha256:b0aef720c1540b84b86a37f8e3f8e193e1fc0d985c4e186ec04154001e6382b1"
 ---
 # Investigation Workspace
 

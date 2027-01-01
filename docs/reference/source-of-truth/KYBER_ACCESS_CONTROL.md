@@ -61,6 +61,7 @@ an unknown id fails at load (see §5).
 | Incidents | `kyber.incident.read`, `kyber.incident.manage`, `kyber.incident.close` |
 | Command plane | `kyber.command.retry`, `kyber.command.requeue`, `kyber.command.replay`, `kyber.command.recompute`, `kyber.command.rebuild`, `kyber.command.pause`, `kyber.command.rollback`, `kyber.command.kill_switch` |
 | Exports & governance | `kyber.export.create`, `kyber.audit.read`, `kyber.policy.read` |
+| Source authority | `kyber.source_authority.manage` (action class 4, held by `founder_operator`, `emergency_root` and `cto_engineering_command`; the platform agent cannot hold it) |
 | Platform agent | `kyber.agent.approve`, `kyber.agent.manage` (owner only; the agent can hold neither) |
 | Workforce administration | `kyber.device.approve`, `kyber.workforce.manage`, `kyber.role.manage`, `kyber.workforce.self.read` |
 

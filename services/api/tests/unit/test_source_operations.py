@@ -203,3 +203,18 @@ async def test_the_daily_pass_skips_closed_workspaces_drops_old_days_and_survive
     assert await operations.capture_all(NOW) == 2  # the workspace and Olympus
     assert seen == ["broken", "olympus", "t"]
     assert await operations.snapshot_days("t") == [NOW.isoformat()]
+
+
+async def test_a_day_after_the_last_source_was_removed_shows_none(monkeypatch):
+    from connectors.integrations import source_inventory
+
+    await _seed()
+    assert await operations.capture("t", now=NOW)
+
+    async def nothing(_tenant):
+        return [], False
+
+    monkeypatch.setattr(source_inventory, "SYSTEMS", dict.fromkeys(source_inventory.SYSTEMS, nothing))
+    assert await operations.capture("t", now=NOW + timedelta(days=1))
+    assert (await operations.inventory_as_of("t", NOW + timedelta(days=1)))["count"] == 0
+    assert not await operations.capture("never-had-one", now=NOW)

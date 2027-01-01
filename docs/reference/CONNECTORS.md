@@ -35,7 +35,7 @@ Aether event envelope.
 | Flag | Effect |
 | --- | --- |
 | `AETHER_CONNECTORS_ENABLED` | Mounts `/v1/integrations/connectors/*` |
-| `KYBER_CONNECTOR_HEALTH_ENABLED` | Mounts `/v1/admin/kyber/connectors/*` (aggregate) |
+| `KYBER_CONNECTOR_HEALTH_ENABLED` | Mounts connector health under `/v1/admin/kyber/connectors/*` (aggregate). `/sources*` and `/source-authority/*` need no flag |
 
 Per-connector enablement is **per-tenant config** (also off by default). Provider
 credentials are required only when a connector is enabled for a tenant.

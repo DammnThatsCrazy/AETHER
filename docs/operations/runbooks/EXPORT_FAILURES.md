@@ -12,8 +12,8 @@ toc_depth: 2
 source_files: [services/api/ingestion/export/service.py, services/api/ingestion/export/routes.py, services/api/repositories/artifacts.py, services/api/governance/security/export_governance.py]
 source_hashes:
   "services/api/governance/security/export_governance.py": "sha256:51fd9d785bdc2169eca5004ca48ded372fa4ddc6c2b4deb2fc4a772bae96ca8e"
-  "services/api/ingestion/export/routes.py": "sha256:64d67884ee3d0bad75f1c54a51e7145bf8012e1303b0313c3de48fa18fc0d9a7"
-  "services/api/ingestion/export/service.py": "sha256:4af999f68b992cc1414dea50bb9765be763f105bfee76bfef35be663d1b0edf9"
+  "services/api/ingestion/export/routes.py": "sha256:3995128e8e6b11be2b364d0929c95ceda969211417749af61f4ee6514398d52b"
+  "services/api/ingestion/export/service.py": "sha256:de72a2071f7f209c8b9f6375c07fd194c0b7b6ec81ea4007e8882d2b5e906a75"
   "services/api/repositories/artifacts.py": "sha256:5dc3ac07e04abfbcaae88bcec626252c8f90e66ebc8ebd060d5c21824d04fa89"
 ---
 
@@ -147,7 +147,13 @@ unavailable, fails the job with error `rights_restricted`; the job result names
 `restricted_sources` and `reason_codes`, and no artifact exists. This is the
 rights authority working, not an export fault: fix the source's grant (or wait
 for the resolver to recover), then request the export again. Do not switch the
-gate back to `shadow` to push an export through.
+gate back to `shadow` to push an export through. The job is retried like any other
+failure before it ends as failed, so it may show `retrying` first.
+
+The same answer as `403` on a download means the artifact was made while the grant
+still allowed it. If every export of a workspace is refused with
+`no_grant` or an export reason, check that its grants were created with
+`tenant_export_allowed`: grants that connecting an account creates do not carry it.
 
 ## Escalation
 
