@@ -47,6 +47,7 @@ class RegistryChainRepo(TypedTableRepository):
     """Global reference table — registered chains (CAIP-2 chain_id)."""
 
     table_name = "registry_chains"
+    text_instant_columns = frozenset({"deprecated_at", "first_seen_at", "last_seen_at"})
     columns = (
         "chain_id",
         "name",
@@ -83,6 +84,7 @@ class RegistryDeploymentRepo(TypedTableRepository):
     """Global reference table — per-chain / per-mint asset deployments."""
 
     table_name = "registry_asset_deployments"
+    text_instant_columns = frozenset({"deprecated_at", "first_seen_at", "last_seen_at"})
     columns = (
         "deployment_id",
         "asset_id",
@@ -105,6 +107,7 @@ class RegistryAliasRepo(TypedTableRepository):
     """Global reference table — legacy alias -> canonical target rows."""
 
     table_name = "registry_asset_aliases"
+    text_instant_columns = frozenset({"first_seen_at", "last_seen_at"})
     columns = (
         "alias",
         "target_asset_id",
@@ -163,6 +166,7 @@ class RegistryUnresolvedAssetRepo(TypedTableRepository):
     """
 
     table_name = "registry_unresolved_asset_refs"
+    text_instant_columns = frozenset({"first_seen_at", "last_seen_at"})
     columns = (
         "tenant_id",
         "reference_id",

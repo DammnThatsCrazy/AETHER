@@ -265,12 +265,14 @@ async def test_a_consent_withdrawal_advances_the_epoch_and_refuses_older_exports
         await export_routes.download_artifact(artifact_id, _request())
 
 
-def test_tenant_deletion_advances_the_epoch_after_closing_sources():
-    src = (BACKEND_ROOT / "tenancy/auth/routes.py").read_text()
-    sources = src.index("await close_tenant_sources(tenant_id")
-    advance = src.index('reason="tenant_offboarded"')
-    erase = src.index("await _erase_tenant_scoped_rehearsal_data(tenant_id)")
-    assert sources < advance < erase
+def test_tenant_deletion_closes_sources_then_advances_the_epoch_before_erasing():
+    from tenancy.account_lifecycle.storage_registry import STORAGE_DOMAIN_REGISTRY
+
+    order = [domain.name for domain in STORAGE_DOMAIN_REGISTRY]
+    fence = order.index("dsr_erasure_markers")  # raises the tenant fence and advances the epoch
+    assert order.index("provider_credentials") < fence
+    for store in ("graph", "object_store", "caches", "workspace_records", "tenant_core"):
+        assert fence < order.index(store), store
 
 
 # --- PC-07: every export says what it is for ---------------------------------

@@ -52,11 +52,11 @@ def _jsonb(value: Any) -> str:
     return json.dumps(value, default=str)
 
 
-def _instant(column: str, value: Any) -> Any:
-    """Bind an ISO-8601 string for a ``*_at`` (timestamptz) column as an aware
-    datetime: asyncpg rejects strings for timestamptz parameters. Unparseable
-    or non-string values pass through unchanged, so PostgreSQL still decides."""
-    if not column.endswith("_at") or not isinstance(value, str) or not value:
+def _instant(value: Any) -> Any:
+    """An ISO-8601 string as an aware datetime: asyncpg rejects strings for
+    timestamptz parameters. Unparseable or non-string values pass through
+    unchanged, so PostgreSQL still decides."""
+    if not isinstance(value, str) or not value:
         return value
     from shared.temporal.instant import try_parse_instant
 
@@ -80,13 +80,17 @@ class TypedTableRepository:
     conflict_key: tuple[str, ...] = ("tenant_id", "idempotency_key")
     # Some immutable ledgers store the original ISO-8601 representation as TEXT.
     text_instant_columns: frozenset[str] = frozenset()
+    # Time columns whose name does not end in ``_at`` (those are recognised by name).
+    instant_columns: frozenset[str] = frozenset()
 
     def _bind(self, column: str, value: Any) -> Any:
         if column in self.jsonb_columns and value is not None:
             return _jsonb(value)
         if column in self.text_instant_columns:
             return value
-        return _instant(column, value)
+        if column.endswith("_at") or column in self.instant_columns:
+            return _instant(value)
+        return value
 
     def __init__(self) -> None:
         if not self.table_name or not self.columns:

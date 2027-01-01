@@ -50,7 +50,7 @@ S = ActivationState
 # Stripe subscription statuses that mean billing is genuinely active. Everything
 # else (incomplete, past_due, canceled, unpaid, paused, None) is treated as
 # pending — the state is derived, never asserted.
-_ACTIVE_SUBSCRIPTION_STATUSES: frozenset[str] = frozenset({"active", "trialing"})
+_ACTIVE_SUBSCRIPTION_STATUSES: frozenset[str] = frozenset({"active", "trialing", "canceling"})
 
 # Key-minting posture reused verbatim from services/api/tenancy/registration/routes.py.
 _KEY_PERMISSIONS: list[str] = ["read", "write", "ingest", "analytics"]

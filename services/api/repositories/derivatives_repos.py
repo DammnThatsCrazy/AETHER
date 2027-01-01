@@ -286,6 +286,7 @@ class StrategyVersionRepo(TypedTableRepository):
     """derivatives_strategy_versions — immutable strategy versions."""
 
     table_name = "derivatives_strategy_versions"
+    instant_columns = frozenset({"effective_from"})
     columns = (
         "tenant_id",
         "strategy_version_id",
@@ -400,6 +401,7 @@ class PnlSnapshotRepo(TypedTableRepository):
     """derivatives_pnl_snapshots — materialized P&L / exposure snapshots."""
 
     table_name = "derivatives_pnl_snapshots"
+    instant_columns = frozenset({"as_of"})
     columns = (
         "tenant_id",
         "pnl_snapshot_id",

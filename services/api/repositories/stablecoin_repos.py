@@ -286,6 +286,7 @@ class ValuationSnapshotRepo(TypedTableRepository):
     """Tenant-scoped valuation snapshots (append-only)."""
 
     table_name = "stablecoin_valuation_snapshots"
+    instant_columns = frozenset({"stale_after"})
     columns = (
         "tenant_id",
         "valuation_id",
@@ -309,6 +310,7 @@ class FlowAggregateRepo(TypedTableRepository):
     """Tenant-scoped materialized flow aggregates (append-only, versioned)."""
 
     table_name = "stablecoin_flow_aggregates"
+    instant_columns = frozenset({"window_start", "window_end"})
     columns = (
         "tenant_id",
         "flow_aggregate_id",

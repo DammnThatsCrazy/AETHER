@@ -63,7 +63,7 @@ router = APIRouter(tags=["Admin — Stripe Webhook"])
 _FALLBACK_TIER = PlanTier.ALPHA
 # Subscription statuses that grant the tier of the subscribed price, and statuses where
 # access drops to the fallback tier.
-_ACTIVE_STATUSES = frozenset({"active", "trialing"})
+_ACTIVE_STATUSES = frozenset({"active", "trialing", "canceling"})
 _DOWNGRADE_STATUSES = frozenset({"canceled", "unpaid", "incomplete_expired"})
 
 
@@ -435,6 +435,8 @@ async def _apply_subscription_state(sub: dict[str, Any], *, event_name: str) -> 
     subscription_id: str = sub.get("id") or ""
     customer_id: str = sub.get("customer") or ""
     status: str = sub.get("status") or ""
+    if status in {"active", "trialing"} and sub.get("cancel_at_period_end"):
+        status = "canceling"  # paid for until the period ends, then over
     current_period_end = _ts_to_dt(sub.get("current_period_end"))
 
     # Extract price_id from the first subscription item.

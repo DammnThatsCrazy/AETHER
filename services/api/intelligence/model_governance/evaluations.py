@@ -29,6 +29,7 @@ PROFILE_OUTCOME_TO_STATE = {
 
 class ModelEvaluationRepository(TypedTableRepository):
     table_name = "model_governance_evaluations"
+    instant_columns = frozenset({"window_start", "window_end"})
     columns = ("evaluation_id", "tenant_id", "domain", "model_id", "artifact_version",
                "artifact_checksum_sha256", "dataset_manifest_sha256", "split", "window_start", "window_end",
                "sample_count", "sample_refs", "metrics", "method", "actor_id", "created_at")

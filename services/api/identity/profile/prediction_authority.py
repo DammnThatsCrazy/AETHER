@@ -298,6 +298,7 @@ class ProfilePredictionOutputRepository(TypedTableRepository):
     """Append-only typed repository for approved profile prediction outputs."""
 
     table_name = TABLE_NAME
+    instant_columns = frozenset({"valid_from", "valid_until"})
     columns = (
         "prediction_id",
         "idempotency_key",

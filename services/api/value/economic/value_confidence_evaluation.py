@@ -67,6 +67,7 @@ def _manifest_sha(*, tenant_id: str, run_id: str, config_id: str,
 
 class ValueConfidenceEvaluationRepository(TypedTableRepository):
     table_name = "value_confidence_evaluations"
+    instant_columns = frozenset({"window_start", "window_end"})
     columns = ("evaluation_id", "tenant_id", "attribution_run_id", "model_config_id",
                "validation_decision_id", "contract_version", "dataset_manifest_sha256",
                "sample_count", "eligible_count", "window_start", "window_end", "sample_refs",

@@ -2031,15 +2031,8 @@ export const api = {
         days_remaining: number;
       }),
 
-    /** Begin the durable 30-day account-deletion recovery workflow. */
-    deleteAccount: (body: { idempotency_key: string; reauth_evidence: {
-      verified: true;
-      method: 'password' | 'mfa' | 'webauthn' | 'identity_provider';
-      evidence_id: string;
-      verified_at: string;
-      assurance_level: 'step_up' | 'high' | 'aal2' | 'aal3';
-      provider?: string;
-    } }) =>
+    /** Begin the 30-day account deletion. The server wants a sign-in from the last 15 minutes. */
+    deleteAccount: (body: { idempotency_key: string }) =>
       restClient.post('/v1/account-lifecycle/deletion', wrap(deletionWorkflowSchema), body).then(r => r.data),
 
     /** Read a previously requested deletion workflow. */
@@ -2047,15 +2040,8 @@ export const api = {
       restClient.get(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}`, wrap(deletionWorkflowSchema)).then(r => r.data),
 
     /** Cancel deletion while the 30-day recovery window is open. */
-    cancelDeletion: (workflowId: string, reauth_evidence: {
-      verified: true;
-      method: 'password' | 'mfa' | 'webauthn' | 'identity_provider';
-      evidence_id: string;
-      verified_at: string;
-      assurance_level: 'step_up' | 'high' | 'aal2' | 'aal3';
-      provider?: string;
-    }) =>
-      restClient.post(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}/cancel`, wrap(deletionWorkflowSchema), { reauth_evidence }).then(r => r.data),
+    cancelDeletion: (workflowId: string) =>
+      restClient.post(`/v1/account-lifecycle/deletion/${encodeURIComponent(workflowId)}/cancel`, wrap(deletionWorkflowSchema), {}).then(r => r.data),
 
     /** Durable human sessions for the authenticated tenant (no token hashes). */
     sessions: (params?: { limit?: number; offset?: number }) =>

@@ -90,10 +90,6 @@ _SUBJECT_ROW_PAGE_SIZE = 10_000
 _MAX_ERASE_PASSES = 1_000
 
 
-class LegalHoldActiveError(RuntimeError):
-    """A deletion was attempted against data covered by an active legal hold."""
-
-
 def _record_matches_subject(record: Mapping[str, Any], subject_ref: str) -> bool:
     """True when a packed record belongs to the data subject, or its event names them."""
     return (any(record.get(f) == subject_ref for f in SUBJECT_FIELDS if record.get(f))
@@ -743,27 +739,3 @@ class StorageLifecycle:
             f"repacked={report['objects_repacked']} deleted={report['objects_deleted']}"
         )
         return report
-
-
-class ExternalizedBronzeDSRAdapter:
-    """Adapter matching the ``delete_by_entity(field, entity_id)`` protocol
-    that shared/privacy/retention.py's DeletionPlan dispatches hard_delete
-    steps through — wire it under the ``object_store:bronze_sdk_events`` key
-    to make DSAR cascades reach externalized Bronze objects."""
-
-    def __init__(self, tenant_id: str, lifecycle: Optional[StorageLifecycle] = None) -> None:
-        self.tenant_id = tenant_id
-        self.lifecycle = lifecycle or StorageLifecycle()
-
-    async def delete_by_entity(self, entity_field: str, entity_id: str) -> int:
-        report = await self.lifecycle.dsr_erase_subject(self.tenant_id, entity_id)
-        if report.get("status") == "blocked_legal_hold":
-            # Surface the block as a failed step (reason preserved) instead of
-            # silently reporting zero deletions.
-            raise LegalHoldActiveError(
-                f"legal hold {report.get('hold_id')!r} blocks erasure of "
-                f"{entity_id!r}: {report.get('reason')}"
-            )
-        return int(report.get("rows_removed", 0)) + int(
-            report.get("packed_records_removed", 0)
-        )

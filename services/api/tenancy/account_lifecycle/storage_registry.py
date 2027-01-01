@@ -20,8 +20,16 @@ class StorageDomain:
     reason: str = ""
 
 
+# Raised when the domains below change, so a stored manifest says which list it used.
+REGISTRY_VERSION = 2
+
 STORAGE_DOMAIN_REGISTRY: tuple[StorageDomain, ...] = (
-    StorageDomain("tenant_core", "tenants,users", "erase"),
+    StorageDomain(
+        "subscription",
+        "stripe_subscription",
+        "revoke",
+        "the paid subscription is cancelled first, while the account still names it",
+    ),
     StorageDomain("api_keys", "api_keys", "revoke"),
     StorageDomain("sessions", "auth_sessions", "revoke"),
     StorageDomain("service_credentials", "service_accounts,service_credentials", "revoke"),
@@ -103,21 +111,35 @@ STORAGE_DOMAIN_REGISTRY: tuple[StorageDomain, ...] = (
     StorageDomain(
         "graph",
         "tenant_graph",
-        "unavailable",
-        "no tenant-scoped graph erasure provider is exposed by this deployment",
+        "erase",
+        "the tenant's vertices and edges are dropped from the graph",
     ),
     StorageDomain(
         "object_store",
         "tenant_object_store",
-        "deferred",
-        "no tenant-scoped object-store erasure provider is exposed by this deployment",
+        "erase",
+        "uploads, exports, reports and packed events are deleted from object storage",
     ),
     StorageDomain(
-        "search_index",
-        "tenant_search_index",
-        "unavailable",
-        "no tenant-scoped search erasure provider is exposed by this deployment",
+        "caches",
+        "tenant_caches",
+        "erase",
+        "cached views built from the tenant's data are dropped",
     ),
+    StorageDomain(
+        "telemetry_warehouse",
+        "tenant_telemetry_warehouse",
+        "erase",
+        "deployments without a ClickHouse warehouse have nothing here",
+    ),
+    StorageDomain(
+        "workspace_records",
+        "tenant_rows",
+        "erase",
+        "every other table with the tenant's rows, each by its rule in config/storage_policies.yaml",
+    ),
+    # Last, so a deletion that stops part-way still has its tenant to resume from.
+    StorageDomain("tenant_core", "tenants,users", "erase"),
 )
 
 # The repository registry is deliberately separate from the domain registry so
@@ -146,7 +168,10 @@ TENANT_SCOPED_REPOSITORY_REGISTRY: dict[str, str] = {
     "dsr_erasure_markers": "dsr_erasure_markers",
     "tenant_graph": "graph",
     "tenant_object_store": "object_store",
-    "tenant_search_index": "search_index",
+    "tenant_caches": "caches",
+    "tenant_telemetry_warehouse": "telemetry_warehouse",
+    "tenant_rows": "workspace_records",
+    "stripe_subscription": "subscription",
 }
 
 

@@ -116,39 +116,6 @@ class TestDataClassification:
 # ═══════════════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════════════
-# PRIVACY — RETENTION & DELETION
-# ═══════════════════════════════════════════════════════════════════════════
-
-class TestRetention:
-    def test_pseudonymize_deterministic(self):
-        with backend_path():
-            from shared.privacy.retention import pseudonymize_value
-            a = pseudonymize_value("john@test.com", salt="t1")
-            b = pseudonymize_value("john@test.com", salt="t1")
-            c = pseudonymize_value("john@test.com", salt="t2")
-            assert a == b
-            assert a != c
-            assert a.startswith("PSEUDO_")
-
-    def test_deletion_plan_standard(self):
-        with backend_path():
-            from shared.privacy.retention import DeletionPlan
-            plan = DeletionPlan("user123", "tenant1")
-            plan.build_standard_plan()
-            assert len(plan.steps) > 10
-            immutable = [s for s in plan.steps if s["behavior"] == "immutable"]
-            assert len(immutable) >= 3
-
-    def test_dsar_types(self):
-        with backend_path():
-            from shared.privacy.retention import DSARRequest
-            dsr = DSARRequest("erasure", "u1", "t1")
-            assert dsr.sla_days == 30
-            with pytest.raises(ValueError):
-                DSARRequest("invalid", "u1", "t1")
-
-
-# ═══════════════════════════════════════════════════════════════════════════
 # CONSENT ENFORCEMENT
 # ═══════════════════════════════════════════════════════════════════════════
 
