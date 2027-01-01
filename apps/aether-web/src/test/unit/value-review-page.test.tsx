@@ -275,11 +275,6 @@ describe('Aether Value page', () => {
     await waitFor(() => expect(m.valueCreated).toHaveBeenCalled());
     const first = m.valueCreated.mock.calls[0]![0] as { start: string; end: string };
     expect(Math.round((Date.parse(first.end) - Date.parse(first.start)) / 86_400_000)).toBe(30);
-    const opts = { month: 'short', day: 'numeric' } as const;
-    expect(screen.getByTestId('value-range')).toHaveTextContent(
-      // The range names the last calendar day in the window (end is exclusive local midnight).
-      `${new Date(first.start).toLocaleDateString('en-US', opts)} – ${new Date(Date.parse(first.end) - 1).toLocaleDateString('en-US', opts)}`,
-    );
     expect(screen.getByTestId('value-window-30')).toHaveAttribute('aria-selected', 'true');
 
     await userEvent.click(screen.getByTestId('value-window-7'));
@@ -288,6 +283,21 @@ describe('Aether Value page', () => {
     expect(Math.round((Date.parse(second.end) - Date.parse(second.start)) / 86_400_000)).toBe(7);
     // Compare is off by default: no previous-period read.
     expect(m.valueCreated).toHaveBeenCalledTimes(2);
+  });
+
+  // The range names the last calendar day in the window (its end is exclusive local
+  // midnight), and the years only when they differ.
+  it.each([
+    [new Date(2026, 5, 15, 12), 'May 17 – Jun 15'],
+    [new Date(2027, 0, 1, 12), 'Dec 3, 2026 – Jan 1, 2027'],
+  ])('labels the range ending %s', async (now, label) => {
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+    try {
+      renderPage();
+      expect(await screen.findByTestId('value-range')).toHaveTextContent(label);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says "all time" on tabs whose reads take no window', async () => {
