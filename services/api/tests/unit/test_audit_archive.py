@@ -118,6 +118,22 @@ async def test_verify_finds_a_deleted_row_and_an_edited_row():
     assert kept.audit_event_id not in result["missing"] + result["altered"]
 
 
+async def test_verify_finds_a_row_backdated_into_a_sealed_window():
+    """QA: a forged historical event written after its window was archived."""
+    repo, ledger, store = await _setup()
+    first = await _record(ledger, "t1", "read")
+    await audit_archive.archive(store=store, repo=repo, now=_later())
+
+    forged = await _record(ledger, "t1", "export")
+    # Dated like the archived event, inside the window already sealed.
+    repo._store[forged.audit_event_id]["created_at"] = repo._store[first.audit_event_id]["created_at"]
+
+    [result] = await audit_archive.verify("t1", store=store, repo=repo)
+    assert result["intact"] is False
+    assert result["inserted"] == [forged.audit_event_id]
+    assert result["missing"] == [] and result["altered"] == []
+
+
 async def test_verify_finds_a_rewritten_hash_even_when_the_fields_match():
     repo, ledger, store = await _setup()
     event = await _record(ledger, "t1", "read")

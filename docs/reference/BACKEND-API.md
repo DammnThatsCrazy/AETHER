@@ -49,7 +49,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
   "services/api/connectors/": "sha256:9afed894f470566c48ec40eb3abc5547db285a0a5b279e49ae5994b49425d010"
-  "services/api/governance/": "sha256:73ead529779604ed11b9e7382dfbd6f47c6ceb9632f19c4c8209dd99ae3c894b"
+  "services/api/governance/": "sha256:066d04a9cf50e45884d37e620803ff54da4c3638d9ef18eb5b0ce3fde4546a48"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:ebd894bf2a64a8bbf85d6a05b3421bf29d9099a59f2abd0386b0faf75d1e3da0"
   "services/api/ingestion/": "sha256:034ec52918b6b002423f1bc82675e8865bcb78d03b5829105dd3e1127ea4a806"
@@ -1034,29 +1034,36 @@ tenant's raise. The category returns to its floor, never below. Writes a
 ### GET /v1/policy/viewer-rules
 
 **Permission**: `read`. The tenant's per-viewer rules, one row per data category
-that has one: `{data_category, full_view_permission, others_see, your_view}`.
+that has one: `{data_category, full_permission, others_see, reason, set_by, set_at, your_view}`.
 `your_view` is what the caller sees.
 
 ### PUT /v1/policy/viewer-rules/{data_category}
 
-**Permission**: `consent:manage`. Body:
-`{ "full_view_permission": str, "others_see": "redacted"|"existence"|"none" }`.
-Inside the tenant, a member who holds `full_view_permission` sees the fenced
-Profile360 section of that category in full (admins always do). Everyone else
-sees:
+**Permission**: `consent:manage`, plus `write`, which the route policy requires
+of every write. Body:
+`{ "full_permission": str, "others_see": "redacted"|"existence"|"none", "reason"?: str }`.
+A caller of the tenant that holds `full_permission` sees the fenced Profile360
+section of that category in full (admins always do). Every other caller of the
+tenant sees:
 
-- `redacted`: the same items with every value replaced by `[redacted]`, except
-  identifiers and timestamps. The summary becomes `{view, data_category, count}`;
+- `redacted`: the same items with every value replaced by `[redacted]`. Only
+  `entity_id`, `tenant_id`, `kind`, `window`, `computed_at` and
+  `materialized_at` are kept, so dates such as `first_seen` are masked too. The
+  summary becomes `{view, data_category, count}`;
 - `existence`: no items, and a summary that says only whether there are any
   (`present`);
 - `none`: the section is withheld, with `denied_reason: "viewer_not_permitted"`.
 
 A viewer rule only narrows what a fence already lets through; it never shows a
 section a fence withholds. If the rules cannot be read, everyone but admins
-gets `none`. **400** for an unknown category or view, or a malformed permission.
-Every attempt writes a `data_boundary.viewer_rule_set` audit-ledger event.
-Calls without a signed-in tenant member (API keys, service credentials) see the
-section as the fence allows.
+gets `none`. **400** for an unknown category or a malformed permission; **422**
+for an `others_see` value outside the three views. Every attempt writes a
+`data_boundary.viewer_rule_set` audit-ledger event.
+The rule applies to every authenticated caller of the tenant, whatever the
+credential: a signed-in member, an API key or a service credential without
+`full_permission` gets the restricted view. Only background work with no
+request (workers, exports built outside a request) sees the section as the
+fence allows.
 
 ### DELETE /v1/policy/viewer-rules/{data_category}
 

@@ -259,7 +259,8 @@ async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
     results = []
     for chain in chains:
         result: dict[str, Any] = {"tenant_id": _tenant_of(chain), "segments": 0, "events_checked": 0,
-                                  "missing": [], "altered": [], "broken_links": []}
+                                  "missing": [], "altered": [], "inserted": [], "broken_links": []}
+        chain_rows = [row for row in live_rows if _chain(row.get("tenant_id")) == chain]
         previous: Optional[bytes] = None
         previous_end: Optional[datetime] = None
         for key in _segment_keys(store, chain):
@@ -271,6 +272,14 @@ async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
                 previous_end is not None and start != previous_end
             ):
                 result["broken_links"].append(key)
+            sealed = {event.get("audit_event_id") for event in body.get("events", [])}
+            # A row dated inside a sealed window that the segment does not hold
+            # was written after the window closed: a backdated insert.
+            for row in chain_rows:
+                created = coerce_utc_lenient(row.get("created_at"))
+                row_id = row.get("audit_event_id") or row.get("id")
+                if created is not None and start < created <= end and row_id not in sealed:
+                    result["inserted"].append(row_id)
             for event in body.get("events", []):
                 event_id = event.get("audit_event_id")
                 row = live.get(event_id)
@@ -281,7 +290,8 @@ async def verify(tenant_id: Optional[str] = None, *, store: Any = None,
                 result["events_checked"] += 1
             result["segments"] += 1
             previous, previous_end = data, end
-        result["intact"] = not (result["missing"] or result["altered"] or result["broken_links"])
+        result["intact"] = not (result["missing"] or result["altered"] or result["inserted"]
+                                or result["broken_links"])
         results.append(result)
     return results
 
@@ -302,7 +312,8 @@ async def _alert(result: dict[str, Any]) -> None:
     await record_alert(
         tenant, "P1", "audit_archive_mismatch",
         f"audit ledger differs from its write-once copy: {len(result['missing'])} missing, "
-        f"{len(result['altered'])} altered, {len(result['broken_links'])} broken segment links",
+        f"{len(result['altered'])} altered, {len(result['inserted'])} inserted into a sealed window, "
+        f"{len(result['broken_links'])} broken segment links",
         dedupe_key=f"audit_archive_mismatch:{tenant}",
     )
 

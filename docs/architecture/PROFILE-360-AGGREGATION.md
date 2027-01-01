@@ -241,12 +241,13 @@ fence store withholds the section (`fence_unavailable`).
 A section the fence lets through is then shaped for the viewer. A tenant can set
 a viewer rule per category (`PUT /v1/policy/viewer-rules/{category}`,
 `services/api/governance/policy/viewer_rules.py`): members who hold the rule's
-permission, and admins, see the section in full. Other signed-in members of the
-tenant see the same items with values replaced by `[redacted]` and a summary of
+permission, and admins, see the section in full. Every other caller of the
+tenant, whatever its credential (session, API key or service credential), sees
+the same items with values replaced by `[redacted]` and a summary of
 `{view, data_category, count}`, or only whether any items exist, or nothing
-(`denied_reason: "viewer_not_permitted"`). With no rule, or for a caller who is
-not a signed-in member (an API key), the section is returned as the fence
-allows. Unreadable rules show the section to no one but admins.
+(`denied_reason: "viewer_not_permitted"`). With no rule, or in background work
+with no request, the section is returned as the fence allows. Unreadable rules
+show the section to no one but admins.
 
 ### Kyber Profile360 surface
 

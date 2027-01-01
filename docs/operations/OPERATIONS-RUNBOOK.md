@@ -118,7 +118,8 @@ the SHA-256 of the one before it. Writes are conditional (`If-None-Match: *`), s
 a segment is never overwritten, and the worker's role cannot delete or shorten a
 retention. Every `AUDIT_ARCHIVE_VERIFY_SECONDS` (default 86400) it compares the
 copy with the ledger and raises a P1 `audit_archive_mismatch` alert if an archived
-event is missing, altered, or a segment link is broken.
+event is missing or altered, a row dated inside a window already archived was
+written after it (a backdated insert: `inserted`), or a segment link is broken.
 
 It runs when the bucket is set, unless `AUDIT_ARCHIVE_ENABLED=0`. On demand:
 
