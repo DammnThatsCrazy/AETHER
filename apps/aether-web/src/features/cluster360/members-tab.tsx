@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, DataTable, EmptyState, ErrorState, LoadingState, useQuery } from '@aether/ui';
 import { z } from 'zod';
+import { Instant } from '@aether-app/components/instant';
 import { api } from '@aether-app/lib/api/endpoints';
 
 const word = z.string().nullable().default(null);
@@ -23,13 +24,12 @@ const origin = ({ links }: Member) => {
     l.definition_version && `definition ${l.definition_version}`, l.source_event_id && `event ${l.source_event_id}`]).filter(Boolean);
   return said.length ? [...new Set(said)].join(', ') : 'Not recorded';
 };
-const day = (at: string | null) => (at ? new Date(at).toLocaleDateString() : 'Not recorded');
 
 const COLUMNS = [
   { key: 'label', header: 'Label', render: (m: Member) => <span className="inline-block min-w-40 break-all font-mono text-xs text-text-primary">{m.label}</span> },
   { key: 'entity_type', header: 'Type', render: (m: Member) => <Badge size="sm">{m.entity_type}</Badge> },
   { key: 'confidence', header: 'Confidence', render: (m: Member) => <span className="text-xs">{m.membership_confidence === null ? 'Not recorded' : `${Math.round(m.membership_confidence * 100)}%`}</span> },
-  { key: 'joined_at', header: 'Joined', render: (m: Member) => <span className="text-xs text-text-secondary">{day(m.joined_at)}</span> },
+  { key: 'joined_at', header: 'Joined', render: (m: Member) => <span className="text-xs text-text-secondary">{m.joined_at ? <Instant at={m.joined_at} dayOnly /> : 'Not recorded'}</span> },
   { key: 'origin', header: 'Recorded by', render: (m: Member) => <span className="break-words text-xs text-text-secondary">{origin(m)}</span> },
 ];
 
@@ -51,7 +51,7 @@ function Part({ clusterId, tenantId, asOf, cursor, shown }: {
   if (!count) return <EmptyState title="No members" description={asOf ? 'This cluster had no members then.' : 'No entity members found for this cluster.'} />;
   return (
     <>
-      {!cursor && <p className="text-xs text-text-secondary">{meta.total} member{meta.total === 1 ? '' : 's'} on {new Date(meta.as_of).toLocaleString()}</p>}
+      {!cursor && <p className="text-xs text-text-secondary">{meta.total} member{meta.total === 1 ? '' : 's'} on <Instant at={meta.as_of} /></p>}
       {!cursor && meta.partial && <p role="status" className="text-xs text-text-secondary">Some links lead to records that no longer exist or that you may not see. They are not counted.</p>}
       <DataTable<Member> columns={COLUMNS} data={members} keyExtractor={m => m.entity_id} />
       {meta.cursor && (more

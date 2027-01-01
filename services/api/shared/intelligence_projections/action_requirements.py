@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
+from shared.temporal.instant import coerce_utc_lenient
+
 #: action -> (consequential, requirements). Investigations read freely.
 ACTION_PRESETS: dict[str, dict[str, Any]] = {
     "schedule_outreach": {
@@ -88,12 +90,9 @@ def _delegation_covers(row: dict, *, action: str, resource: str, principal: str,
         raw = row.get(bound)
         if not raw:
             continue
-        try:
-            at = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-        except ValueError:
+        at = coerce_utc_lenient(raw)
+        if at is None:
             return False
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
         if (after and now >= at) or (not after and now < at):
             return False
     scope = row.get("scope") or {}

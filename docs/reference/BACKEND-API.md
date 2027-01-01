@@ -45,7 +45,7 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:e9583604ba7da1a8c8a6ce8847a78cfadc052196f1f904c2ac920e93afb89fce"
+  "services/api/actions/": "sha256:932b4fb97b673e9ddec087e6e3b5549fab5a447fb5eac5810caf74f6947e695f"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
   "services/api/connectors/": "sha256:9afed894f470566c48ec40eb3abc5547db285a0a5b279e49ae5994b49425d010"

@@ -2,6 +2,7 @@ import { FinancialTimeline } from './financial-timeline';
 import { measurementUnit } from '@aether-app/features/graph/public-measurements';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@aether/ui';
+import { Instant } from '@aether-app/components/instant';
 import type { GraphNode } from '@aether-app/components/graph/graph-canvas';
 import { api } from '@aether-app/lib/api/endpoints';
 import { AnalysisView } from './analysis-view';
@@ -130,7 +131,7 @@ export function InvestigationPanel({ nodes, selected, receipts, onMap, onClose, 
       <div role="status" className="flex items-center gap-3 flex-wrap">
         <strong>{result.state} · {history.length} reports</strong>
         <span>{result.gaps?.map(g=>g.replace(/_/g,' ')).join(' · ')}</span>
-        {result.as_of && <span>Known by {new Date(result.as_of).toLocaleString()}</span>}
+        {result.as_of && <span>Known by <Instant at={result.as_of} /></span>}
         {(history.length > 0 || result.analysis) && <select aria-label="Graph perspective" className={input} value={view} onChange={e=>setView(e.target.value as Perspective)}>
           {Object.entries(perspectives).filter(([k]) => k !== 'analysis' || result.analysis).map(([k,v])=><option key={k} value={k}>{v}</option>)}
         </select>}

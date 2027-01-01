@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, ErrorState, LoadingState, useQuery } from '@aether/ui';
+import { Instant } from '@aether-app/components/instant';
 import { useChoice360Enabled } from '../agent-patterns';
 import { pageOf } from '../choice-360/api';
 import { GapOwners } from './gap-owners';
@@ -24,7 +25,6 @@ const GAPS: Record<string, string> = {
 const say = (words: Record<string, string>, key: string) => words[key] ?? key.replace(/_/g, ' ');
 const LINK = 'break-all font-mono underline hover:no-underline';
 
-const when = (at: string) => new Date(at).toLocaleString();
 const person = ({ ref, state }: AgentRun['person']): ReactNode =>
   ref ? <Link className={LINK} to={`/users/${encodeURIComponent(ref)}`}>{ref}</Link>
     : state === 'withheld' ? 'You may not see who' : state === 'ambiguous' ? 'Several people are named' : 'Not recorded';
@@ -42,7 +42,7 @@ function Run({ run, here }: { run: AgentRun; here: Search }) {
         {here.by === 'run'
           ? <h3 className="break-all font-mono text-sm text-text-primary">{run.run_id}</h3>
           : <h3 className="text-sm"><Link className={LINK} to={workOf({ by: 'run', from: run.run_id })}>{run.run_id}</Link></h3>}
-        <span className="text-text-secondary"><time dateTime={run.started_at}>{when(run.started_at)}</time> to <time dateTime={run.last_at}>{when(run.last_at)}</time></span>
+        <span className="text-text-secondary"><Instant at={run.started_at} /> to <Instant at={run.last_at} /></span>
       </div>
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Field name="The run">{say(WORDS, run.states.invocation)}</Field>

@@ -17,9 +17,11 @@ day it starts on. ``start == end`` is the whole day.
 from __future__ import annotations
 
 import re
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 from typing import Any, Mapping, Optional
 from zoneinfo import ZoneInfo
+
+from shared.temporal.instant import assume_utc
 
 DAYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 MAX_RANGES = 14
@@ -81,7 +83,7 @@ def _clock(text: str) -> time:
 def within_operating_window(window: Mapping[str, Any], instant: datetime) -> bool:
     """Whether ``instant`` falls inside the (normalized) window."""
     if instant.tzinfo is None:
-        instant = instant.replace(tzinfo=timezone.utc)
+        instant = assume_utc(instant)
     zone = ZoneInfo(window["timezone"])
     local = instant.astimezone(zone)
     # A range that crosses midnight belongs to its start day, so also look at

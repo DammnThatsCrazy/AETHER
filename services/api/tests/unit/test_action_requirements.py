@@ -80,6 +80,8 @@ async def test_missing_consent_blocks_outreach():
     _grant(revoked_at=(NOW - timedelta(hours=1)).isoformat()),
     _grant(ends_at=(NOW - timedelta(minutes=1)).isoformat()),
     _grant(starts_at=(NOW + timedelta(hours=1)).isoformat()),
+    _grant(ends_at="2026-12-20T11:59:00"),  # without a zone it is UTC
+    _grant(ends_at="some day"),
     _grant(grantor_entity_id="someone-else"),
     _grant(scope={"actions": ["adjust_spend"]}),
     _grant(scope={"actions": ["*"], "resources": ["entity:person-2"]}),

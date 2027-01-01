@@ -191,7 +191,7 @@ def test_the_solidity_tree_imports_nothing_from_outside_itself() -> None:
         for version in manifest.get(group, {}).values():
             assert not version.startswith(("file:", "link:", "workspace:", "..")), version
     for source in tree.rglob("*"):
-        if source.suffix not in {".js", ".sol"} or "node_modules" in source.parts:
+        if not source.is_file() or source.suffix not in {".js", ".sol"} or "node_modules" in source.parts:
             continue
         for target in re.findall(r"""(?:require\(|from |import )\s*['"](\.[^'"]+)['"]""", source.read_text(encoding="utf-8")):
             assert (source.parent / target).resolve().is_relative_to(tree), f"{source}: {target}"

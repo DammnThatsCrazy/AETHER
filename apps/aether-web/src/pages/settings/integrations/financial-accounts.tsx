@@ -8,6 +8,7 @@ import { useState } from 'react';
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState, queryCache, useQuery,
 } from '@aether/ui';
+import { Instant } from '@aether-app/components/instant';
 import { useMeProfile } from '@aether-app/features/account';
 import { api, type FinancialAccount } from '@aether-app/lib/api/endpoints';
 
@@ -37,8 +38,6 @@ const ACCESS: Readonly<Record<string, string>> = {
   no_key: 'Public address, no key',
 };
 
-const when = (value: string) => new Date(value).toLocaleString();
-
 function StateBadge({ state }: { readonly state: string }) {
   const [label, variant] = STATES[state] ?? [state.replace(/_/g, ' '), 'default'];
   return <Badge size="sm" variant={variant}>{label}</Badge>;
@@ -67,7 +66,7 @@ function Connection({ account, provider, admin, busy, run }: {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xs text-text-secondary">
-          {ACCESS[account.access] ?? account.access}{account.checked_at ? ` · Last checked ${when(account.checked_at)}` : ''}
+          {ACCESS[account.access] ?? account.access}{account.checked_at && <> · Last checked <Instant at={account.checked_at} /></>}
         </p>
         {sources.length > 0 && (
           <details className="text-sm">
@@ -77,7 +76,7 @@ function Connection({ account, provider, admin, busy, run }: {
             <ul className="mt-2 space-y-1">
               {sources.map(([name, source]) => (
                 <li key={name} className="flex flex-wrap items-center justify-between gap-2">
-                  <span>{name.replace(/-/g, ' ')} · {source.reports} reports{source.through ? ` · read up to ${when(source.through)}` : ''}</span>
+                  <span>{name.replace(/-/g, ' ')} · {source.reports} reports{source.through && <> · read up to <Instant at={source.through} /></>}</span>
                   {source.state && <StateBadge state={source.state} />}
                 </li>
               ))}
@@ -86,7 +85,7 @@ function Connection({ account, provider, admin, busy, run }: {
         )}
         {gaps.length > 0 && (
           <ul className="text-xs text-text-secondary" aria-label="Times that could not be read">
-            {gaps.map(gap => <li key={`${gap.name}-${gap.from}`}>{gap.name.replace(/-/g, ' ')}: {when(gap.from)} to {when(gap.until)}</li>)}
+            {gaps.map(gap => <li key={`${gap.name}-${gap.from}`}>{gap.name.replace(/-/g, ' ')}: <Instant at={gap.from} /> to <Instant at={gap.until} /></li>)}
           </ul>
         )}
         {admin && (
