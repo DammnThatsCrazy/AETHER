@@ -366,3 +366,20 @@ async def test_a_native_id_two_accounts_share_is_not_confirmed_by_guess() -> Non
         tenant_id=_TENANT, provider_identity=_PROVIDER,
     )
     assert result.confirmation_state != "matched" and bronze.updates == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked, state", [("rec-old", "matched"), ("rec-new", "matched"), ("rec-none", "not_found")])
+async def test_an_exact_reference_names_its_own_revision_not_the_newest(asked: str, state: str) -> None:
+    old, new = _raw_row(record_id="rec-old"), _raw_row(record_id="rec-new")
+    for row, occurred in ((old, "2026-01-01T00:00:00+00:00"), (new, "2026-02-01T00:00:00+00:00")):
+        row["entity_id"] = "ord-123"
+        row["payload"]["provider_occurred_at"] = occurred
+    service = ConfirmInteractionService(bronze=FakeBronze([old, new]))
+    found = await service._find_raw(source_record_id=asked, provider_record_id="ord-123", tenant_id=_TENANT,
+                                    provider_identity=_PROVIDER)
+    assert found is {"rec-old": old, "rec-new": new}.get(asked)
+    result = await service.confirm(
+        _lineage_signal("s-1", {"provider_record_id": "ord-123", "source_record_id": asked}),
+        tenant_id=_TENANT, provider_identity=_PROVIDER)
+    assert result.confirmation_state == state

@@ -241,3 +241,30 @@ async def test_a_persons_objects_show_their_standing_and_a_stored_key_ends(store
     assert await rules.close_key(added.key_id, tenant_id=tenant)
     assert not await rules.close_key(added.key_id, tenant_id=tenant)
     assert [key.valid_to is not None for key in await rules.keys(tenant) if key.key_id == added.key_id] == [True]
+
+
+async def test_the_route_returns_no_values_once_a_source_lost_its_grant(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from connectors.integrations.connectors import catalog_endpoints
+    from connectors.integrations.data_rights.models import DataRightsGrantCreate, DataRightsGrantRevoke
+    from connectors.integrations.data_rights.service import data_rights_service
+    from tenancy.rights_authority import projection_shadow
+
+    monkeypatch.setenv(projection_shadow.PROJECTION_READ.env_var, "enforce")
+    request = SimpleNamespace(state=SimpleNamespace(tenant=SimpleNamespace(tenant_id="t-gate", user_id="u", require_permission=lambda *_: None)), headers={})
+    grant = await data_rights_service.create_grant(DataRightsGrantCreate(
+        tenant_id="t-gate", source_id="crm", connector_id="csv", connector_class="tenant_import",
+        data_category="customer", raw_data_owner="tenant", source_relationship="organization_system",
+        tenant_lake_allowed=True, tenant_graph_allowed=True, tenant_insights_allowed=True, legal_basis="contract",
+    ), granted_by_user_id="u")
+    read = lambda: catalog_endpoints.tenant_source_authority(request, "order", "o1")  # noqa: E731
+    assert (await read())["data"]["facts_read"] == 0
+    await data_rights_service.revoke_grant(
+        grant.data_rights_grant_id, DataRightsGrantRevoke(revocation_reason="r", revoked_by_user_id="u"),
+        tenant_id="t-gate")
+    with pytest.raises(HTTPException) as refused:
+        await read()
+    assert refused.value.status_code == 403 and refused.value.detail["restricted_sources"] == ["crm"]

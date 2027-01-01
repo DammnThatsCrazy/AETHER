@@ -19,7 +19,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 15
 toc_depth: 3
 source_hashes:
-  "services/api/connectors/provider_runtime/": "sha256:9e59fc8bc5262fe7b45344b9c8287f66e53684c92eb2df54c801bf0d56cb61d3"
+  "services/api/connectors/provider_runtime/": "sha256:3b2a0642dc3f3fa0f03e6f5bb5f93dd828b502a37f257ada8469daccaae4eaf0"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
   "services/api/shared/integration_contracts/capabilities.py": "sha256:0549328cc36de3ad566dcc2bbdf2792cab4eafbf3a6785141485d5cdf0058b6f"
   "services/api/shared/integration_contracts/events.py": "sha256:28f804b12f0ce830f46194f2464d97f534f43c7af2ab19b79df72d9ded2b5da2"

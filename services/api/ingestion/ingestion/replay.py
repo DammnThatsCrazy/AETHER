@@ -14,6 +14,7 @@ so replay does not create a second Bronze row.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import uuid
@@ -284,8 +285,11 @@ ERASED_ROW, REFUSED = "erased", "refused"
 
 
 def replay_delivery_id(run_id: str, event_id: str) -> str:
-    """The outbox key of one replayed event: the same run never queues it twice."""
-    return f"replay:{run_id}:{event_id}"
+    """The outbox key of one replayed event: the same run never queues it twice.
+
+    Both ids may hold colons, so the pair is hashed rather than joined.
+    """
+    return "replay:" + hashlib.sha256(json.dumps([run_id, event_id]).encode()).hexdigest()
 
 
 async def prepare_replay(

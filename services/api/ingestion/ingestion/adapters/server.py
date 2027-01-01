@@ -51,9 +51,9 @@ def _rights(stamp: Mapping[str, Any]) -> Optional[RightsReferenceBlock]:
     source = str(stamp.get("source_id") or "")
     if not source:
         return None
-    grant, decision = (str(stamp.get(name) or "") for name in ("source_grant_ref", "rights_decision_ref"))
+    decision = str(stamp.get("rights_decision_ref") or "")
     return RightsReferenceBlock(
-        source_id=source, source_grant_refs=[grant] if grant else [],
+        source_id=source, source_grant_refs=[str(ref) for ref in stamp.get("source_grant_refs") or [] if ref],
         rights_decision_refs=[decision] if decision.startswith(RIGHTS_DECISION_REF_PREFIX) else [])
 
 

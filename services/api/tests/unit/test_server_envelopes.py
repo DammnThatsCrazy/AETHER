@@ -30,13 +30,13 @@ def _stored():
 
 async def _report(tenant, source="financial_account:c1"):
     from actions.agentic_observability.pipeline import ingest_observation
+    from ingestion.ingestion.feed_rights import FeedRights
 
     await ingest_observation(
         tenant_id=tenant, event_name="agent_activity_observed", provider_id="mcp", integration_id="desk",
         environment_id="prod", provider_event_id="p1", agent_id="a1", observed_at="2026-07-24T00:00:00+00:00",
         properties={"agentId": "a1", "mcpFeed": {"provider": "kraken", "record_id": "r1"},
-                    "sourceRights": {"source_id": source, "source_grant_ref": "g1",
-                                     "source_relationship": "personal_account"}})
+                    "sourceRights": FeedRights("granted", source, "personal_account", "g1").stamp()})
 
 
 async def _social(tenant):

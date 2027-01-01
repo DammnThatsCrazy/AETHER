@@ -238,11 +238,15 @@ async def tenant_source_authority(
 ):
     """Which source's value stands for one object, and whether others confirm or contradict it."""
     from shared.semantic.authority_store import assess_object
+    from tenancy.rights_authority.projection_shadow import require_governed_read
 
     if as_of is not None and as_of.tzinfo is None:
         raise BadRequestError("as_of needs a time zone")
+    tenant_id = _tenant_id(request)
+    # The answer holds the values of any source, so every source is decided, as for a 360 read.
+    await require_governed_read(request, scope_id="source_authority", subject_kind="object", subject_id=object_id)
     return APIResponse(data=await assess_object(
-        _tenant_id(request), object_kind=object_kind, object_id=object_id, as_of=as_of,
+        tenant_id, object_kind=object_kind, object_id=object_id, as_of=as_of,
         environment_id=environment_id)).to_dict()
 
 

@@ -17,6 +17,8 @@ The checks, in order:
 * **consent**: each purpose the event needs is still allowed by the ingress
   decision (``evaluate_ingress_decision``), which applies the same enforcement
   settings as live ingestion, and the tenant's data policy still allows it.
+  A financial report names its people inside the report and arrived on their
+  ``financial_activity`` consent, so that is asked for each of them instead.
 
 A refusal is a reason code without subject, record or grant details. A store
 that cannot be read raises, so the caller retries instead of processing the
@@ -129,6 +131,20 @@ async def _source_rights_current(tenant_id: str, payload: Mapping[str, Any], rig
     return True
 
 
+async def _report_consent_current(tenant_id: str, report: Any) -> bool:
+    """The check a financial report passed on arrival, for every person it names."""
+    from actions.agentic_observability.mcp_feed import MCPFeedObservation
+
+    try:
+        people = MCPFeedObservation.model_validate(report).subjects().values()
+    except ValueError:
+        return False  # Whom it names cannot be told.
+    for person in people:
+        if not await person.permits_link(tenant_id):
+            return False
+    return True
+
+
 async def _consent_current(tenant_id: str, payload: Mapping[str, Any], *, provider: bool) -> bool:
     from config.settings import settings
     from ingestion.ingestion.generated_registry import EVENT_CONSENT_PURPOSE
@@ -136,6 +152,11 @@ async def _consent_current(tenant_id: str, payload: Mapping[str, Any], *, provid
 
     event_type = str(payload.get("event_type") or "")
     purpose = EVENT_CONSENT_PURPOSE.get(event_type)
+    report = (payload.get("properties") or {}).get("mcpFeed") if not provider else None
+    if report:
+        if not await _report_consent_current(tenant_id, report):
+            return False
+        purpose = None
     if provider:
         subject, anonymous = payload.get("subject_id"), None
         if not settings.ingress_consent.provider_runtime_consent_enforcement_enabled:

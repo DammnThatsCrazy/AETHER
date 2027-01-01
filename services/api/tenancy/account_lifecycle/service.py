@@ -491,6 +491,11 @@ class AccountLifecycleService:
             count = await SourceSnapshotRepository().delete_by_entity("tenant_id", tenant_id)
             self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
             return
+        if name == "collector_health":
+            from actions.agentic_observability.collector_health import CollectorHealthRepository
+            count = await CollectorHealthRepository().delete_by_entity("tenant_id", tenant_id)
+            self._mark_result(result, StorageResultStatus.COMPLETED.value, "erase", count)
+            return
         if name == "web3_campaign_policy":
             from journeys.measurement.web3_policy import Web3PolicyRepository
             count = int(await Web3PolicyRepository().forget(tenant_id))

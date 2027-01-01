@@ -193,3 +193,43 @@ async def test_semantic_replay_names_failures_and_skips_the_erased(monkeypatch):
     assert (result["replayed"], result["skipped"], result["failed"]) == (1, 1, 1)
     assert result["failed_event_ids"] == ["s3"]
     assert (await jobs.get(T, job["id"]))["status"] == "partial"
+
+
+def _report(*people: str, event_id: str = "f1") -> dict:
+    roles = dict(zip(("payer", "payee"), ({"kind": "human", "id": person} for person in people)))
+    feed = {"tenant_id": T, "provider": "kraken", "integration_id": "desk", "server_name": "s", "tool_name": "t",
+            "record_id": "a" * 64, "observed_at": RECEIVED.isoformat(), "activity": "transfer", "category": "payment",
+            "metrics": {"amount": "5"}, **({"participants": roles} if roles else {"public_sample": True})}
+    return {"event_type": "agent_activity_observed", "event_id": event_id, "tenant_id": T, "user_id": None,
+            "anonymous_id": None, "timestamp": RECEIVED.isoformat(), "received_at": RECEIVED.isoformat(),
+            "properties": {"mcpFeed": feed}, "context": {}}
+
+
+async def test_a_financial_report_is_judged_by_the_consent_of_the_people_it_names(monkeypatch):
+    from config.settings import settings
+    from governance.consent import authority
+
+    asked, withdrawn = [], set()
+
+    async def consent(tenant_id, subject_id, anonymous_id, purpose, **_kw):
+        asked.append((subject_id, purpose))
+        return subject_id not in withdrawn, None
+
+    monkeypatch.setattr(authority, "evaluate_consent", consent)
+    monkeypatch.setattr(settings, "consent_authority", replace(
+        settings.consent_authority, authoritative_consent_enforcement_enabled=True))
+    assert await readmission.replay_refusal(T, _report()) is None and asked == []  # a public sample names nobody
+    assert await readmission.replay_refusal(T, _report("ann", "bob")) is None
+    assert sorted(asked) == [("ann", "financial_activity"), ("bob", "financial_activity")]
+    withdrawn.add("bob")
+    assert await readmission.replay_refusal(T, _report("ann", "bob")) == readmission.CONSENT
+    broken = _report("ann")
+    broken["properties"]["mcpFeed"].pop("record_id")
+    assert await readmission.replay_refusal(T, broken) == readmission.CONSENT  # who it names is unknown
+
+
+def test_two_replay_deliveries_never_share_an_outbox_key():
+    from ingestion.ingestion.replay import replay_delivery_id
+
+    assert replay_delivery_id("nightly:2027-01-01", "e1") != replay_delivery_id("nightly", "2027-01-01:e1")
+    assert replay_delivery_id("nightly", "e1") == replay_delivery_id("nightly", "e1")

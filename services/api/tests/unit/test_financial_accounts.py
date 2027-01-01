@@ -267,6 +267,7 @@ async def test_history_beyond_the_reach_of_a_busy_wallet_is_a_gap_and_newer_acti
 
 
 async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys(bridge, monkeypatch):
+    from actions.agentic_observability import collector_health
     from connectors.integrations import source_operations
     from journeys.measurement.web3_policy import PolicyInput, Web3PolicyRepository
     from journeys.measurement.web3_receipts import Policy
@@ -281,6 +282,8 @@ async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys
     await Web3PolicyRepository().save("t1", PolicyInput(policy=Policy(actions=[route])), "admin")
     await AdminRepository().insert("t1", {"status": "active", "name": "Acme"})
     assert await source_operations.capture("t1", now=NOW)
+    for tenant in ("t1", "t2"):
+        await collector_health.CollectorHealthRepository().insert(f"{tenant}:desk", {"tenant_id": tenant})
     service = AccountLifecycleService(now_factory=lambda: NOW)
     workflow = await service.request_deletion(tenant_id="t1", actor_id="user", idempotency_key=uuid4().hex, reauth_evidence={
         "verified": True, "method": "mfa", "evidence_id": "e", "verified_at": NOW.isoformat(), "assurance_level": "step_up",
@@ -290,6 +293,9 @@ async def test_closing_a_workspace_stops_the_checks_and_erases_accounts_and_keys
     domains = done["erasure_manifest"]["domains"]
     assert domains["financial_accounts"]["records_affected"] == 3 and domains["web3_campaign_policy"]["records_affected"] == 1
     assert domains["source_snapshots"]["records_affected"] == 1 and await source_operations.snapshot_days("t1") == []
+    assert domains["collector_health"]["records_affected"] == 1 and domains["collector_health"]["status"] == "completed"
+    assert await collector_health.CollectorHealthRepository().all("t1") == []
+    assert len(await collector_health.CollectorHealthRepository().all("t2")) == 1
     assert await accounts.FinancialConnectionRepository().all("t1") == [] and await Web3PolicyRepository().read("t1") is None
     for row in rows:
         assert await credential_service.reveal("t1", accounts.credential_ref(row["id"])) is None

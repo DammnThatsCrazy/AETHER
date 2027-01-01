@@ -187,7 +187,8 @@ class ConfirmInteractionService:
         """Locate the raw record row a canonical/signal lineage points at.
 
         Preferred lookups use a Bronze top-level column (``provider_record_id``
-        or ``idempotency_key``); ``source_record_id`` (the raw ``record_id``,
+        or ``idempotency_key``), narrowed to the exact revision when the lineage
+        also names one; ``source_record_id`` (the raw ``record_id``,
         which lives inside ``payload``) falls back to a bounded tenant/provider
         scan. Every lookup is tenant-scoped — a cross-tenant id can never match.
 
@@ -218,6 +219,13 @@ class ConfirmInteractionService:
                 },
                 limit=1,
             )
+            if source_record_id or idempotency_key:
+                # The object may have several revisions; an exact reference names one of them.
+                rows = [
+                    row for row in rows
+                    if (source_record_id and str((row.get("payload") or {}).get("record_id") or "") == source_record_id)
+                    or (idempotency_key and row.get("idempotency_key") == idempotency_key)
+                ]
             accounts = {
                 (str(p.get("connection_id") or ""), str(p.get("account_id") or ""))
                 for row in rows

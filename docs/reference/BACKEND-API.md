@@ -48,15 +48,15 @@ source_hashes:
   "services/api/actions/": "sha256:7189fb825a4b3327336c7bd1f395ff1489259f0ababe8bba4ba52d04e2728127"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:f538bd8ef51cfec0e2b422182a7a947da611fcb604f5d58ca96cfdf87677d461"
+  "services/api/connectors/": "sha256:91ebe20081dbdd3c2f6c1cec96f5fbb7f137e9a85fad1801396ec3eb0185c198"
   "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
-  "services/api/ingestion/": "sha256:0ff8b0606a53004a647004b986f3d572a9cca2bdc45713f4d5e7d4ff07dbe229"
+  "services/api/ingestion/": "sha256:ad5712afd56194c5fc2232af83c4534e185b24651e73bfb774bf66e922123141"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:f97ed5cb162cc1ea695024343d939cc39b2636006391cf4b159eaf6974cdac2d"
+  "services/api/tenancy/": "sha256:e4737bd45905260b085139afd226a5e184c868be73dfd99a05f7fed54c2a4ab6"
   "services/api/value/": "sha256:c45ed412cdacd2e87f2d00f6c1cca04188303dcd419eaf0e0d6bed6c6fb3158d"
   "services/api/workers/": "sha256:cae8d3408d7c84909cb56247b74573818afbfd7524bed72483d47e3fde1ae8b5"
 ---
@@ -6678,7 +6678,7 @@ gate as the ingestion/webhook connector routes). Tenant API key required.
 | GET | `/v1/integration-catalog` | Every connectable manifest as a flat entry (identity key, display name, `experience_category`, readiness state/rank/level, auth, sync, data outputs) in stable experience-grouping order; deferred bureaus (enabled-nowhere) are excluded. |
 | GET | `/v1/tenant-integrations` | The tenant's configured connectors with connection facts (`enabled` / `secret_configured` / `sync_status` / `last_synced_at`) plus the manifest's catalog readiness. |
 | GET | `/v1/tenant-integrations/sources` | Every source of the tenant in one list, whichever system connected it: native connectors, provider connections, financial accounts, measurement connectors, payment rails, AI visibility sources, label feeds, websites and apps with the SDK, server feeds and collectors the tenant runs itself. Each connection keeps its own entry with accounts, `hosting` (`aether` or `tenant`) and recorded rights. `systems` names each system with `status` `read` or `unavailable`. A collector that reports its health shows it per stream, and reads `silent` once a statement is overdue. |
-| GET | `/v1/tenant-integrations/source-authority` | Which source's value stands for one object (`object_kind`, `object_id`, optional `as_of` with time zone and `environment_id`). `standing` is `reported` (one independent upstream), `corroborated` (two or more), `verified` or `disputed`; a disputed answer has no value. |
+| GET | `/v1/tenant-integrations/source-authority` | Which source's value stands for one object (`object_kind`, `object_id`, optional `as_of` with time zone and `environment_id`). `standing` is `reported` (one independent upstream), `corroborated` (two or more), `verified` or `disputed`; a disputed answer has no value. A governed read under `RIGHTS_PROJECTION_READ_ROLLOUT` |
 | GET | `/v1/tenant-integrations/{integration_id}` | One tenant integration (404 unless the tenant has a stored record for it). |
 | GET | `/v1/integration-readiness` | Catalog-level readiness matrix reusing the `CredentialReadiness` ladder + `readiness_rank` (single source). |
 
