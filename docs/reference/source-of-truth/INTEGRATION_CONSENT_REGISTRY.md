@@ -48,7 +48,8 @@ worker runs the scan on its reconciliation cycle (300 seconds by default).
 tenant. Both paths page over connector configurations and verified or sync-eligible
 provider connections. Each row must match its stored tenant and record key.
 Provider identities must match a catalog entry for the ingestion connector.
-A payment observation rail alone cannot recommend an ingestion connector. A registry policy and a connector
+A payment observation rail alone cannot recommend an ingestion connector; it is
+reported as `manifest_required`, without a draft. A registry policy and a connector
 descriptor are required. Configuration metadata takes precedence when both sources
 describe one connector. The scanner reads no credentials or vault references.
 

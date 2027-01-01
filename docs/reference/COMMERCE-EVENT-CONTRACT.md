@@ -14,7 +14,7 @@ estimated_read_minutes: 11
 toc_depth: 3
 source_hashes:
   "services/api/shared/commerce_contracts/": "sha256:d526680b50a3c4c5d334545c38df8872f1a1ab67d681a0fb61311323a8ade5b9"
-  "services/api/shared/integration_contracts/events.py": "sha256:3db66be3c58959b1ac01cebaee21559d19069abf617ed8086c474f3161f5a80e"
+  "services/api/shared/integration_contracts/events.py": "sha256:28f804b12f0ce830f46194f2464d97f534f43c7af2ab19b79df72d9ded2b5da2"
 ---
 
 # Commerce Event Contract
@@ -102,8 +102,10 @@ namespaced event types during migration; only migrated plugins emit canonical
 
 ### 3.1 Raw and canonical idempotency
 
-- Legacy raw v1 uses tenant, provider identity, native provider record ID,
-  and envelope version. It is safe for immutable deliveries but can collapse
+- Raw v1 uses tenant, provider identity, connection, account (or stream when
+  there is no account), native provider record ID, and envelope version. Rows
+  stored before the account scope was added keep their key without connection
+  and account. It is safe for immutable deliveries but can collapse
   updates if an adapter uses a mutable object ID alone.
 - Raw v2 uses the verified source account, live/test realm, object type and
   native ID, and raw source revision. Bronze retains two changed acquisitions

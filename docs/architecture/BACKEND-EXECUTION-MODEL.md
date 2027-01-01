@@ -218,17 +218,17 @@ Tuning env vars: `OUTBOX_RELAY_BATCH_SIZE` (100),
 Operator-triggered re-delivery of a tenant's durable Bronze SDK events
 (`services/api/ingestion/ingestion/replay.py`, mounted in `main.py` at
 `POST /v1/kyber/ingest/replay/events` and `GET /v1/kyber/ingest/replay/status`,
-Kyber-operator-only) is a synchronous service runner plus a minimal operator
-route — **not** a runtime role and not a durable-jobs control plane. A dry run
+Kyber-operator-only) is **not** a runtime role. With a database a real run is a
+job of the durable jobs platform (`services/api/ingestion/ingestion/replay_jobs.py`,
+type `ingestion.replay`); without one it runs in the request. A dry run
 (counts only, zero publishes) is always available; a real run
 (`dry_run=false`) republishes the Bronze rows onto `SDK_EVENTS_VALIDATED` with
 their original occurrence timestamps preserved (Invariant #15) only when
 `AETHER_INGESTION_REPLAY_ENABLED` (`settings.ingest_replay.enabled`, default
-OFF) is on — otherwise refused with 403. Even with the flag on, publishing is
-allowed only when `AETHER_ENV=local`, no `DATABASE_URL` or database pool is
-present, and the producer resolves to the in-memory backend; other modes fail
-closed as unavailable. `replay_run_id` suppression is process-local and does
-not provide durable delivery identity or downstream side-effect guarantees.
+OFF) is on — otherwise refused with 403. The job queues deliveries in
+`event_outbox` under an id made of the run and the event, then saves its page, so
+a crash or a second worker repeats a page without queueing anything twice. The
+outbox relay delivers at least once, so consumers still deduplicate by event id.
 Republished events carry
 `source_service="ingestion.replay"`, and the Bronze-writer consumer
 (`services/api/ingestion/ingestion/workers.py`) skips them for the same reason it skips

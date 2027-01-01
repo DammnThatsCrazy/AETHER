@@ -58,7 +58,7 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/provider_runtime/": "sha256:342a2f2e226e53101231cb018ecc0a15e2f8b503b4b9f61ef029c93f62f4e522"
+  "services/api/connectors/provider_runtime/": "sha256:ea26b20370a05ab1cc5c6d31b58ce3ab9fb71a34ba9736b1a845acb9dd771feb"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
@@ -1098,15 +1098,23 @@ universal ingestion gateway with **original occurrence times preserved**
 
 - `POST /v1/kyber/ingest/replay/events` — Kyber-operator run/preview.
   `dry_run` defaults to **true** (counts only, zero publishes). A real run
-  (`dry_run=false`) is refused with HTTP 403 until the flag is ON. When enabled,
-  live publishing is still restricted to an explicitly local, in-memory
-  backend with no database URL or initialized database pool; hosted and durable
-  backends fail closed as unavailable. The process-local `replay_run_id`
-  journal is not durable delivery identity or a downstream idempotency guarantee.
+  (`dry_run=false`) is refused with HTTP 403 until the flag is ON. With a
+  database it becomes a durable job that queues deliveries in `event_outbox`;
+  the outbox relay (`OUTBOX_RELAY_ENABLED`) publishes them, so nothing leaves
+  while the relay is off. A worker that takes over after a crash continues from
+  the saved page, and a repeated page queues nothing twice. A preview reads at
+  most 10,000 rows and says when it stopped there. Without a database (local
+  development) the run stays in the request with a process-local journal.
+  Every row is checked again: erased people, withdrawn consent and withdrawn
+  source rights are not replayed. If one of those stores cannot be read, the
+  page is retried instead of skipped.
   Optional `occurred_from` and `occurred_to` are inclusive original-occurrence
   bounds with required timezones. Malformed or reversed bounds fail before
   publishing; rows with no valid original occurrence are excluded from a
-  bounded run. Preview the same bounds before a local live run.
+  bounded run. Preview the same bounds before a live run.
+- `GET /v1/kyber/ingest/replay/runs/{job_id}?tenant_id=` — counts, failed event
+  ids and outcome of one hosted run. `partial` means some rows `failed` or were
+  `unreadable`; fix the cause and start a new run over the same bounds.
 - `GET /v1/kyber/ingest/replay/status` — kill-switch state and the
   `source_service` replayed events carry.
 
@@ -1119,6 +1127,23 @@ does not skip replays: it inserts the analytics `events` row only if absent
 (tenant-scoped `(tenant_id, event_id)` id), so a replay backfills events the
 analytics API is missing and is a no-op (`analytics_events_duplicate_total`)
 for events already recorded.
+
+## Source reconciliation and source authority (Kyber operator)
+
+- `GET /v1/admin/kyber/connectors/sources?tenant_id=` lists every source of one
+  tenant with its connections, accounts and recorded rights. Without a tenant it
+  lists the sources Olympus runs for itself. A system that could not be read is
+  named under `unavailable`, never shown as empty.
+- `GET /v1/admin/kyber/connectors/sources/reconciliation?tenant_id=&hours=24`
+  compares delivered evidence with the semantic facts made from it and changes
+  nothing. `facts_missing` should be 0. To store missing facts, run
+  `python scripts/backfill_semantic_facts.py` for the window, or turn on
+  `SEMANTIC_RECONCILER_ENABLED`, which does it on a schedule.
+- `/v1/admin/kyber/connectors/source-authority/rules` keeps the rules that decide
+  which source is believed when several contradict each other. A rule starts now
+  unless a time is given, and is closed rather than edited, so an answer for an
+  earlier time does not change. Two open rules of the same scope and start time
+  decide nothing (`ambiguous_rules`); close one.
 
 ## Ingestion Funnel Observability & SDK Version Tiers (WS-E)
 

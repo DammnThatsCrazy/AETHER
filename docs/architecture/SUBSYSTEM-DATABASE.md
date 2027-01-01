@@ -82,7 +82,7 @@ source_hashes:
   "services/api/intelligence/risk360/store.py": "sha256:722b5e112ca4126093ccbabb64c81dd209f4f213c61d0b8b436864aed4360894"
   "services/api/intelligence/workflow/workflow360_provider.py": "sha256:b0f6b3d0c5db8795d6016c4d106af0598699fad8cf8d9ca00e3951756d07fd14"
   "services/api/repositories/commerce_repos.py": "sha256:8c49d39ce010798b1bc1bd959d3845dddace8d33135c4f98c1d604eed120612e"
-  "services/api/repositories/lake.py": "sha256:f4dafc831b542ef65ef61f14a683087f06913142b9316899aa620b5e4ddf73d1"
+  "services/api/repositories/lake.py": "sha256:9199ba9ed85f4de7c4cc9edd5038bbfeee08c29995cc4e8f031f5e3101391e67"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
@@ -723,6 +723,9 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
   time sync an ad account.
 - `20270102_web3_policies_financial_connections` creates `web3_campaign_policies`, the on-chain actions a
   tenant approved, and `financial_connections`, the accounts Aether reads for a tenant. Keys are never in either.
+- `20270103_provider_raw_account_key` indexes `bronze_provider_records` by the account-scoped key, so a
+  concurrent insert of one record fails before a second row exists, and by the record id an event carries.
+  Rows stored before it keep their key.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;

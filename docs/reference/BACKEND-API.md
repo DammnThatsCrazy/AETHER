@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:d9fa1fe6586a2c5eb9d5e062af9c6b013c84e9e7dd2b10c19c997336b19271f3"
+  "services/api/actions/": "sha256:ef0a234092fc88c57bb645b9cbfe30edaa352dfeaaf4ec02613956a2b4bf0b02"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:3dafb5c9623a77dcf0a166a33d9dac66ba266c5ef93bde8901063da2985980ef"
+  "services/api/connectors/": "sha256:e74ab4adb948be550226ba9eedc1f6acc04e073a5bb6e2da3bd378950f2311da"
   "services/api/governance/": "sha256:5b7b7e946d2af08de799ffce3708ff90b760874cf4a6e32644c214e1c486cb0d"
   "services/api/graph/": "sha256:36a2a17dee9f8e80fcf760abe8f0620c03b3e638337237f10694e6888fd7abda"
   "services/api/identity/": "sha256:83393243bd6b82ff0ebb3179c6fcab380048d53be5b68d556219d6ae428eceb3"
-  "services/api/ingestion/": "sha256:7775b2cc75626a0ff33026ece82bd2b7bed6d11a526c9871051dda6d19a21e3d"
-  "services/api/intelligence/": "sha256:67edece2470249ac64d8df0a580483d0ea23fc34fe20a159e4e4f4f92e2be044"
+  "services/api/ingestion/": "sha256:7382099583901fdd5882f41f635959b2528ef31e1d006edbf1ed9d5b6005d29f"
+  "services/api/intelligence/": "sha256:11e141c1c816bba468705bd34234a41a483618db4d63b5eea0315cb4c5eeafd9"
   "services/api/journeys/": "sha256:e60f1f50a17e40f056da3101731da633c288687a9c597aaac335f4d7a2017ea1"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
   "services/api/tenancy/": "sha256:4fc0ab59974d5862309853fa94e8326a30a2a90477820260d58f1a278051da68"
   "services/api/value/": "sha256:6da0024527d5d9153e1fdade59b64349704930b0c33c9c7ff0ca965370832a3d"
-  "services/api/workers/": "sha256:1edad7ee2ef0a4daa6dc5cf03bf40fee1a436abe66778d59d5a0550e809ed6e5"
+  "services/api/workers/": "sha256:0e54ef60a80b3b0377c0ed8b36e653126e371e6ee97a68cef37148c41e2e133b"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -922,6 +922,22 @@ connector qualify for provider-based discovery. The `webhook` adapter and
 `generic_webhook` for the tenant. Use `GET /v1/integrations/connectors/manifests`
 to review recommendations. Scans preserve existing policies. Approval requires a
 separate admin action and processing still requires all applicable subject grants.
+
+A verified connection whose provider identity is not an ingestion connector, such
+as a payment rail, is reported as `manifest_required` without a draft, because a
+provider's connector policy must not cover its other products.
+
+## Source operations (Kyber operator)
+
+All routes are under `/v1/admin/kyber/connectors` and refuse tenants.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/sources` | The source inventory of `tenant_id`, or of the sources Olympus runs for itself without one |
+| GET | `/sources/reconciliation` | `tenant_id`, `hours` (1 to 744, default 24). Delivered evidence against stored semantic facts. Read only |
+| GET | `/source-authority/rules` | Rules that apply to `tenant_id`, global ones included; optional `domain` |
+| POST | `/source-authority/rules` | Add a rule: `domain`, `source_precedence`, `conflict_strategy` (`precedence`, `latest`, `hold`), optional times, `tenant_id` and `environment_id`. Recorded in the audit ledger |
+| POST | `/source-authority/rules/{rule_id}/close` | End a rule now. `tenant_id` must name the rule's own scope |
 
 ## Consent Policy Decisions and Data-Boundary Fences
 
@@ -3928,7 +3944,8 @@ the tenant-facing `/v1/events/replay` service above. The router is mounted in
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`; even with the flag on, publishing is limited to an explicitly local, in-memory backend and fails closed as unavailable on hosted or durable backends. Per-row publish errors mark the run `partial`; reusing the same tenant and run ID with the same filters returns that cached result instead of silently publishing earlier rows again. This journal is process-local, not durable across restarts, and does not provide exactly-once delivery. |
+| POST | `/v1/kyber/ingest/replay/events` | Submit a replay scan for one tenant's Bronze SDK events (`tenant_id` required; optional `event_types`, `families`, `occurred_from`, `occurred_to`, `limit`, `replay_run_id`). Occurrence bounds require timezone offsets and are compared in UTC; malformed or reversed bounds fail validation, and bounded runs exclude events with unknown original times. `dry_run` defaults to `true` — previews rows scanned / would-replay / gateway-rejected / skipped / erased with zero publishes. Rows of a subject whose erasure was requested after they arrived are never replayed (`erased`), judged by their original receipt time; replayed payloads carry `original_received_at` so the projection worker's erasure check uses it too. Rows whose consent or source rights were withdrawn are `refused`. A real run (`dry_run=false`) is refused with HTTP 403 until `AETHER_INGESTION_REPLAY_ENABLED=true`. With a database it returns a durable job that queues deliveries in the event outbox; the relay publishes them at least once. Repeating a `replay_run_id` returns the same job. A preview stops at 10,000 rows and says so. Without a database (local development) the run stays in the request with a process-local journal. |
+| GET | `/v1/kyber/ingest/replay/runs/{job_id}` | Progress of one hosted run (`tenant_id` query required): counts, failed event ids and outcome, no event content. `partial` when rows `failed` or were `unreadable`. |
 | GET | `/v1/kyber/ingest/replay/status` | Gate state: `enabled` (the `AETHER_INGESTION_REPLAY_ENABLED` kill switch), the `source_service` label replayed events carry (`ingestion.replay`), and `dry_run_default`. |
 
 ### Operator ingestion observability & SDK version tiers (WS-E, v8.12.0)
@@ -6058,7 +6075,7 @@ number of outbox rows written. The relay and Silver projection run later.
 | GET | `/v1/observability/financial-accounts` | `read`. Accounts Aether reads for the tenant, the supported providers and `schedule_enabled`. Never a key |
 | POST | `/v1/observability/financial-accounts` | `admin`. Connect an account. 422 when the key can trade or move money, 409 when the provider cannot say and `read_only_confirmed` is missing |
 | PATCH | `/v1/observability/financial-accounts/{connection_id}` | `admin`. Pause, resume or replace the key. 409 when the new values name another account |
-| POST | `/v1/observability/financial-accounts/{connection_id}/sync` | `admin`. Read what is new now |
+| POST | `/v1/observability/financial-accounts/{connection_id}/sync` | `admin`. Read what is new now. Once the account's recorded rights were withdrawn the provider is not asked and the state is `rights_missing` |
 | DELETE | `/v1/observability/financial-accounts/{connection_id}` | `admin`. Delete the stored key and stop reading |
 | POST | `/v1/observability/agent/mcp` | Observe an MCP server connection |
 | POST | `/v1/observability/agent/risk-signals` | Record an agent risk signal |
@@ -6642,6 +6659,8 @@ gate as the ingestion/webhook connector routes). Tenant API key required.
 |--------|------|-------------|
 | GET | `/v1/integration-catalog` | Every connectable manifest as a flat entry (identity key, display name, `experience_category`, readiness state/rank/level, auth, sync, data outputs) in stable experience-grouping order; deferred bureaus (enabled-nowhere) are excluded. |
 | GET | `/v1/tenant-integrations` | The tenant's configured connectors with connection facts (`enabled` / `secret_configured` / `sync_status` / `last_synced_at`) plus the manifest's catalog readiness. |
+| GET | `/v1/tenant-integrations/sources` | Every source of the tenant in one list, whichever system connected it: native connectors, provider connections, financial accounts, measurement connectors, server feeds and collectors the tenant runs itself. Each connection keeps its own entry with accounts, `hosting` (`aether` or `tenant`) and recorded rights. A system that could not be read is named in `unavailable`. |
+| GET | `/v1/tenant-integrations/source-authority` | Which source's value stands for one object (`object_kind`, `object_id`, optional `as_of` with time zone and `environment_id`). `standing` is `reported` (one independent upstream), `corroborated` (two or more), `verified` or `disputed`; a disputed answer has no value. |
 | GET | `/v1/tenant-integrations/{integration_id}` | One tenant integration (404 unless the tenant has a stored record for it). |
 | GET | `/v1/integration-readiness` | Catalog-level readiness matrix reusing the `CredentialReadiness` ladder + `readiness_rank` (single source). |
 
