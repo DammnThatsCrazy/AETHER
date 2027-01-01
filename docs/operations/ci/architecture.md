@@ -47,7 +47,8 @@ The jobs, in order:
    `config/ci/ownership.yaml`. Each declares the paths that select it (or
    `always: true`) and whether it needs npm, pnpm, a Python profile, or full git
    history. The always-on `control-gates` check runs the router's `fast` lane
-   validators (`scripts/ci_control_gates.py`); `build-selected` builds only the
+   validators (`scripts/ci_control_gates.py`, up to four at a time; one that
+   times out is run again alone before it fails); `build-selected` builds only the
    workspaces and backend image that Build Selection v2 derives from the diff,
    starting with the longest chain of dependent builds
    (`scripts/ci_build_selected.py`).
@@ -82,7 +83,9 @@ rules in `ownership.yaml`: critical invariants (tenant isolation, identity, auth
 and security) always run, text-only changes run only the docs suite and the
 control gates, and anything unclassified is treated as broad rather than
 silently dropped. `make verification-disposition BASE=<base> EXECUTE=1` is the
-local equivalent used before opening a PR.
+local equivalent used before opening a PR. It runs the read-only Python
+validators up to four at a time, runs any that time out again alone, and then runs
+the suites and `make` targets one by one.
 
 Every bounded control-plane command runs in its own process group through
 `scripts/lib/processes.py`. When a hard runtime budget expires, the runner
