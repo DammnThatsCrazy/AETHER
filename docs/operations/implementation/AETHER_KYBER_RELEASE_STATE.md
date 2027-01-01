@@ -11,7 +11,7 @@ canonical_owner: platform@aether
 estimated_read_minutes: 14
 toc_depth: 3
 source_hashes:
-  "scripts/production_status.py": "sha256:d6d4edc5255bf198b1de93cbd07124a2865cc13151e792cfd89fff6d25019914"
+  "scripts/production_status.py": "sha256:b76f3ad77ea0c9c4d2895a80a7e8fbc5f1c2c0431db94b885fd42bf7d26e1350"
 ---
 
 # AETHER × Kyber Release State

@@ -50,8 +50,8 @@ reviewed_source_commits:
   - {'commit': '0d252082', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
   - {'commit': 'f74f8919', 'reason': 'Merge of development (reviewed upstream) with this branch''s owned-domain change; no further doc change.'}
 source_hashes:
-  "apps/aether-web/src/": "sha256:4c405fd227692061ec2cfb22949acd44ee290ae8786830847669f1f4913b6d12"
-  "apps/kyber-web/src/": "sha256:9fa7cd4b030e99cb593bbc35b4b541b46b4abce5cdc6ac71606103f375fe54df"
+  "apps/aether-web/src/": "sha256:540f0e2aaaaab2abf782ef9fbf50dde51a7024f52890b589bc0b7d25563bd307"
+  "apps/kyber-web/src/": "sha256:f1e67dd0de88307d8b79ef2d427f5190a17e6e761d388142993c707bfb0c2d86"
   "packages/ui/core/src/": "sha256:bab831f090c6ed0ff414cc8997237d702a476b4da9c9c25163c7ca89cfacc5ef"
 ---
 
@@ -1308,6 +1308,7 @@ Type contracts for all new sub-resources are in `packages/shared/`. The frontend
 | `RecommendationCard` | Pending action card with Approve/Reject/Edit | High |
 | `GeographicView` | Full-screen choropleth + drill-down hierarchy | Medium |
 | `OrganizationOpsPanel` | E-commerce / SaaS operations panel (subtype-routed) | Medium |
+| `AgentProfile` | 4-tab agent profile (Operator, Execution, Policy, Economic) | Medium |
 | `FreshnessIndicator` | Dot + timestamp + Refresh button | High (shared) |
 | `RoleGate` | PII masking wrapper with role-based field rendering | High (shared) |
 | `TimeWindowSelector` | 30d / 60d / 90d / Lifetime chip group | High (shared) |
