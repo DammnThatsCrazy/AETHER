@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -11,6 +13,8 @@ from scripts.lib.test_suites import load_dependency_profiles, profile_covers
 RULES, SUITES = ci_select.load()
 PROFILES = load_dependency_profiles()
 PR = {i for i, s in SUITES.items() if s["lane"] == "pr"}
+CONTAINED_SUITES = {i for e in RULES["self_contained"] for i in e.get("suites", [])}
+CONTAINED_CHECKS = {i for e in RULES["self_contained"] for i in e.get("checks", [])}
 
 
 def sel(*paths: str) -> dict:
@@ -47,13 +51,13 @@ def test_sdk_change_selects_sdk_and_ingestion_contract() -> None:
 def test_fanout_paths_select_every_pr_suite(path: str) -> None:
     r = sel(path)
     assert r["mode"] == "broad-safe"
-    assert PR <= set(r["suites"])
+    assert PR - CONTAINED_SUITES <= set(r["suites"])
 
 
 def test_unknown_executable_path_fails_closed_to_broad() -> None:
     r = sel("brand_new_dir/thing.py")
     assert r["mode"] == "broad-safe"
-    assert PR <= set(r["suites"])
+    assert PR - CONTAINED_SUITES <= set(r["suites"])
     assert any("unclassified" in x for x in r["reasons"])
 
 
@@ -155,7 +159,42 @@ def test_kyber_change_selects_e2e_check_but_not_aether_typecheck() -> None:
 
 def test_broad_safe_selects_every_check() -> None:
     ids = {c["id"] for c in sel("scripts/x.py")["checks"]}
-    assert ids == {c["id"] for c in RULES["checks"]}
+    assert ids == {c["id"] for c in RULES["checks"]} - CONTAINED_CHECKS
+
+
+def test_only_the_solidity_jobs_are_self_contained() -> None:
+    assert (CONTAINED_SUITES, CONTAINED_CHECKS) == ({"smart-contracts"}, {"contracts-slither"})
+
+
+@pytest.mark.parametrize("path", ["packages/contracts/smart-contracts/contracts/AnalyticsRewards.sol",
+                                  "packages/contracts/smart-contracts/package-lock.json",
+                                  ".github/workflows/ci.yml", "config/ci/ownership.yaml", "scripts/ci_select.py",
+                                  "config/test_suites.yaml", "config/dependency_profiles.yaml"])
+def test_a_self_contained_job_runs_when_an_input_changes(path: str) -> None:
+    r = sel("scripts/x.py", path)
+    assert PR <= set(r["suites"])
+    assert {c["id"] for c in r["checks"]} == {c["id"] for c in RULES["checks"]}
+
+
+def test_a_left_out_self_contained_job_is_reported() -> None:
+    assert any("smart-contracts" in x and "no input changed" in x for x in sel("scripts/x.py")["reasons"])
+
+
+def test_the_solidity_tree_imports_nothing_from_outside_itself() -> None:
+    """What makes leaving its jobs out safe. If this fails, list the new input in ownership.yaml."""
+    tree = ci_select.ROOT / "packages/contracts/smart-contracts"
+    package = json.loads((ci_select.ROOT / "package.json").read_text(encoding="utf-8"))
+    assert str(tree.relative_to(ci_select.ROOT)) not in package["workspaces"]
+    assert (tree / "package-lock.json").is_file()
+    manifest = json.loads((tree / "package.json").read_text(encoding="utf-8"))
+    for group in ("dependencies", "devDependencies"):
+        for version in manifest.get(group, {}).values():
+            assert not version.startswith(("file:", "link:", "workspace:", "..")), version
+    for source in tree.rglob("*"):
+        if source.suffix not in {".js", ".sol"} or "node_modules" in source.parts:
+            continue
+        for target in re.findall(r"""(?:require\(|from |import )\s*['"](\.[^'"]+)['"]""", source.read_text(encoding="utf-8")):
+            assert (source.parent / target).resolve().is_relative_to(tree), f"{source}: {target}"
 
 
 def test_docs_only_selects_only_always_on_checks() -> None:

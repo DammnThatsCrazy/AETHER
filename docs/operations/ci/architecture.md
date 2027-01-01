@@ -44,7 +44,8 @@ The jobs, in order:
 1. **`classify`** — checks out full history and runs `scripts/ci_select.py`
    against the base SHA. The selector reads `config/ci/ownership.yaml` and the
    suite registry `config/test_suites.yaml`, selects the PR-lane suites a diff
-   affects (a path it cannot classify falls back to every PR-lane suite),
+   affects (a path it cannot classify falls back to every PR-lane suite, except
+   `self_contained` ones none of whose inputs changed: today the Solidity jobs),
    groups them into workers, and emits the non-suite `checks` to run. A
    selector error fails the job and therefore the verdict.
 2. **`suites`** — a matrix of workers. Suites that share a dependency profile
