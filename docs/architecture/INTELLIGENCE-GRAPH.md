@@ -45,7 +45,7 @@ reviewed_source_commits:
 source_hashes:
   "docs/reference/source-of-truth/GRAPH_ALIGNMENT.md": "sha256:7947b82f30ce6c73dec05e1aa9413c0a3cd0fffbc4b85f517a75c43ab2b4a559"
   "scripts/allowlists/graph_write_paths.json": "sha256:37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
-  "scripts/validate_graph_write_paths.py": "sha256:8aa1712fcde56cb9ac6919841976e1b80a832a1ede79345af5b0edfbf8cbe07e"
+  "scripts/validate_graph_write_paths.py": "sha256:66b00da936ddec8cf07141dd28ef7c8a84f0633f9847ad83c2f3f91d0c00bbc7"
   "services/api/actions/agent/deployment_routes.py": "sha256:664d111a58021273145f2e8b7551d18a03a939c7f9392ab01de4a85d906f9b0a"
   "services/api/actions/agent_marketplace/authority.py": "sha256:b136984919ab302e7140815f5984f4cfad11494c3a591853af33d4c741a88b29"
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
