@@ -146,14 +146,15 @@ async def _report_consent_current(tenant_id: str, report: Any) -> bool:
 
 
 async def _consent_current(tenant_id: str, payload: Mapping[str, Any], *, provider: bool) -> bool:
+    from actions.agentic_observability.mcp_feed import financial_report
     from config.settings import settings
     from ingestion.ingestion.generated_registry import EVENT_CONSENT_PURPOSE
     from ingestion.ingestion.validation import evaluate_ingress_decision
 
     event_type = str(payload.get("event_type") or "")
     purpose = EVENT_CONSENT_PURPOSE.get(event_type)
-    report = (payload.get("properties") or {}).get("mcpFeed") if not provider else None
-    if report:
+    report = None if provider else financial_report(payload)
+    if report is not None:
         if not await _report_consent_current(tenant_id, report):
             return False
         purpose = None

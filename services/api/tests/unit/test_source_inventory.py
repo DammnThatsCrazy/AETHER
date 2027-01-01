@@ -50,7 +50,7 @@ async def _seed():
     ):
         await bronze.insert(key, {
             "tenant_id": "t", "source": "agentic_observability", "source_tag": "mcp", "received_at": "2027-01-01",
-            "payload": {"properties": {"sourceRights": stamp, "mcpFeed": {
+            "payload": {"source": "agentic_observability", "properties": {"sourceRights": stamp, "mcpFeed": {
                 "integration_id": feed, "provider": "okx", "server_name": "okx", "tool_name": "fills",
                 "channel": "sdk"}}}})
     await BronzeRepository("feeds").insert("x", {"tenant_id": "t", "source": "weather"})

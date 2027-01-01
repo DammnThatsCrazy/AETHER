@@ -45,18 +45,18 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:7189fb825a4b3327336c7bd1f395ff1489259f0ababe8bba4ba52d04e2728127"
+  "services/api/actions/": "sha256:624d5317c432f57e295da20b54c03f06a69a96a45ac727693b1ffdcf885bd2c5"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
   "services/api/connectors/": "sha256:91ebe20081dbdd3c2f6c1cec96f5fbb7f137e9a85fad1801396ec3eb0185c198"
   "services/api/governance/": "sha256:01be4581d9f188b8b311227a762332e6047791ae962f47305c66af48b170c703"
   "services/api/graph/": "sha256:ec89db416b6b450e84846fa110ad17ea76425ed1166e97e5189c2bdfb03fccd5"
   "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
-  "services/api/ingestion/": "sha256:ad5712afd56194c5fc2232af83c4534e185b24651e73bfb774bf66e922123141"
+  "services/api/ingestion/": "sha256:09610af25c4fbc907cc42736229dd340343c9d6cf1703c2e500ba5e40ca00189"
   "services/api/intelligence/": "sha256:bc3d3b4ab47029d57ad8171580f8201f89c925bb7ced7810ed93a7fa87814c9d"
   "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:e4737bd45905260b085139afd226a5e184c868be73dfd99a05f7fed54c2a4ab6"
+  "services/api/tenancy/": "sha256:f50a504602fb176cb87c90924fc7054204597c7507464eb93c9434622a1c3395"
   "services/api/value/": "sha256:c45ed412cdacd2e87f2d00f6c1cca04188303dcd419eaf0e0d6bed6c6fb3158d"
   "services/api/workers/": "sha256:cae8d3408d7c84909cb56247b74573818afbfd7524bed72483d47e3fde1ae8b5"
 ---

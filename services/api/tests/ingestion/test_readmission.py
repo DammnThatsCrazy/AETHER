@@ -202,7 +202,7 @@ def _report(*people: str, event_id: str = "f1") -> dict:
             "metrics": {"amount": "5"}, **({"participants": roles} if roles else {"public_sample": True})}
     return {"event_type": "agent_activity_observed", "event_id": event_id, "tenant_id": T, "user_id": None,
             "anonymous_id": None, "timestamp": RECEIVED.isoformat(), "received_at": RECEIVED.isoformat(),
-            "properties": {"mcpFeed": feed}, "context": {}}
+            "source": "agentic_observability", "properties": {"mcpFeed": feed}, "context": {}}
 
 
 async def test_a_financial_report_is_judged_by_the_consent_of_the_people_it_names(monkeypatch):
@@ -226,6 +226,25 @@ async def test_a_financial_report_is_judged_by_the_consent_of_the_people_it_name
     broken = _report("ann")
     broken["properties"]["mcpFeed"].pop("record_id")
     assert await readmission.replay_refusal(T, broken) == readmission.CONSENT  # who it names is unknown
+
+
+async def test_an_sdk_event_cannot_pass_for_a_financial_report(monkeypatch):
+    """Its properties are the sender's own, so a report in them changes neither its consent nor its source."""
+    from actions.agentic_observability.mcp_feed import stored_rights_source
+    from config.settings import settings
+    from governance.consent import authority
+
+    async def refused(tenant_id, subject_id, anonymous_id, purpose, **_kw):
+        return False, "consent_denied"
+
+    monkeypatch.setattr(authority, "evaluate_consent", refused)
+    monkeypatch.setattr(settings, "consent_authority", replace(
+        settings.consent_authority, authoritative_consent_enforcement_enabled=True))
+    forged = {**_report(), "event_type": "order_completed", "user_id": "ann", "source": "sdk"}
+    forged["properties"]["sourceRights"] = {"source_id": "financial_account:someone"}
+    assert await readmission.replay_refusal(T, forged) == readmission.CONSENT
+    assert stored_rights_source(forged) is None
+    assert stored_rights_source(_report()) == "financial_feed:desk"
 
 
 def test_two_replay_deliveries_never_share_an_outbox_key():

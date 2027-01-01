@@ -102,7 +102,7 @@ async def event_scopes(
 ) -> dict[tuple[Optional[str], Optional[str]], list[Any]]:
     """Group stored events (key, payload, age) by rights source and running event class."""
     from actions.agentic_observability.financial_accounts import FinancialConnectionRepository
-    from actions.agentic_observability.mcp_feed import stored_rights_source
+    from actions.agentic_observability.mcp_feed import financial_report, stored_rights_source
 
     scopes: dict[tuple[Optional[str], Optional[str]], list[Any]] = {}
     accounts: Optional[list[str]] = None
@@ -110,8 +110,7 @@ async def event_scopes(
         envelope = payload.get("observation_envelope")
         rights = envelope.get("rights") if isinstance(envelope, Mapping) else None
         source = rights.get("source_id") if isinstance(rights, Mapping) else None
-        if not source and isinstance((payload.get("properties") or {}), Mapping) and (
-                payload.get("properties") or {}).get("mcpFeed"):
+        if not source and financial_report(payload) is not None:
             if accounts is None:
                 accounts = [row["id"] for row in await FinancialConnectionRepository().all(tenant_id)]
             source = stored_rights_source(dict(payload), accounts)

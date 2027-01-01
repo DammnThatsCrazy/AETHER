@@ -1,9 +1,9 @@
 """Bounded MCP reports. Feed attribution is independent of actor authority."""
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
@@ -128,6 +128,17 @@ def account_feed(connection: str, source: str) -> str:
     return f"account-{connection[:16]}-{source}"
 
 
+def financial_report(payload: Mapping[str, Any]) -> dict | None:
+    """The report inside a stored event, or None when the event is no financial report.
+
+    Only ``source``, which the server sets, makes an event one. The properties of an SDK event are its
+    sender's own, so a report found there is a claim and decides nothing.
+    """
+    properties = payload.get("properties")
+    feed = properties.get("mcpFeed") if isinstance(properties, dict) else None
+    return feed if payload.get("source") == "agentic_observability" and isinstance(feed, dict) else None
+
+
 def stored_rights_source(payload: dict, connections: Iterable[str] = ()) -> str | None:
     """Which source governs a stored financial report, or None when the event is no such report.
 
@@ -135,11 +146,10 @@ def stored_rights_source(payload: dict, connections: Iterable[str] = ()) -> str 
     stamp names its account only through its feed, so without them it would look
     like a collector of the tenant's own.
     """
-    properties = payload.get("properties")
-    feed = properties.get("mcpFeed") if isinstance(properties, dict) else None
-    if not isinstance(feed, dict):
+    feed = financial_report(payload)
+    if feed is None:
         return None
-    stamp = properties.get("sourceRights")
+    stamp = payload["properties"].get("sourceRights")
     named = stamp.get("source_id") if isinstance(stamp, dict) else None
     if named:
         return str(named)
