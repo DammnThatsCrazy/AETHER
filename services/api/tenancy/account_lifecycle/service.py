@@ -407,25 +407,28 @@ class AccountLifecycleService:
         result.update({"status": status, "action": action, "records_affected": count})
 
     async def _revoke_api_keys(self, tenant_id: str) -> int:
+        """Revoke every key and drop it from the cache, or raise.
+
+        A cached key is accepted for up to a day without reading its row, so an
+        already revoked key is dropped again: an earlier attempt may have stopped
+        between the two steps.
+        """
+        from dependencies.providers import get_registry
+
         repository = APIKeyRepository()
-        keys = await repository.find_many(filters={"tenant_id": tenant_id}, limit=1000)
+        cache = get_registry().cache
+        keys: list[dict] = []
+        while page := await repository.find_many(filters={"tenant_id": tenant_id}, limit=500, offset=len(keys)):
+            keys += page
         revoked = 0
         for record in keys:
-            key_id = record.get("id")
-            if not key_id or record.get("status") == "revoked":
-                continue
-            await repository.update(
-                key_id,
-                {"status": "revoked", "revoked_at": _iso(self._now())},
-            )
-            key_hash = record.get("key_hash")
-            if key_hash:
-                try:
-                    from dependencies.providers import get_registry
-                    await get_registry().cache.delete(CacheKey.api_key(key_hash))
-                except Exception:
-                    pass
-            revoked += 1
+            if record.get("id") and record.get("status") != "revoked":
+                await repository.update(
+                    record["id"], {"status": "revoked", "revoked_at": _iso(self._now())},
+                )
+                revoked += 1
+            if record.get("key_hash"):
+                await cache.delete(CacheKey.api_key(record["key_hash"]))
         return revoked
 
     async def _process_domain(self, name: str, workflow: dict, result: dict) -> None:

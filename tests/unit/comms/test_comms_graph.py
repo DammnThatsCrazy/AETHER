@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import uuid
 import sys
 from pathlib import Path
 
@@ -140,3 +142,31 @@ class TestEdgeTypes:
         await projector.project_fact(_fact("email_delivered"))
         await projector.project_fact({**_fact("email_delivered"), "tenant_id": "tenant-h"})
         assert len(_local_relationships) == 2
+
+
+@pytest.mark.parametrize("dsn", [None, os.getenv("PAGING_TEST_DSN")])
+async def test_an_older_message_does_not_move_the_relationship_dates_inward(dsn):
+    from journeys.comms import graph_projection
+    from journeys.measurement.row_values import parse_ts
+
+    projector = next(v for v in vars(graph_projection).values() if isinstance(v, type) and hasattr(v, "_upsert_aggregate"))
+    projector = projector.__new__(projector)
+    pool = None
+    if dsn:
+        import asyncpg
+        pool = await asyncpg.create_pool(dsn)
+
+    async def use() -> object:
+        return pool
+    projector._pool = use
+    sender = f"s-{uuid.uuid4()}"
+    try:
+        for at in ("2026-12-05T00:00:00Z", "2026-12-01T00:00:00Z", "not a time", "2026-12-03T00:00:00Z"):
+            aggregate, *_ = await projector._upsert_aggregate(
+                "t", sender, "r", "email", "MESSAGED", occurred_at=at, campaign_id=None, consent_purpose="marketing",
+                evidence="e", confidence=0.5,
+                deltas={"message_count": 1, "delivered_count": 0, "human_click_count": 0, "reply_count": 0})
+    finally:
+        if pool:
+            await pool.close()
+    assert parse_ts(aggregate["first_observed_at"]).day == 1 and parse_ts(aggregate["last_observed_at"]).day == 5

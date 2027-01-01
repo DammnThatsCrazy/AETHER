@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
+from shared.common.common import BadRequestError
 from shared.logger.logger import get_logger
 from repositories.repos import get_pool
 from shared.freshness.source_watermarks import advances_watermark
@@ -40,8 +41,12 @@ def _encode_cursor(occurred_at: str, key: str) -> str:
 
 
 def _decode_cursor(cursor: str) -> tuple[str, str]:
-    raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-    occurred_at, _, key = raw.partition("|")
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        occurred_at, _, key = raw.partition("|")
+        datetime.fromisoformat(occurred_at)
+    except ValueError as exc:
+        raise BadRequestError("the page cursor cannot be read") from exc
     return occurred_at, key
 
 

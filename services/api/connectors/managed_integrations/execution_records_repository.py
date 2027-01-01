@@ -44,6 +44,7 @@ from connectors.managed_integrations.contracts import (
     ROLLBACK_STATUSES,
     RollbackRecordView,
 )
+from connectors.managed_integrations.row_values import iso, parse_json, rowcount
 
 # Must stay string-identical to the alembic migration
 # ``20260906_rcp_execution.py`` (parity-checked by repo-doctor).
@@ -191,42 +192,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
-def _parse_json(value: Any) -> Any:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        try:
-            return _json.loads(value)
-        except ValueError:
-            return {}
-    return value
-
-
-def _rowcount(result: Any) -> int:
-    """Asyncpg ``pool.execute`` returns a command-status *string* — parse the
-    trailing count like every other repo."""
-    try:
-        return int(str(result).split()[-1])
-    except (ValueError, IndexError):
-        return 0
-
-
 class _ExecutionRepo:
     """Shared pool/ensure plumbing for the execution-record repositories."""
 
@@ -324,7 +289,7 @@ class ChangeSetEventRepository(_ExecutionRepo):
 
 def _iso_row(row: dict) -> dict:
     row = dict(row)
-    row["occurred_at"] = _iso(row.get("occurred_at"))
+    row["occurred_at"] = iso(row.get("occurred_at"))
     return row
 
 
@@ -424,9 +389,9 @@ def _evidence_row(row: dict) -> dict:
         "before_state_refs", "after_state_refs", "validation_refs",
         "approval_refs", "evidence_refs", "contradictory_evidence_refs",
     ):
-        row[col] = _parse_json(row.get(col))
-    row["started_at"] = _iso(row.get("started_at"))
-    row["completed_at"] = _iso(row.get("completed_at"))
+        row[col] = parse_json(row.get(col), unreadable={})
+    row["started_at"] = iso(row.get("started_at"))
+    row["completed_at"] = iso(row.get("completed_at"))
     return row
 
 
@@ -511,8 +476,8 @@ class LastKnownGoodRepository(_ExecutionRepo):
 
 def _lkg_row(row: dict) -> dict:
     row = dict(row)
-    row["mapping_refs"] = _parse_json(row.get("mapping_refs"))
-    row["established_at"] = _iso(row.get("established_at"))
+    row["mapping_refs"] = parse_json(row.get("mapping_refs"), unreadable={})
+    row["established_at"] = iso(row.get("established_at"))
     return row
 
 
@@ -578,7 +543,7 @@ class ChangeSetRollbackRepository(_ExecutionRepo):
             "WHERE tenant_id=$1 AND environment_id=$2 AND rollback_id=$3",
             tenant_id, environment_id, rollback_id, status, effective,
         )
-        if _rowcount(result) == 0:
+        if rowcount(result) == 0:
             return None
         record = await pool.fetchrow(
             "SELECT * FROM change_set_rollbacks WHERE rollback_id=$1",
@@ -615,12 +580,12 @@ class ChangeSetRollbackRepository(_ExecutionRepo):
 
 def _rollback_row(row: dict) -> dict:
     row = dict(row)
-    row["rollback_actions"] = _parse_json(row.get("rollback_actions"))
-    row["validation_requirements"] = _parse_json(
+    row["rollback_actions"] = parse_json(row.get("rollback_actions"), unreadable={})
+    row["validation_requirements"] = parse_json(
         row.get("validation_requirements")
-    )
-    row["created_at"] = _iso(row.get("created_at"))
-    row["completed_at"] = _iso(row.get("completed_at"))
+    , unreadable={})
+    row["created_at"] = iso(row.get("created_at"))
+    row["completed_at"] = iso(row.get("completed_at"))
     return row
 
 
@@ -737,7 +702,7 @@ class ChangeSetApprovalRepository(_ExecutionRepo):
 
 def _approval_row(row: dict) -> dict:
     row = dict(row)
-    row["decided_at"] = _iso(row.get("decided_at"))
+    row["decided_at"] = iso(row.get("decided_at"))
     return row
 
 
@@ -838,7 +803,7 @@ class ActionRequiredRepository(_ExecutionRepo):
             "WHERE tenant_ref=$1 AND action_id=$2 AND status='open'",
             tenant_ref, action_id, resolution_ref,
         )
-        if _rowcount(result) == 0:
+        if rowcount(result) == 0:
             return None
         record = await pool.fetchrow(
             "SELECT * FROM action_required WHERE action_id=$1", action_id
@@ -848,8 +813,8 @@ class ActionRequiredRepository(_ExecutionRepo):
 
 def _action_row(row: dict) -> dict:
     row = dict(row)
-    row["deadline"] = _iso(row.get("deadline"))
-    row["created_at"] = _iso(row.get("created_at"))
+    row["deadline"] = iso(row.get("deadline"))
+    row["created_at"] = iso(row.get("created_at"))
     return row
 
 

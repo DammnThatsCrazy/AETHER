@@ -26,6 +26,7 @@ from repositories.repos import get_pool
 from shared.temporal.instant import coerce_utc_lenient
 
 from connectors.managed_integrations.contracts import ReconcileRunView
+from connectors.managed_integrations.row_values import iso, parse_json, rowcount
 
 # Must stay string-identical to the alembic migration
 # ``20260906_rcp_managed_integrations.py`` (parity-checked by repo-doctor).
@@ -87,42 +88,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
-def _parse_json(value: Any) -> Any:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        try:
-            return _json.loads(value)
-        except ValueError:
-            return []
-    return value
-
-
-def _rowcount(result: Any) -> int:
-    """Asyncpg ``pool.execute`` returns a command-status *string* with no
-    ``.rowcount`` — parse the trailing count like every other repo."""
-    try:
-        return int(str(result).split()[-1])
-    except (ValueError, IndexError):
-        return 0
-
-
 _MANAGED_INTEGRATION_COLUMNS = (
     "managed_integration_id, tenant_id, environment_id, integration_kind, "
     "source_ref, provider_ref, source_origin, source_owner, release_channel, "
@@ -148,12 +113,12 @@ def _mi_from(row: dict) -> dict:
         "schema_fingerprint": row.get("schema_fingerprint"),
         "desired_state_ref": row.get("desired_state_ref"),
         "observed_state_ref": row.get("observed_state_ref"),
-        "first_seen_at": _iso(row.get("first_seen_at")),
-        "last_seen_at": _iso(row.get("last_seen_at")),
-        "last_reconcile_at": _iso(row.get("last_reconcile_at")),
+        "first_seen_at": iso(row.get("first_seen_at")),
+        "last_seen_at": iso(row.get("last_seen_at")),
+        "last_reconcile_at": iso(row.get("last_reconcile_at")),
         "last_reconcile_result": row.get("last_reconcile_result"),
-        "created_at": _iso(row.get("created_at")),
-        "updated_at": _iso(row.get("updated_at")),
+        "created_at": iso(row.get("created_at")),
+        "updated_at": iso(row.get("updated_at")),
     }
 
 
@@ -184,8 +149,8 @@ def _rr_from(row: dict) -> dict:
         "freshness_ok": bool(row.get("freshness_ok")),
         "result": row.get("result"),
         "note": row.get("note"),
-        "drift": _parse_json(row.get("drift_summary")),
-        "created_at": _iso(row.get("created_at")),
+        "drift": parse_json(row.get("drift_summary"), unreadable=[]),
+        "created_at": iso(row.get("created_at")),
     }
 
 
@@ -264,7 +229,7 @@ class ManagedIntegrationRepository:
                     existing.get("first_seen_at") if existing else now.isoformat()
                 ),
                 "last_seen_at": now.isoformat(),
-                "last_reconcile_at": _iso(last_reconcile_at),
+                "last_reconcile_at": iso(last_reconcile_at),
                 "last_reconcile_result": last_reconcile_result,
                 "created_at": (
                     existing.get("created_at") if existing else now.isoformat()
@@ -400,7 +365,7 @@ class ManagedIntegrationRepository:
             at,
             result,
         )
-        return _rowcount(status) > 0
+        return rowcount(status) > 0
 
     # ── reads ─────────────────────────────────────────────────────────────
 

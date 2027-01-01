@@ -31,6 +31,7 @@ from typing import Any, Optional
 
 from repositories.repos import get_pool
 from shared.temporal.instant import coerce_utc_lenient
+from connectors.managed_integrations.row_values import iso, parse_ts
 
 # Must stay string-identical to the alembic migration
 # ``20261029_rcp_activation_authority.py`` (parity-checked by repo-doctor).
@@ -93,22 +94,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
 def _state_row(row: dict) -> dict:
     return {
         "activation_id": row.get("activation_id"),
@@ -124,8 +109,8 @@ def _state_row(row: dict) -> dict:
         "readiness_ready": bool(row.get("readiness_ready")),
         "reason": row.get("reason"),
         "updated_by": row.get("updated_by"),
-        "created_at": _iso(row.get("created_at")),
-        "updated_at": _iso(row.get("updated_at")),
+        "created_at": iso(row.get("created_at")),
+        "updated_at": iso(row.get("updated_at")),
     }
 
 
@@ -140,7 +125,7 @@ def _transition_row(row: dict) -> dict:
         "readiness_ready": bool(row.get("readiness_ready")),
         "reason": row.get("reason"),
         "actor": row.get("actor"),
-        "created_at": _iso(row.get("created_at")),
+        "created_at": iso(row.get("created_at")),
     }
 
 
@@ -223,8 +208,8 @@ class ControlPlaneActivationRepository:
         """Insert a first activation row; ``None`` when the key already exists."""
         payload = {
             **_state_row(row),
-            "created_at": _iso(row.get("created_at")) or _now().isoformat(),
-            "updated_at": _iso(row.get("updated_at")) or _now().isoformat(),
+            "created_at": iso(row.get("created_at")) or _now().isoformat(),
+            "updated_at": iso(row.get("updated_at")) or _now().isoformat(),
         }
         pool = await self._ensure()
         if pool is None:
@@ -244,7 +229,7 @@ class ControlPlaneActivationRepository:
             payload["previous_state"], payload["frozen_from_state"],
             payload["revision"], payload["readiness_ref"],
             payload["readiness_ready"], payload["reason"], payload["updated_by"],
-            _parse_ts(payload["created_at"]), _parse_ts(payload["updated_at"]),
+            parse_ts(payload["created_at"]), parse_ts(payload["updated_at"]),
         )
         return _state_row(dict(record)) if record is not None else None
 
@@ -442,7 +427,7 @@ class ControlPlaneActivationRepository:
                     evidence["readiness_ready"],
                     evidence["reason"],
                     evidence["actor"],
-                    _parse_ts(evidence["created_at"]),
+                    parse_ts(evidence["created_at"]),
                 )
         return _state_row(dict(record))
 
@@ -483,7 +468,7 @@ class ControlPlaneActivationRepository:
             row["transition_id"], row["activation_id"], row["from_state"],
             row["to_state"], row["transition"], row["readiness_ref"],
             row["readiness_ready"], row["reason"], row["actor"],
-            _parse_ts(row["created_at"]),
+            parse_ts(row["created_at"]),
         )
         return _transition_row(row)
 

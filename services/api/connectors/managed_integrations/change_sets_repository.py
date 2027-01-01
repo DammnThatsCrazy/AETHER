@@ -34,6 +34,7 @@ from connectors.managed_integrations.contracts import (
     ChangeSetPlanView,
     CHANGESET_STATUSES,
 )
+from connectors.managed_integrations.row_values import iso, parse_json, parse_ts, rowcount
 
 # Must stay string-identical to the alembic migration
 # ``20260906_rcp_change_sets.py`` (parity-checked by repo-doctor).
@@ -77,42 +78,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _parse_ts(raw: Any) -> Optional[datetime]:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, datetime):
-        return coerce_utc_lenient(raw) or raw
-    try:
-        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except (TypeError, ValueError):
-        return None
-
-
-def _iso(raw: Any) -> Optional[str]:
-    dt = _parse_ts(raw)
-    return dt.isoformat() if dt is not None else None
-
-
-def _parse_json(value: Any) -> Any:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        try:
-            return _json.loads(value)
-        except ValueError:
-            return {}
-    return value
-
-
-def _rowcount(result: Any) -> int:
-    """Asyncpg ``pool.execute`` returns a command-status *string* — parse the
-    trailing count like every other repo."""
-    try:
-        return int(str(result).split()[-1])
-    except (ValueError, IndexError):
-        return 0
-
-
 _CHANGE_SET_COLUMNS = (
     "changeset_id, tenant_id, environment_id, integration_scope, "
     "desired_revision, observed_revision, reconcile_sequence, idempotency_key, "
@@ -132,20 +97,20 @@ def _cs_from(row: dict) -> dict:
         "changeset_id": row.get("changeset_id"),
         "tenant_id": row.get("tenant_id"),
         "environment_id": row.get("environment_id"),
-        "integration_scope": _parse_json(row.get("integration_scope")),
+        "integration_scope": parse_json(row.get("integration_scope"), unreadable={}),
         "desired_revision": row.get("desired_revision"),
         "observed_revision": row.get("observed_revision"),
         "reconcile_sequence": row.get("reconcile_sequence"),
         "idempotency_key": row.get("idempotency_key"),
-        "changes": _parse_json(row.get("changes")),
+        "changes": parse_json(row.get("changes"), unreadable={}),
         "reason": row.get("reason"),
         "initiator": row.get("initiator"),
         "policy_ref": row.get("policy_ref"),
-        "risk": _parse_json(row.get("risk")),
-        "blast_radius": _parse_json(row.get("blast_radius")),
+        "risk": parse_json(row.get("risk"), unreadable={}),
+        "blast_radius": parse_json(row.get("blast_radius"), unreadable={}),
         "status": row.get("status") or "draft",
-        "created_at": _iso(row.get("created_at")),
-        "superseded_at": _iso(row.get("superseded_at")),
+        "created_at": iso(row.get("created_at")),
+        "superseded_at": iso(row.get("superseded_at")),
     }
 
 
@@ -190,7 +155,7 @@ class ChangeSetRepository:
             "blast_radius": view.blast_radius.model_dump(mode="json"),
             "status": view.status,
             "created_at": view.created_at.isoformat(),
-            "superseded_at": _iso(view.superseded_at),
+            "superseded_at": iso(view.superseded_at),
         }
         if pool is None:
             self._store[view.changeset_id] = dict(row)
@@ -219,7 +184,7 @@ class ChangeSetRepository:
                 _json.dumps(row["blast_radius"], default=str),
                 view.status,
                 view.created_at,
-                _parse_ts(row["superseded_at"]),
+                parse_ts(row["superseded_at"]),
             )
         return _cs_from(row)
 
@@ -274,7 +239,7 @@ class ChangeSetRepository:
             status,
             effective_superseded_at,
         )
-        if _rowcount(status_result) == 0:
+        if rowcount(status_result) == 0:
             return None
         record = await pool.fetchrow(
             f"SELECT {_CHANGE_SET_COLUMNS} FROM change_sets "
@@ -336,7 +301,7 @@ class ChangeSetRepository:
             rows = [
                 r for r in self._store.values()
                 if r.get("tenant_id") == tenant_id and r.get("environment_id") == environment_id
-                and managed_integration_id in _parse_json(r.get("integration_scope"))
+                and managed_integration_id in parse_json(r.get("integration_scope"), unreadable={})
             ]
             return _cs_from(max(rows, key=lambda r: str(r.get("created_at") or ""))) if rows else None
         record = await pool.fetchrow(
