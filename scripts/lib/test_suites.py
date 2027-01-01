@@ -29,6 +29,7 @@ registry; it is not a second suite registry.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -228,18 +229,31 @@ def load_dependency_profiles(root: str | Path = ROOT) -> dict[str, dict[str, Any
     return _declared_dependency_profiles(Path(root))
 
 
+@lru_cache(maxsize=1)
+def _all_extras() -> frozenset[str]:
+    """The extras that pyproject's ``all`` extra pulls in."""
+    import tomllib  # only CI planning needs it, and Python 3.10 lacks it
+
+    extras = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    return frozenset(name.strip() for dep in extras["all"]
+                     for name in dep.partition("[")[2].partition("]")[0].split(","))
+
+
 def profile_covers(worker: dict[str, Any], suite: dict[str, Any]) -> bool:
     """Whether a worker set up for one dependency profile can run another profile's suite.
 
-    Every worker installs the ci-control extra first, and ``all`` holds every extra.
+    Every worker installs the ci-control extra first. ``all`` covers only the
+    extras pyproject lists under it (``agent-celery`` is not one of them).
     """
     if suite.get("node", False) and not worker.get("node", False):
         return False
     if suite.get("docker", False) and not worker.get("docker", False):
         return False
     installed = set((worker.get("python_extra") or "").split(","))
+    if "all" in installed:
+        installed |= _all_extras()
     needed = set((suite.get("python_extra") or "").split(",")) - {"", "ci-control"}
-    return "all" in installed or needed <= installed
+    return needed <= installed
 
 
 def _parse_requires(data: Any, where: str) -> Requires:

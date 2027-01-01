@@ -142,6 +142,10 @@ def test_a_profile_covers_only_what_it_installs() -> None:
     assert not covers & {("python-backend", "python-ml"), ("python-backend", "python-agent"),
                          ("python-all", "node-frontend"), ("node-frontend", "python-backend"),
                          ("python-backend", "docker-backend"), ("ci-control", "python-security")}
+    # `all` is not every extra: a worker without Celery would skip the worker tests.
+    bare_all = {**PROFILES["python-all"], "python_extra": "all"}
+    assert not profile_covers(bare_all, PROFILES["python-agent"])
+    assert profile_covers(bare_all, PROFILES["python-ml"])
 
 
 def test_kyber_change_selects_e2e_check_but_not_aether_typecheck() -> None:
