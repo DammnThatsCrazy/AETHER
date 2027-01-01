@@ -71,6 +71,13 @@ def _validate(rules: dict, suites: dict) -> None:
     named.update(rules.get("shards") or {})
     if any(not isinstance(n, int) or n < 2 for n in (rules.get("shards") or {}).values()):
         raise ValueError("ownership.yaml shards must be whole numbers of at least 2")
+    checks = {c["id"] for c in rules.get("checks", [])}
+    for e in rules.get("self_contained", []):
+        if not e.get("inputs") or not (e.get("suites") or e.get("checks")):
+            raise ValueError(f"ownership.yaml self_contained needs inputs and suites or checks: {e}")
+        named.update(e.get("suites", []))
+        if set(e.get("checks", [])) - checks:
+            raise ValueError(f"ownership.yaml self_contained names unknown checks: {e['checks']}")
     unknown = sorted(named - set(suites))
     if unknown or DOCS_SUITE not in suites:
         raise ValueError(f"ownership.yaml names unknown suites: {unknown or [DOCS_SUITE]}")
@@ -125,6 +132,15 @@ def select(paths: list[str], rules: dict, suites: dict) -> dict:
                 checks[c["id"]] = f"path: {hit}"
     if mode == "broad-safe":
         add(pr, "broad-safe fallback")
+        for e in rules.get("self_contained", []):
+            if any(_any(e["inputs"], p) for p in paths):
+                continue
+            for i in e.get("suites", []):
+                selected.pop(i, None)
+            for i in e.get("checks", []):
+                checks.pop(i, None)
+            left_out = [*e.get("suites", []), *e.get("checks", [])]
+            reasons.append(f"self-contained, no input changed: {', '.join(left_out)}")
     if non_text:
         add(rules.get("critical", []), "critical invariant")
     elif mode == "targeted":

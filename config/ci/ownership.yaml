@@ -45,6 +45,17 @@ fanout:
   - "packages/config/**"
   - "packages/ui/**"
 
+# Suites and checks that read nothing outside `inputs`. A broad-safe selection
+# leaves them out unless an input changed, because no other path can alter their
+# result. Only for a tree with its own lockfile that nothing in it reaches out of;
+# `inputs` must also name what installs, selects and runs it.
+self_contained:
+  - suites: [smart-contracts]
+    checks: [contracts-slither]
+    inputs: ["packages/contracts/smart-contracts/**", ".github/workflows/ci.yml",
+             "config/ci/**", "scripts/ci_select.py", "scripts/suite_worker.py",
+             "scripts/lib/test_suites.py"]
+
 # Extra path -> suite mappings for source the registry `paths` do not cover.
 # services/api is one tightly coupled runtime (shared graph/identity/tenancy
 # code is imported everywhere), so any change under it selects the whole

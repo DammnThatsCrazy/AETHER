@@ -31,6 +31,10 @@ cutover; see the retirement ledger.
      non-text change and cannot be opted out of;
    - `fanout` paths (lockfiles, root config, `scripts/`, workflows, shared
      packages) and any **unclassified** path select every PR-lane suite;
+   - `self_contained` suites and checks are left out of that fallback unless one
+     of their `inputs` changed. Only the Solidity suite and Slither qualify: they
+     install from their own lockfile and read nothing outside their directory,
+     which `tests/unit/test_ci_select.py` checks;
    - a selector error fails the `classify` job, which fails the verdict.
 4. `suites` runs workers grouped by what their dependency profile installs and
    sharded by the registry's `expected_runtime_seconds` (about 95 s of tests per
@@ -45,7 +49,7 @@ cutover; see the retirement ledger.
    static gates, the pnpm proof packages, functionality-proof, Slither, the Access
    Kit container, the always-on control gates, and the selected builds); a check may
    need npm, pnpm, Python extras, or a combination.
-   A broad-safe selection runs all of them.
+   A broad-safe selection runs all of them except `self_contained` ones.
 5. `verdict` runs with `if: always()` and fails on a failed, cancelled or
    unexpectedly skipped required job (suites or checks). The only valid no-op
    is an empty diff.
