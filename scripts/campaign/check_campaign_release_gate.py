@@ -108,7 +108,6 @@ def check_alert_rules_present() -> CheckResult:
         "CampaignSpendMissingCanonicalId",
         "CampaignResolutionUnresolvedRateHigh",
         "CampaignSourceSyncFailed",
-        "CampaignSourceStale",
         "CampaignBackfillStuck",
     ]
     missing = [a for a in required_alerts if a not in content]

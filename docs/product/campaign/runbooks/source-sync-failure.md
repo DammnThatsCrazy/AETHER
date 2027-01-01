@@ -13,10 +13,12 @@ since_version: 0.1.0
 **Alert:** `CampaignSourceSyncFailed`  
 **Severity:** Warning
 
+> This alert cannot fire today: it watches `status="error"`, but the writer reports only `success` or `partial_failure`. Use the signs below.
+
 ## Symptoms
 
-- `campaign_source_sync_total{status="error"}` rate > 0 for 15+ minutes
-- Spend data freshness SLO violation (`CampaignSourceStale`)
+- `campaign_source_sync_total{status="partial_failure"}` is rising
+- `last_sync_at` on the source is past its [stale threshold](source-stale.md)
 - Tenant reports missing spend data in Campaign 360
 
 ## Triage
@@ -42,7 +44,5 @@ Tenant must revoke and re-grant the connector with full campaign read scope.
 ## Recovery verification
 
 After fix, confirm:
-```
-campaign_source_sync_total{status="success"} rate > 0
-campaign_source_freshness_seconds < 93600
-```
+- `campaign_source_sync_total{status="success"}` rate is above 0
+- `last_sync_at` on `GET /v1/campaign-sources/<source_id>/health` is recent

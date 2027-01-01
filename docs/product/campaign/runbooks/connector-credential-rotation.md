@@ -53,7 +53,7 @@ since_version: 0.1.0
 
 5. **If sync still fails after rotation:**
 
-   - Check whether the ad platform requires IP allowlisting (compare `campaign_source_freshness` gauge with the platform's API status page).
+   - Check whether the ad platform requires IP allowlisting (compare `last_sync_at` with the platform's API status page).
    - Verify the credential type matches what the connector expects (OAuth vs. API key vs. service account).
 
 ## Post-Rotation Verification
