@@ -14,7 +14,7 @@ estimated_read_minutes: 6
 toc_depth: 2
 source_hashes:
   "packages/shared/contracts/semantic-core-registry.json": "sha256:e10453969edff982d2b8626ae3bd21e9864ca62247ade5e48b2c4bb6280e0243"
-  "services/api/shared/semantic/": "sha256:6a93e6dfdce52e70100a9d0f5029a6710e62fb5a44f2e0e98baabf845be7ada9"
+  "services/api/shared/semantic/": "sha256:358b4a179d61973a412fe4de2ba305da9bd4bee0ed0d0bbcc3181162aa67f788"
 ---
 
 # Semantic Core
@@ -190,8 +190,12 @@ rules (`source_authority_rules`, `observation_equivalence_keys`).
   facts are never `verified` today.
 - Rules and facts are taken as they were at `as_of`. A rule has an environment;
   a fact does not.
-- Facts carry one comparable property, the value. Equivalence keys are read but
-  have no write route yet.
+- Facts carry one comparable property, the value. An equivalence key says which
+  statements are about one occurrence, for example two within ten minutes.
+- Rules and keys have a start and an end and are closed, never edited. Operators
+  keep both under `/v1/admin/kyber/connectors/source-authority/`.
+- Profile 360 shows, for a person's ten newest objects, how many values are
+  reported, corroborated or disputed.
 
 Nothing is changed by an answer: every statement stays stored and is listed.
 

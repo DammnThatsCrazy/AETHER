@@ -101,8 +101,8 @@ source_hashes:
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
   "services/api/alembic/versions/20261023_commerce_intent_authority.py": "sha256:81dbf80e8646034fe5f2b51e616ee71c4c758b6a4380b3ee44ff5ce114156e38"
   "services/api/alembic/versions/20261023_support_callback_authority.py": "sha256:33278fd0ba6103d8a3f37c87db66c8209d953555669d72647047674425a1bede"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:8615522255ece447d79553ce55a04a832202862b8627277f45a2b2472c2aa554"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/integrations/providers/payment_rails/service.py": "sha256:caae48102a9cf1c53153d04de6107cd233abd5e775dc170f6dc65f8b86b215a3"
   "services/api/connectors/integrations/providers/payment_rails/stripe_onramp.py": "sha256:6af9d03e0ea4d75f956855e0b8c779949a9f301ada8e67270be9139b6bf1fc44"
   "services/api/identity/account360_provider.py": "sha256:1a5b6b82b092fff513b9d9cf1edb9dddbc147b9e93d1cc9f21bb599e414d9812"
   "services/api/ingestion/ingestion/replay.py": "sha256:84a4288423405b5bb0a7034953eefa854769d79cffbfd14717d7ef68cd90a9a0"
@@ -126,7 +126,7 @@ source_hashes:
   "services/api/value/economic/ai_aggregation.py": "sha256:1c9a65985225dc3c25bb5f628610390cde15271dc320c0af6e0a2bbedd98c82f"
   "services/api/value/economic/economic360_provider.py": "sha256:e78f5f338bc15084ea11dbaa2b012df10964d9f7fec289cc62dc1eb82a4cb718"
   "services/api/value/economic/journey_operation_evidence.py": "sha256:ffe34b87313cfb50b98b9356f786830a96e741e99d8db957add309f80f53b0ab"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/specs.py": "sha256:5d64d21ed4ed7d168a41a6e5501f99c60226c4f60bedd25c1e1f5fe282f42f7d"
 ---
 # Aether vNext — Architecture Guide
 

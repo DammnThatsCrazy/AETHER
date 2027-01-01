@@ -21,7 +21,7 @@ source_hashes:
   "services/api/ingestion/imports/kyber_routes.py": "sha256:72539f001ee0853b94b1c2abce5d8f2eb98231b2676bf124e6f9c2e84bdeb749"
   "services/api/ingestion/imports/rights_admission.py": "sha256:43f3777f5334afd0c48355ff9c16b807174c57036c63a40ca3b988a2a29fbaa1"
   "services/api/ingestion/imports/service.py": "sha256:5aba6759586dad94f1b3dcfbc304eaf316037e7cc84db67cd9dd0cf97c05737e"
-  "services/api/repositories/graph_mutation_ledger.py": "sha256:e21bf715cd4d5fd1d0e1e0e4d2051a2f81b295946d3100d87cbec292370c1f13"
+  "services/api/repositories/graph_mutation_ledger.py": "sha256:3f224d33c3dc80853370b141a6de8deae20dc629b99aaf6e3011d5652626eb66"
   "services/api/repositories/imports_repo.py": "sha256:6bdc0f6089e66d63b93456e5cf99b79653b896a338e3548f19551c48ae3c4f0e"
   "services/api/shared/graph/graph.py": "sha256:0bdb448688a70ebf3654eeb33b858f7c7bfe65b8978f0522828d062fd9d4f35c"
   "services/api/shared/graph/mutation_gateway.py": "sha256:69452d84207d19d028a52e087958df50e35b1ffdbfa3bc84ec6f0eba62700c9b"

@@ -24,12 +24,12 @@ reviewed_source_commits:
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
   "services/api/actions/agent_marketplace/catalog.py": "sha256:b80db998c39a966ff19a25a64487b005b049bba96f6ca51cba18c15554cdce82"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
   "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
   "services/api/workers/runtime/consumer_specs.py": "sha256:cfcf795d08fbeb4a13c7392f8b5d0cfd916a79f3b5765f7802aed245e42583b5"
-  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
+  "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
   "services/api/workers/runtime/run_role.py": "sha256:0dbd934bb3f10af14c781326f6a2f4eda9d33b3de4d73e75f3457394b9445e07"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/specs.py": "sha256:5d64d21ed4ed7d168a41a6e5501f99c60226c4f60bedd25c1e1f5fe282f42f7d"
 ---
 
 # Backend Execution Model
@@ -311,6 +311,10 @@ depending on an operator manually draining a queue:
   tenant's own read-only key and submits it as financial reports. A pass is claimed
   by one process and stops after five minutes; the next check continues. Read-only
   provider and RPC calls; replaying a window queues nothing twice.
+- **`source_snapshots`** (`maintenance`, `AETHER_SOURCE_SNAPSHOTS_ENABLED`, default
+  off) — keeps one source inventory per workspace and day and drops those older
+  than 400 days. It reads the source ledgers and writes only the snapshot, without
+  labels. A day that is already kept is skipped, so a repeat is harmless.
 - **`agent_behavior_jobs`** (`maintenance`, `AETHER_AGENT_BEHAVIOR_JOBS_ENABLED`,
   default off) — per active deployment agent, records the last complete UTC day
   as a stored behavior snapshot, fills in up to 7 earlier days it missed (it looks

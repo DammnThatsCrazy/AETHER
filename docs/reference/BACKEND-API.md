@@ -45,20 +45,20 @@ reviewed_source_commits:
   - {'commit': 'b25c33c3', 'reason': "Reviewed the network-egress location producer fix (graph/geo/location_producers.py): the repeat cache now marks a place only after it is stored. Documented under Geo."}
   - {'commit': 'd26eceb1', 'reason': 'Reviewed the v1.1 Workstream A fixes under services/api/journeys (spend idempotency grain, ad connector currency and cursor rules, campaign keyset pagination, graph structural edges, vendor-only agent labels). Route inventory and contracts listed here are unchanged; behavior detail lives in CAMPAIGN_360_API.md and CAMPAIGN_CONNECTORS.md.'}
 source_hashes:
-  "services/api/actions/": "sha256:4261c2f14e18816e916a4a5e2dbba759e73b27c060927e07a77adfb0f963ede8"
+  "services/api/actions/": "sha256:4dfa93098a1a7cf46e6aef4fe9568dc40d9a2e0fb535d8ce27a7699f62b5906a"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/billing/": "sha256:986847be37a3dac7e4d453b9ea81920d647ce1f29b1bf49e7539d6a9597c57f4"
-  "services/api/connectors/": "sha256:c5e2085b55528f90af7ebc8bbd1c6ab549387d056a27dda7b12a1e7146a02c85"
+  "services/api/connectors/": "sha256:181e9055b93ce217e28916c06aeefe0e83aff6f7ad9b794d7f8cdef7b25f208d"
   "services/api/governance/": "sha256:5b7b7e946d2af08de799ffce3708ff90b760874cf4a6e32644c214e1c486cb0d"
   "services/api/graph/": "sha256:36a2a17dee9f8e80fcf760abe8f0620c03b3e638337237f10694e6888fd7abda"
-  "services/api/identity/": "sha256:83393243bd6b82ff0ebb3179c6fcab380048d53be5b68d556219d6ae428eceb3"
-  "services/api/ingestion/": "sha256:55a28b419b26bc8b08f44c904cb0ccb16e138f16086c3b6a9972fce8651bf7f7"
+  "services/api/identity/": "sha256:c74854b0e80ec0edb6daacc20b135d35d355b34bda834af0eaa491b83de188a0"
+  "services/api/ingestion/": "sha256:b395265932d5dd89e3c9f1c8515e24d4f6aa5cad969c59bf36261fe66c9677c2"
   "services/api/intelligence/": "sha256:11e141c1c816bba468705bd34234a41a483618db4d63b5eea0315cb4c5eeafd9"
-  "services/api/journeys/": "sha256:e60f1f50a17e40f056da3101731da633c288687a9c597aaac335f4d7a2017ea1"
+  "services/api/journeys/": "sha256:f3d2ac96c17572790b3cd78f8c67bdaad9a780f6e99c784fa9b56d9ac11557de"
   "services/api/replay/": "sha256:4b0c52c2af533b644f146864bd01e4ab175540cb41a3f1393c8765a48780cb8e"
-  "services/api/tenancy/": "sha256:4fc0ab59974d5862309853fa94e8326a30a2a90477820260d58f1a278051da68"
+  "services/api/tenancy/": "sha256:8c29d4ab5996879d85b1faffbe023a032bf2866c239ed1f11ba00844d8306c1a"
   "services/api/value/": "sha256:6da0024527d5d9153e1fdade59b64349704930b0c33c9c7ff0ca965370832a3d"
-  "services/api/workers/": "sha256:0e54ef60a80b3b0377c0ed8b36e653126e371e6ee97a68cef37148c41e2e133b"
+  "services/api/workers/": "sha256:1ef605dddfc57791bcc5dae6e5c0b05c5b246694f9f789c7bcfdfe4f46e5ca87"
 ---
 # Aether Backend API v0.1.0-alpha.0 — Endpoint Specification
 
@@ -814,7 +814,10 @@ the SDK adapter's `observation_envelope` to the persisted event. When
 `AETHER_UNIVERSAL_INGRESS_GATEWAY_ENABLED` is also on, that projection is
 validated and stamped through the existing gateway. The change is additive and
 default-off; envelope construction or gateway rejection degrades to the
-accepted flat event and records the corresponding metric. Downstream consumers
+accepted flat event and records the corresponding metric. With the same setting,
+financial and agent reports, social imports, messaging events and payment-rail
+events carry the envelope too, built on the server; a failed build keeps the flat
+event (`server_observation_envelope_failed_total`). Downstream consumers
 must continue treating the flat event as the compatibility surface during this
 adoption phase.
 
@@ -934,10 +937,20 @@ All routes are under `/v1/admin/kyber/connectors` and refuse tenants.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/sources` | The source inventory of `tenant_id`, or of the sources Olympus runs for itself without one |
+| GET | `/sources?as_of=` | The last daily snapshot kept at or before that moment (time zone required), with `taken_at`. `404` when none was kept. Snapshots leave out labels |
+| GET | `/sources/snapshots` | When snapshots of this scope were kept, and whether the daily worker is on |
+| GET | `/sources/operations` | `recovery` (replay and repair jobs, event outbox, provider syncs, agent graph), `corrections` (and how many graph series still show a replaced report), `withdrawals` (clean-up after withdrawn rights) and `impact` (semantic facts and graph records on the newest events of each source). A part that cannot be read is `unavailable`. Changes nothing |
 | GET | `/sources/reconciliation` | `tenant_id`, `hours` (1 to 744, default 24). Delivered evidence against stored semantic facts. Read only |
 | GET | `/source-authority/rules` | Rules that apply to `tenant_id`, global ones included; optional `domain` |
 | POST | `/source-authority/rules` | Add a rule: `domain`, `source_precedence`, `conflict_strategy` (`precedence`, `latest`, `hold`), optional times, `tenant_id` and `environment_id`. Recorded in the audit ledger |
 | POST | `/source-authority/rules/{rule_id}/close` | End a rule now. `tenant_id` must name the rule's own scope |
+| GET | `/source-authority/equivalence-keys` | Keys that apply to `tenant_id`, global ones included; optional `domain` |
+| POST | `/source-authority/equivalence-keys` | Add a key that says which statements are about one occurrence: `domain`, `key_components`, `candidate_types`, `equivalence_window` (such as `PT10M`), `semantic_dedupe_policy`, optional times, `tenant_id` and `environment_id`. Recorded in the audit ledger |
+| POST | `/source-authority/equivalence-keys/{key_id}/close` | End a key now. Answers for earlier times keep using it |
+
+`GET /sources/operations` reads the newest 500 rows per part; `complete` is
+false when there are more. Graph records count only events whose graph write
+named its source event in the mutation ledger, so the number is a lower bound.
 
 ## Consent Policy Decisions and Data-Boundary Fences
 
@@ -2334,7 +2347,7 @@ providers; it does not create a separate truth store or write graph state.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`) |
+| POST | `/v1/experience360/frames` | Compose a product 360 frame; tenant scope comes from authenticated request state and policy runs before provider reads. Optional `validAt` (zoned ISO-8601) asks what held in the world at that instant, alongside `asOf` / `timeRange` (what Aether knew); providers without valid-time support ignore it. Profile 360's `state` section includes a `canonical_activity` dimension counted from `semantic_facts` (by action, source type and object kind; bounded by `asOf`), and a `source_standing` dimension that says how many values on the subject's ten newest objects are reported, corroborated or disputed, without the values |
 | POST | `/v1/experience360/frames?explain=true` | Governed explanation with slot states, usage guidance, reasons, provider lineage and permitted evidence. Allowed frames include `scope.measurementContextHash` for the normalized read scope. Omits raw section content. |
 | POST | `/v1/experience360/frames/eligibility` | The same governed frame request plus `action`, `consequential` (default true; it can only make a known action stricter: an action its preset calls consequential, such as `schedule_outreach`, stays consequential even when the request says false, and the response notes `consequential_source: action_preset`) and optional `actionSlotIds`. Consequential presets retain every catalog-required slot even on narrow reads and require a current compatible subject. Returns, per slot, what an agent may do with it (`use`, `validate_first`, `refresh_first`, `verified_inputs_only`, `stop`, `do_not_infer`, `do_not_retry`, `do_not_use`), the worst as `verdict`, `blockingSlots`, and `eligible`: a consequential action is eligible only when every slot it depends on is usable (available with adequate quality and fresh, or empty with no blocking reason: an empty read of a partly implemented slot is `do_not_infer`); an investigation may always read. Optional `actor` (`kind` `human` or `agent`, `entityId`, `principalEntityId`) names who would act. The response's `requirements` lists the action's own prerequisites, checked at evaluation time (`shared.intelligence_projections.action_requirements`): `schedule_outreach` needs a known timezone, `marketing` consent and, for an agent, a current delegation from the named principal covering the action on this subject (its resource named in the subject's own namespace, `agent:agent-2` for an `agent` subject, never `entity:agent-2`); `retention_intervention` needs the person's own events at zero over 30 days on a complete read (a session counts by its last person event, so one that began before the window cannot hide recent activity; events of validated or merely claimed agents are not the person's), consent and the delegation; `adjust_spend` needs the delegation and comparable campaign coverage with priced revenue in the same currency for two adjacent completed periods of equal duration. Calendar dates use the request timezone and include the entire end date. The prior period ends at the instant the requested period starts; `evaluate_behavioral_drift` an established routine. Consent counts under the subject id and each SDK user id that verifiably resolves to it, each decided by the consent receipt authority (so an expired or revoked receipt, or a recorded GPC/DNT signal, is a refusal; a legacy record's refusal also counts): met when the authority grants under one and nothing refuses under any; an identity read that fails or is cut short is unmet. A consequential action with an unmet prerequisite is not eligible; a lookup that fails is unmet. The prerequisites are read only when the frame read itself was allowed: for a suppressed frame, a frame whose policy is not `allowed`, or a slot that is `do_not_use`, `requirements` is `{"evaluated": false, "reason": "frame_read_not_allowed", "met": false}` and nothing about the subject is read. Like the frame read, it is read-semantic: `read` permission suffices |
 | GET | `/v1/experience360/catalog` | Return all catalogued surfaces and technical-provider registration state, plus `records`: the Entity / Agent and Relationship Records, each with its route, Access Kit capability and the surfaces and slots it composes per subject kind |

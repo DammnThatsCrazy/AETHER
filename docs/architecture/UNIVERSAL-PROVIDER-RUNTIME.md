@@ -28,8 +28,8 @@ reviewed_source_commits:
   - {'commit': '1e1db6a97', 'reason': 'Reviewed b1b72ff3e..1e1db6a97 (Workstream E): main.py mounts the read-only runtime reads router; provider runtime wiring is unchanged.'}
   - {commit: "08d841b66", reason: "Reviewed 33f94fd1a..08d841b66 (agent sessions import, merged from development): settings.py adds the default-off AgentSessionImportConfig, main.py mounts /v1/agent-sessions only with AGENT_SESSION_IMPORT_ENABLED (development only; off in the staging and production flag files), and the route registry and service classification list it as experimental intake. Nothing this document describes changes."}
 source_hashes:
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/provider_runtime/": "sha256:ea26b20370a05ab1cc5c6d31b58ce3ab9fb71a34ba9736b1a845acb9dd771feb"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/provider_runtime/": "sha256:cdf3bd4e06d851b3eefcbd1c5475167d14dbf932ffc366f0cface7a02005455e"
   "services/api/connectors/providers/": "sha256:d99cf12c647c41e01a3a847d26bc8cec2798c5e233a7e72befcc102f4100d5e8"
   "services/api/connectors/providers/shopify/": "sha256:7db2d0b01c9c89970f866a4a5bd9c62495603fa9351cae608f3554c15a619eb6"
   "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
@@ -80,7 +80,10 @@ They are read-only Intelligence Projection providers, separate from the UPR
 `ProviderPlugin` registry and its certification lifecycle. They do not invoke
 connectors, create source events, mutate connection state, or change the UPR
 feature flags. A 360 frame can therefore report unknown or degraded provider
-context without enabling connector execution.
+context without enabling connector execution. For a past `asOf`, Source360 shows
+the connection states of the last daily source snapshot at or before that moment
+and says when it was taken. Everything else stays unknown, and so does all of it
+when no snapshot was kept.
 
 ## Components
 

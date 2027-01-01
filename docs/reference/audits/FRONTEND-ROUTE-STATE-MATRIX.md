@@ -158,7 +158,7 @@ permission/capability gating (`G`). A failed request never counts as empty.
 | `/reliability/incidents/:incidentId` | incident detail | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/intelligence-quality` | drift and contamination | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
 | `/connectors` | connector fleet | yes | I | A | A | — | I | `kyber-route-state-family.test.tsx` |
-| `/system-sources` | Olympus provider connections and grants, tenant sources by provider | no | I | A | A | A | I | `system-sources-page.test.tsx` |
+| `/system-sources` | Olympus provider connections and grants, tenant sources by provider, source operations of one scope | no | I | A | A | A | I | `system-sources-page.test.tsx`, `source-operations.test.tsx` |
 | `/dune-feeder` | feeder health and jobs | no | I | A | — | — | I | `kyber-noncritical-empty-routes.test.tsx` |
 | `/revops` | billing and usage fleet | no | I | A | A | — | I | `kyber-catalog-route-states.test.tsx` |
 | `/pricing-architecture` | pricing registry | no | I | A | A | — | I | `kyber-catalog-route-states.test.tsx` |

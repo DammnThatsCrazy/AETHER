@@ -57,19 +57,19 @@ source_hashes:
   "services/api/actions/delivery/outcome_processor.py": "sha256:01f7965be2c0bb762072bc1d3ac206c30b24004771434e915e500aeb17f05f80"
   "services/api/alembic/versions/20261011_agent_delegated_to_namespace.py": "sha256:446edfe924829cc75d627af169fb12c975f11f2ab13cf17b735ff14a8fed1c10"
   "services/api/alembic/versions/20261011_agent_deployment_identity_bindings.py": "sha256:ab8553556c2c9d6e0e46fe55899132946dcfef9c432b8aed72d394da8e5a3269"
-  "services/api/config/settings.py": "sha256:2a928caada4a129ebf4eca49090b8f14b79371bb5be83af974a342d8c3a479f5"
-  "services/api/connectors/provider_runtime/": "sha256:ea26b20370a05ab1cc5c6d31b58ce3ab9fb71a34ba9736b1a845acb9dd771feb"
+  "services/api/config/settings.py": "sha256:ce2b01abd8552b4500cc3b7f9691677579bd6a7550b422c95b2cb6ed14d9a5a5"
+  "services/api/connectors/provider_runtime/": "sha256:cdf3bd4e06d851b3eefcbd1c5475167d14dbf932ffc366f0cface7a02005455e"
   "services/api/graph/platform_vertex_owners.py": "sha256:838aad5b76eb7470349ad42fafa95a01e840491736dba059cc3e0c2eef1b68b1"
   "services/api/ingestion/ingestion/lifecycle_worker.py": "sha256:1379b9641e1102039be7dd4e6b380c01ec6892e16333d9c19d4c531370a489a3"
   "services/api/ingestion/silver/projectors/agent_execution_projector.py": "sha256:b4fe68a9c8ea2faa3e4e2c6ad4b3f2e865d0b15dfe2563efd565bdea86fa06ba"
-  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:1a62d5ff83725287e9f74f3e535961c6803477fc8d1fc2f6813cf2700b97167f"
+  "services/api/ingestion/silver/projectors/silver_graph_projector.py": "sha256:19298353ed250633350fb16bfed920d930465fb6c837ccdf1cd6f171b2e774e3"
   "services/api/main.py": "sha256:08a100b639546847152f355eb7d790677837aaceda5723a1567d1553ebe15f29"
   "services/api/repositories/repos.py": "sha256:f8487c964200d563bfd258b17742d2f91e1ff779c8db05f8bdcdb558fa7a3ea6"
   "services/api/repositories/tenant_row_keys.py": "sha256:e2da7b934edd8738e078817b9f01d52040624242f0f2d78c113bf76dc7fcf4e0"
   "services/api/value/x402/provenance.py": "sha256:fe227df986d4c03f770d97d6236bc4c5c5ee4410db66415dd38b7a697779d556"
   "services/api/workers/profile360_workers/workers.py": "sha256:2e38b6a9e27174adb31de0cc93582d0515fbc8a00c17e0986a9ec0b96de3ade5"
-  "services/api/workers/runtime/roles.py": "sha256:adc74b20861f0efcfbbb8f9042a1c486ebc808f35ebfd362bbda1daf42089f45"
-  "services/api/workers/runtime/specs.py": "sha256:ce1c84c44491221b14027c54d9a5599d35ab5d907f2d9a334c220b1620c7a145"
+  "services/api/workers/runtime/roles.py": "sha256:ce98429c295cfa112d652bbf1398ced829d25c5bcccefc02342f3f78492575d3"
+  "services/api/workers/runtime/specs.py": "sha256:5d64d21ed4ed7d168a41a6e5501f99c60226c4f60bedd25c1e1f5fe282f42f7d"
 ---
 # Operations Runbook v0.1.0-alpha.0
 
@@ -760,6 +760,7 @@ Two additional routers mount conditionally in `main.py` (all default OFF):
 ```
 AETHER_AGENT_DEPLOYMENT_REGISTRY_ENABLED=true  → mounts services/api/actions/agent/deployment_routes at /v1/agent/deployments
 AETHER_FINANCIAL_ACCOUNT_SYNC_ENABLED=true     → the financial_account_sync worker reads each connected financial account once an hour with its own read-only key (off by default; "Check now" works without it; alert on financial_account_sync_errors_total)
+AETHER_SOURCE_SNAPSHOTS_ENABLED=true          → the source_snapshots worker keeps one source inventory per workspace and day for 400 days (off by default; alert on source_snapshot_errors_total)
 AETHER_WEB3_CAMPAIGN_REFRESH_ENABLED=true      → the web3_campaign_refresh worker rechecks approved on-chain campaign actions at each tenant's interval (off by default; needs a node for each network used)
 KYBER_EXTERNAL_AGENT_TELEMETRY_ENABLED=true    → mounts Kyber diagnostics at /v1/admin/kyber/agent-telemetry
 AETHER_AGENT_MARKETPLACE_CATALOG_ENABLED=true  → starts the public xAI catalog observer and mounts its read route
@@ -1144,6 +1145,18 @@ for events already recorded.
   unless a time is given, and is closed rather than edited, so an answer for an
   earlier time does not change. Two open rules of the same scope and start time
   decide nothing (`ambiguous_rules`); close one.
+- `/v1/admin/kyber/connectors/source-authority/equivalence-keys` keeps the keys
+  that say which statements are about one occurrence. They are closed, like rules.
+- `GET /v1/admin/kyber/connectors/sources/operations?tenant_id=` shows what is
+  repeated, stuck, corrected or still to be cleaned up, and what rests on each
+  source. Kyber shows the same on **System Sources**. Look first at
+  `dead_letter` in the event outbox, `drift` in provider syncs, `blocked` in the
+  clean-up and `graph_shows_replaced`, which should be 0. If it is not, replay the
+  window: a replay restates the corrected report.
+- `?as_of=` on `/sources` answers from daily snapshots. They exist from the day
+  `AETHER_SOURCE_SNAPSHOTS_ENABLED` was turned on and are never filled in later.
+  A day on which one system could not be read is tried again each hour and
+  otherwise left out, so a broken store never looks like removed sources.
 
 ## Ingestion Funnel Observability & SDK Version Tiers (WS-E)
 

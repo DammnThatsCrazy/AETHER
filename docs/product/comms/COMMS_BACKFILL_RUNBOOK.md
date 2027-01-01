@@ -14,7 +14,7 @@ reviewed_source_commits:
 source_hashes:
   "services/api/alembic/versions/20260703_comms_intelligence.py": "sha256:651ee8f17a6e86e00d49d09cdbc0041d525682817851af1368576984c27fec76"
   "services/api/connectors/integrations/connectors/klaviyo.py": "sha256:4255adaf7e0669b8e7d75a632a331fd85ce16696ccfbc8511dba1c37d8539aea"
-  "services/api/journeys/comms/ingest.py": "sha256:b7722e782f2e331d46ae79129879e189fee8b312912ce69763a66b0069fba571"
+  "services/api/journeys/comms/ingest.py": "sha256:4647b887d9454d0dc8d404d9b998930eee8d2c064202469aead7ada259cd275a"
   "services/api/journeys/comms/repository.py": "sha256:e6c942b970fcf33b314410783b6d5d54ce262a2cf5ef59b1f65ba6e944e8d59f"
   "services/api/journeys/communication360/contracts.py": "sha256:f6f10414aec7e8659fbc6952b183cb0312b2eab43346e3373d940b20cd3bbf1a"
   "services/api/journeys/communication360/observations.py": "sha256:2c63d1ef76c12645634dc1a254830b282f786ec8ee93e16532afaa1edfbd3a81"

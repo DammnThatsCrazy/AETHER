@@ -20,7 +20,7 @@ three and describe each source in a small mapping.
 
 The example pack includes 28 public reads, 314 starter mappings across 233 source names,
 16 experimental account history readers, seven blockchain readers, three live
-trade streams, account snapshots for nine venues, one payment history reader,
+trade streams and one liquidation stream not yet read live, account snapshots for ten venues, one payment history reader,
 23 detailed fixture mappings
 and a two-report relationship example. OpenAPI, GraphQL and SQL sources use
 a plan you draft or write yourself. The MCP tool names and fixture
@@ -347,6 +347,10 @@ python examples/mcp/graph_server.py --origin http://localhost:5175 --plan custom
 ```
 
 The check reads the configured sources and may consume provider quota.
+A public reader waits up to 30 seconds when its source asks for a pause, tries
+three times and then reports the limit. GitHub often refuses anonymous reads of
+its security advisories from shared addresses: set `GITHUB_ADVISORIES_TOKEN` to
+a token without any permission. Only that reader sends it, only to GitHub.
 It sends nothing to Aether. It prints counts and fixed status codes.
 Only `ok` for every source returns exit code zero. An `empty` source
 returned no rows. For `review`, check missing units and overlapping

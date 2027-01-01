@@ -53,7 +53,7 @@ reviewed_source_commits:
   - {'commit': '1a34c58c', 'reason': 'Reviewed 5f221db1 and 1a34c58c: Profile360 slot freshness from per-tenant source watermarks (freshnessPolicy.slots in the projection registry, frame runtime evaluation) and watermark-advancing decorators on existing repository writes. Write semantics, return values and endpoints are unchanged; this document needs no other change.'}
   - {'commit': '90ee04bf', 'reason': 'Reviewed Codex fixes on 90ee04bf: chargeback buyer from the matched purchase, persisted adjustment on replay, conditional decision-id reservation, silver_journey_step_facts storage policy'}
 source_hashes:
-  "config/storage_policies.yaml": "sha256:fd89eedc50b861c567536499f6fcbb34cfbc0529a69392570ebf2e179311fe43"
+  "config/storage_policies.yaml": "sha256:5dba95c70cb716d596d3b4210fb4e6213510aac92bf5e4687e51cfbd1726b2b8"
   "services/api/actions/agent/invocation_receipts.py": "sha256:03396ce4fa7f262f12cc8acaa36805c8bd644e961e6e3423a45383327e991de2"
   "services/api/actions/agent/user_agents.py": "sha256:4f1239d86ba107dbbde4e0bea3f14bc7c2de427372a1d90064da4d6cc2fe3976"
   "services/api/actions/agent_marketplace/identity_binding.py": "sha256:1738b9c6391dc8890a6766e09ecd479c3b2b703933790200ba818d503e34dcca"
@@ -196,6 +196,7 @@ table and caches it. Writes and filters are then bound to the migrated types:
 | `agent_case_file_releases` | `CaseFileReleaseRepository` | Which named outside person may open a case file, and until when |
 | `web3_campaign_policies` | `Web3PolicyRepository` | One row per tenant: the on-chain actions that count for its campaigns, the check interval and the last result |
 | `financial_connections` | `FinancialConnectionRepository` | Accounts Aether reads for a tenant: provider, owner, progress and gaps per source. The key is in the credential store, never here |
+| `source_inventory_snapshots` | `SourceSnapshotRepository` | The source inventory of one workspace on one day, without labels. Kept for 400 days, erased with the workspace |
 | `agent_world_recipes` | `WorldRecipeRepository` | Saved Parallel Worlds questions and their period: no answer and no user ID |
 | `governance_choice_people_rules` | `PeopleRuleRepository` | One row per tenant: how far Choice 360 may show people and the smallest group it may name |
 | `governance_decisions` | `GovernanceRepository` | Governance service |
@@ -726,6 +727,8 @@ Database health is probed via `SELECT 1` in `ResourceRegistry.health_check()`. E
 - `20270103_provider_raw_account_key` indexes `bronze_provider_records` by the account-scoped key, so a
   concurrent insert of one record fails before a second row exists, and by the record id an event carries.
   Rows stored before it keep their key.
+- `20270104_source_operations` creates `source_inventory_snapshots`, gives equivalence keys a start and an
+  end, and indexes the graph mutation ledger by source event.
 - `20261223_kyber_platform_agent` creates `kyber_agent_keys` (key hash only,
   never the key) and `kyber_agent_actions` (each change the platform agent asked
   for, who decided it and what came of it). Platform records, not tenant rows;
