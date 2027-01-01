@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_by": "scripts/migrate_readiness_data.py",
-  "legacy_overall_maturity_index": 3.66,
+  "legacy_overall_maturity_index": 3.62,
   "legacy_overall_maturity_index_authoritative": false,
   "note": "The legacy 0-5 average is retained as historical_maturity_index and is non-authoritative for release eligibility. The authoritative signal is the per-profile hard-gate disposition in the multidimensional model.",
   "counts": {
@@ -33,13 +33,14 @@
     },
     {
       "legacy_area": "SDKs",
-      "historical_maturity_index": 4,
+      "historical_maturity_index": 3,
       "historical_maturity_index_scale": "0-5",
       "historical_maturity_index_authoritative": false,
       "mapped_feature": "sdks",
-      "hypothesized_implementation_state": "VERIFIED",
+      "hypothesized_implementation_state": "RUNTIME_INTEGRATED",
       "assumptions": [
-        "Legacy 0-5 score blended implementation, productionization, and external activation; the mapped state is a hypothesis, not a measurement."
+        "Legacy 0-5 score blended implementation, productionization, and external activation; the mapped state is a hypothesis, not a measurement.",
+        "Legacy score suggested RUNTIME_INTEGRATED; the migrated record measures VERIFIED because external activation was separated out of implementation."
       ],
       "new_implementation_state": "VERIFIED",
       "new_productionization_percent": 100.0,
@@ -689,7 +690,7 @@
       "new_activation_state": "ENVIRONMENT_VALIDATION_PENDING",
       "new_environment_evidence": {
         "local": "VERIFIED",
-        "ci": "NOT_ATTEMPTED",
+        "ci": "VERIFIED",
         "staging": "NOT_ATTEMPTED",
         "production": "NOT_ATTEMPTED"
       },
