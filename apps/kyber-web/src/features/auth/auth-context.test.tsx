@@ -34,7 +34,7 @@ describe('AuthProvider — backend-authoritative session', () => {
       principal: makePrincipal({ operator_id: 'op_42', role_template_ids: ['kyber.role.oncall'] }),
     });
 
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent(/^authenticated$/));
     expect(screen.getByTestId('operator')).toHaveTextContent('op_42');
     // Roles come from the backend payload, never from a decoded token.
     expect(screen.getByTestId('roles')).toHaveTextContent('kyber.role.oncall');
@@ -42,7 +42,7 @@ describe('AuthProvider — backend-authoritative session', () => {
 
   it('sends cookies and no Authorization header', async () => {
     const { fetchStub } = renderWithAuth(<Probe />);
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent(/^authenticated$/));
 
     const [, init] = fetchStub.mock.calls[0] as [string, RequestInit];
     expect(init.credentials).toBe('include');
@@ -59,7 +59,7 @@ describe('AuthProvider — backend-authoritative session', () => {
 
   it('drops to logged-out when any request broadcasts a 401', async () => {
     renderWithAuth(<Probe />);
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent(/^authenticated$/));
 
     act(() => {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { path: '/v1/x' } }));
@@ -79,7 +79,7 @@ describe('AuthProvider — backend-authoritative session', () => {
       session: makeSession(),
       extraRoutes: { '/v1/kyber/auth/session': { status: 500, body: { detail: 'boom' } } },
     });
-    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent(/^authenticated$/));
   });
 });
 
