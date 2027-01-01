@@ -416,6 +416,32 @@ async def test_a_pass_cut_short_inside_the_overlap_goes_on_from_there(bridge, mo
     assert "resume" not in done["sources"]["transfers"]
 
 
+@pytest.mark.parametrize("stuck", ["", "b", "bc"])
+async def test_a_slow_source_gets_its_turn_and_never_blocks_the_others(bridge, monkeypatch, stuck):
+    row, spent, turns = await connected(), 0, []
+    monkeypatch.setattr(accounts, "sources", lambda *_: {name: {"reader": "x", "name": name} for name in "abcd"})
+    monkeypatch.setitem(accounts.PROVIDERS, "bridge", replace(accounts.PROVIDERS["bridge"], step=timedelta(days=30)))
+
+    async def slow(row, values, case, window):
+        # One pass has room for a single source and a half.
+        nonlocal spent
+        spent += 2
+        if spent > 3 or case["name"] in stuck:
+            spent = 3
+            raise TimeoutError
+        turns[-1].append(case["name"])
+        return []
+
+    monkeypatch.setattr(accounts, "_read", slow)
+    for passes in range(16):
+        spent = 0
+        turns.append([])
+        done = await accounts.sync("t1", row["id"], now=NOW + timedelta(minutes=passes))
+    for part in (turns[:8], turns[8:]):  # Later on too, not only once.
+        assert {name for turn in part for name in turn} == set("abcd") - set(stuck)
+    assert {name for name, known in done["sources"].items() if known["through"] is None} == set(stuck)
+
+
 async def test_a_new_key_is_checked_and_replaces_the_old_one(bridge):
     row = await connected()
     changed = await accounts.change("t1", row["id"], accounts.ChangeInput(values={"BRIDGE_API_KEY": "second"}), "admin")

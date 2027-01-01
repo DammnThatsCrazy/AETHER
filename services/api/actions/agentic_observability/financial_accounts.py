@@ -520,6 +520,14 @@ def _gap(known: dict, start: datetime, end: datetime) -> None:
         known["gaps"] = [*known.get("gaps", ()), {"from": start.isoformat(), "until": end.isoformat()}][-20:]
 
 
+def _turn(known: dict) -> tuple[bool, str]:
+    """What is unfinished goes first, and the one that went first longest ago before the others.
+
+    A source that got nowhere with a whole pass to itself only takes its turn among all the others.
+    """
+    return known.get("state") != "continues" or "yields" in known, known.get("led") or ""
+
+
 async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> list[str]:
     refusal = await _allowed(tenant, FeedSubject(**row["subject"]))
     if refusal:
@@ -530,8 +538,10 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
     values, provider, states = json.loads(secret), PROVIDERS[row["provider"]], []
     deadline = asyncio.get_running_loop().time() + seconds
     first = datetime.fromisoformat(row["created_at"]) - timedelta(days=row["history_days"])
-    for name, case in sources(row, values).items():
+    leads = True
+    for name, case in sorted(sources(row, values).items(), key=lambda item: _turn(row["sources"].get(item[0]) or {})):
         known = dict(row["sources"].get(name) or {"through": None, "reports": 0})
+        stuck = False
         try:
             if asyncio.get_running_loop().time() >= deadline:
                 raise TimeoutError
@@ -540,6 +550,9 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                     taken = known["through"] and now - datetime.fromisoformat(known["through"])
                     if row["state"] == "continues" and taken and taken < INTERVAL:
                         continue
+                if leads:
+                    known["led"], leads, stuck = datetime.now(timezone.utc).isoformat(), False, True
+                if case["reader"] == "position":
                     found = await _read(row, values, case, None)
                     await _submit(row, name, found)
                     known["reports"] += len(found)
@@ -564,7 +577,8 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                             known["reports"] += sum(through is None or datetime.fromisoformat(item["observed_at"]) >= through
                                                     for item in found or ())
                             through = until
-                        known["resume"] = until.isoformat()
+                        known["resume"], stuck = until.isoformat(), False
+                        known.pop("yields", None)
                         row["sources"] = {**row["sources"], name: known}
                         if not await save():
                             return ["changed"]
@@ -572,8 +586,11 @@ async def _pass(tenant: str, row: dict, save, now: datetime, seconds: float) -> 
                             raise TimeoutError
                     known.pop("resume", None)
             known["state"] = "gaps" if known.get("gaps") else "current"
+            known.pop("yields", None)
         except TimeoutError:
             known["state"] = "continues"
+            if stuck:
+                known["yields"] = True
         except Exception as error:  # noqa: BLE001 - one source never stops the next
             known["state"] = _state(error)
             metrics.increment("financial_account_sync_errors_total")
