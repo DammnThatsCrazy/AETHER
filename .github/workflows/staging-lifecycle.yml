@@ -1643,7 +1643,8 @@ jobs:
       && needs.select-profile.outputs.rehearse == 'true'
       && needs.wake-apply.result == 'success'
       && needs.preflight-rehearsal-inputs.result == 'success'
-    runs-on: ubuntu-latest
+    # Playwright cannot install chromium on Ubuntu 26.04, which `ubuntu-latest` is now.
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: staging
     permissions:

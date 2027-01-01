@@ -78,13 +78,13 @@ const platformGraphSchema = z
   .object({
     available: z.boolean(),
     environment: z.string().nullable(),
-    nodes: z.record(z.array(platformNodeSchema)),
-    counts: z.record(count),
+    nodes: z.record(z.string(), z.array(platformNodeSchema)),
+    counts: z.record(z.string(), count),
     // Absent entirely on the store-unavailable branch, so optional AND nullable:
     // "the platform has no nodes" and "we could not count them" are different
     // answers and neither may render as 0.
     node_count: count.optional(),
-    by_health: z.record(count),
+    by_health: z.record(z.string(), count),
     state: z.string(),
     truncated: z.boolean(),
     totals_known: z.boolean(),
@@ -117,9 +117,9 @@ const fleetAggregateSchema = z
   .object({
     row_count: count,
     tenant_count: count,
-    by_state: z.record(count),
-    by_region: z.record(count),
-    by_dimension: z.record(count),
+    by_state: z.record(z.string(), count),
+    by_region: z.record(z.string(), count),
+    by_dimension: z.record(z.string(), count),
     score: scoreSummarySchema,
     state: z.string(),
     stale: z.boolean(),
@@ -141,11 +141,11 @@ export type FleetAggregate = z.infer<typeof fleetAggregateSchema>;
 const fleetSummarySchema = z
   .object({
     environment: z.string().nullable(),
-    projections: z.record(fleetAggregateSchema),
+    projections: z.record(z.string(), fleetAggregateSchema),
     projection_count: z.number(),
     tenant_count: count,
     state: z.string(),
-    by_state: z.record(count),
+    by_state: z.record(z.string(), count),
     stale: z.boolean(),
     oldest_computed_at: z.string().nullable(),
     oldest_row_age_seconds: z.number().nullable(),
@@ -170,7 +170,7 @@ const cohortDefinitionSchema = z
   .object({
     cohort_id: z.string(),
     name: z.string(),
-    filters: z.record(z.unknown()),
+    filters: z.record(z.string(), z.unknown()),
     minimum_size: z.number(),
     created_by: z.string().nullish(),
     created_at: z.string(),
@@ -201,7 +201,7 @@ const cohortEvaluationSchema = z
   .object({
     cohort_id: z.string(),
     name: z.string(),
-    filters: z.record(z.unknown()),
+    filters: z.record(z.string(), z.unknown()),
     environment: z.string().nullish(),
     minimum_size: z.number(),
     queries_issued: z.number(),
@@ -218,9 +218,9 @@ const cohortEvaluationSchema = z
     // Disclosed branch only.
     members_disclosure_gated: z.boolean().optional(),
     row_count: count.optional(),
-    by_state: z.record(count).optional(),
-    by_region: z.record(count).optional(),
-    by_dimension: z.record(count).optional(),
+    by_state: z.record(z.string(), count).optional(),
+    by_region: z.record(z.string(), count).optional(),
+    by_dimension: z.record(z.string(), count).optional(),
     score: scoreSummarySchema.optional(),
     oldest_computed_at: z.string().nullish(),
     oldest_row_age_seconds: z.number().nullish(),
@@ -283,7 +283,7 @@ const tenantVertexSchema = z
   .object({
     vertex_id: z.string().nullable(),
     vertex_type: z.string().nullable(),
-    properties: z.record(z.unknown()),
+    properties: z.record(z.string(), z.unknown()),
   })
   .passthrough();
 

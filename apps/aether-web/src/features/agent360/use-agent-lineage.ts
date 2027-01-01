@@ -78,10 +78,10 @@ function pageSchema<T extends z.ZodTypeAny>(item: T) {
 
 const agentDetailSchema = z.object({
   agent_entity_id: z.string(),
-  node: z.record(z.unknown()).nullable(),
+  node: z.record(z.string(), z.unknown()).nullable(),
   principals: z.array(rowSchema),
-  ancestors: z.array(z.record(z.unknown())),
-  counts: z.record(z.unknown()),
+  ancestors: z.array(z.record(z.string(), z.unknown())),
+  counts: z.record(z.string(), z.unknown()),
   disclosure: disclosureSchema,
 }).passthrough();
 
@@ -153,6 +153,6 @@ export function fetchAgentDescendants(agentId: string, cursor?: string | null) {
   if (cursor) params.set('cursor', cursor);
   return restClient
     .get(`/v1/agent-lineage/agents/${encodeURIComponent(agentId)}/descendants?${params.toString()}`,
-      envelope(pageSchema(z.record(z.unknown()))))
+      envelope(pageSchema(z.record(z.string(), z.unknown()))))
     .then(response => response.data);
 }

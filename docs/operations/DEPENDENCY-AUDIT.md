@@ -32,11 +32,19 @@ npm run security:licenses    # license summary (if license-checker available)
   `known_high`;
 - a `known_high` entry is past its `review_by` date.
 
-`known_high` is a ratchet, not an acceptance. It holds the high advisories npm
-reported on 2027-01-01, when the rule started, and none of them has been
-triaged. A new high advisory fails the gate. Each entry has to be fixed, or moved
-to `exceptions` with a reason, by its `review_by` date. When a fix lands, the
-gate prints the entries npm no longer reports so they can be removed.
+`known_high` is a ratchet, not an acceptance: it holds high advisories nobody has
+triaged yet, and it is empty. Of the 16 packages recorded when the rule started
+on 2027-01-01, 14 were updated and two are accepted under `exceptions` until
+2027-07-01: `image-size` and a `zod` 3.x copy, both used only by the Expo build
+tools. A new high advisory fails the gate. An entry has to be fixed, or moved to
+`exceptions` with a reason, by its `review_by` date. When a fix lands, the gate
+prints the entries npm no longer reports so they can be removed.
+
+The gate covers production dependencies in `package-lock.json`. It does not read
+`pnpm-lock.yaml`, or development tools such as Vitest and Vite, which have open
+critical advisories of their own. pnpm does not read `overrides` in
+`package.json`, so a security pin there has to be repeated in
+`pnpm-workspace.yaml`.
 
 `pip-audit` is advisory: it also reports base-image CVEs outside the
 application's control.

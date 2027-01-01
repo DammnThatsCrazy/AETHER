@@ -89,7 +89,7 @@ export const providerCatalogEntrySchema = z
     authentication: authenticationSchema,
     // Capability badges read from the plugin's honest adapter accessors:
     // auth/account/pull/webhook/report/stream/reconciliation → boolean.
-    capabilities: z.record(z.boolean()),
+    capabilities: z.record(z.string(), z.boolean()),
     certification_state: z.string(),
     // Installed-source attribution ("legacy" | "plugin" | ...).
     source: z.string().nullish(),
@@ -166,7 +166,7 @@ export type ProviderRuntimeHealth = z.infer<typeof runtimeHealthSchema>;
 export const connectionsOverviewSchema = z
   .object({
     // identity -> lifecycle state -> count
-    providers: z.record(z.record(z.number())),
+    providers: z.record(z.string(), z.record(z.string(), z.number())),
     total: z.number(),
     truncated: z.boolean().nullish(),
     cap: z.number().nullish(),
@@ -177,8 +177,8 @@ export type ProviderConnectionsOverview = z.infer<typeof connectionsOverviewSche
 
 export const tenantViewItemSchema = z
   .object({
-    connection: z.record(z.unknown()),
-    health: z.record(z.unknown()).nullable().nullish(),
+    connection: z.record(z.string(), z.unknown()),
+    health: z.record(z.string(), z.unknown()).nullable().nullish(),
     health_error: z.string().nullish(),
   })
   .passthrough();

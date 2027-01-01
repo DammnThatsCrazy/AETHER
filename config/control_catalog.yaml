@@ -806,7 +806,7 @@ controls:
       critical advisory not accepted, with an expiry, in
       config/dependency_audit_exceptions.yaml, and on a high advisory that is not
       on its known_high list or is past the entry's review_by date. The list
-      holds the highs present on 2027-01-01, untriaged, so it can only shrink. It
+      is empty: the 16 packages on it on 2027-01-01 were updated or accepted. It
       runs in the `dependency-supply-chain` CI check on every change to a
       package.json or lockfile, nightly in repo-health, and in the release gate.
       That check also builds a CycloneDX SBOM of the locked npm and pnpm packages

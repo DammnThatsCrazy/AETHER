@@ -112,9 +112,10 @@ export const MARKERS = {
 /** Sign in through the tenant login page. */
 export async function signIn(page: Page, creds: LifecycleCredentials): Promise<void> {
   await page.goto('/login');
-  await page.locator('#login-email').fill(creds.email);
-  await page.locator('#login-password').fill(creds.password);
-  await page.getByRole('button', { name: /Sign in/i }).click();
+  await page.getByLabel('Work email').fill(creds.email);
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
+  await page.getByLabel('Password').fill(creds.password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   // The app shell is the authenticated resolver's destination.
   await expect(page).not.toHaveURL(/login/, { timeout: 15_000 });
 }

@@ -84,7 +84,7 @@ export const accessGraphSummarySchema = z.object({
     edges_authorized_for: unknownableCount,
     authorizations_active: unknownableCount,
   }).passthrough(),
-  limits: z.record(z.number()).nullish(),
+  limits: z.record(z.string(), z.number()).nullish(),
   /** False = nothing observed yet (a real empty tenant), not "unknown". */
   observed_any: z.boolean().nullish(),
   summary: z.string().nullish(),
@@ -110,8 +110,8 @@ export const riskFindingsSchema = z.object({
     total: unknownableCount,
     /** "all_matching_findings" | "scanned_window_only" — a partial total must be labelled. */
     scope: z.string().nullish(),
-    by_risk_level: z.record(z.number()),
-    by_code: z.record(z.number()),
+    by_risk_level: z.record(z.string(), z.number()),
+    by_code: z.record(z.string(), z.number()),
   }).passthrough(),
   identity: z.object({
     capabilities_examined: unknownableCount,
@@ -152,7 +152,7 @@ export const blastRadiusSchema = z.object({
   exposure_known: z.boolean(),
   missing_inputs: missingInputs,
   basis: z.string().nullish(),
-  counts: z.record(unknownableCount),
+  counts: z.record(z.string(), unknownableCount),
   servers: z.array(z.string()),
   capabilities: z.array(reachedCapabilitySchema).nullish(),
   agents: z.array(z.object({
@@ -206,7 +206,7 @@ export const agentProfileSchema = z.object({
     observations_recorded: unknownableCount,
     basis: z.string().nullish(),
   }).passthrough(),
-  counts: z.record(unknownableCount),
+  counts: z.record(z.string(), unknownableCount),
   reach: z.object({
     servers: z.array(z.string()),
     capabilities: z.array(reachedCapabilitySchema),
@@ -221,14 +221,14 @@ export const agentProfileSchema = z.object({
   risk: z.object({
     known: z.boolean().nullish(),
     /** Counts by observed level. There is deliberately no composite score. */
-    by_latest_risk_level: z.record(z.number()),
+    by_latest_risk_level: z.record(z.string(), z.number()),
     note: z.string().nullish(),
   }).passthrough(),
   graph: z.object({
     neighborhood_known: z.boolean().nullish(),
     missing_inputs: missingInputs,
     truncated: z.boolean().nullish(),
-    counts: z.record(unknownableCount),
+    counts: z.record(z.string(), unknownableCount),
     node_ids: z.array(z.string()),
     node_ids_sampled: z.boolean().nullish(),
   }).passthrough().nullish(),

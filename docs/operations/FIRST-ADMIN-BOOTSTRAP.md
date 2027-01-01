@@ -37,7 +37,7 @@ reviewed_source_commits:
     reason: "Reviewed 2db88c7cc (Workstream B origin coverage): repositories/repos.py only gains the additive BaseRepository.find_page_desc newest-first keyset read (JSONB-mode tables; explicit-column tables raise NotImplementedError); no repository this doc describes changed behavior, so no body change was required."
 source_hashes:
   ".github/workflows/infrastructure.yml": "sha256:e715150f268d342d4d240abe947a7cf40be89685d29cb184e23e67d29df0aa66"
-  ".github/workflows/staging-lifecycle.yml": "sha256:5899600623036adf563215b4e16a48e429738627722347506edef539c9206398"
+  ".github/workflows/staging-lifecycle.yml": "sha256:59119616c4ea9caffc250bab2a01282cedb15a56d999b61198718501b3251673"
   ".github/workflows/terraform-promote.yml": "sha256:2168d3759a1f3e1feb731eeca2ebf0ee84c12f22aff03d4d665a30be7323b678"
   "infra/aws/terraform/modules/ecs/main.tf": "sha256:e8c6fd398025c5e3a0d7858920ff81d5a9fd1bc58276eaee69a86ea3ee5e6818"
   "scripts/release/bootstrap_staging_admin_key.py": "sha256:096541627176be35c7699c30495602740fa0e44df25233c2d369258d1491f2e6"

@@ -57,7 +57,7 @@ const observation = z.object({
   strategy_id: z.string().nullable().optional(),
   instrument: instrument.nullable().optional(),
   route: z.array(routeStep),
-  details: z.record(z.unknown()).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
   consistency: z.object({
     status: z.string(),
     reasons: z.array(z.string()).optional(),
@@ -92,9 +92,9 @@ export const agentTradingSchema = z.object({
   principals: z.array(party),
   platforms: z.array(z.object({ platform_id: z.string(), display_name: z.string(), roles: z.array(z.string()) }).passthrough()),
   summary: z.object({
-    by_kind: z.record(z.number()), by_mode: z.record(z.number()), inconsistent_reviews: z.number(),
+    by_kind: z.record(z.string(), z.number()), by_mode: z.record(z.string(), z.number()), inconsistent_reviews: z.number(),
     inconsistent_orders: z.number().optional(),
-    order_protection_by_mode: z.record(z.record(z.number())).optional(),
+    order_protection_by_mode: z.record(z.string(), z.record(z.string(), z.number())).optional(),
   }).passthrough(),
   suppressed: z.number().optional(),
   truncated: z.boolean().optional(),
@@ -130,7 +130,7 @@ export const coverageSchema = z.object({
   label_feeds: z.object({
     tenant_dune: feedCoverage.optional(),
     olympus_dune: feedCoverage.optional(),
-    tenant_registry: z.record(z.unknown()).nullable().optional(),
+    tenant_registry: z.record(z.string(), z.unknown()).nullable().optional(),
   }).passthrough(),
   note: z.string().optional(),
 }).passthrough();
@@ -155,21 +155,21 @@ const sourceState = z.object({
 
 export const platformSearchSchema = z.object({
   items: z.array(label),
-  sources: z.record(sourceState),
+  sources: z.record(z.string(), sourceState),
   note: z.string().optional(),
 }).passthrough();
 export type PlatformSearchView = z.infer<typeof platformSearchSchema>;
 
 export const feedSchema = z.object({
-  feed: z.record(z.unknown()).nullable().optional(),
-  grant: z.record(z.unknown()).nullable().optional(),
-  sources: z.record(sourceState).optional(),
+  feed: z.record(z.string(), z.unknown()).nullable().optional(),
+  grant: z.record(z.string(), z.unknown()).nullable().optional(),
+  sources: z.record(z.string(), sourceState).optional(),
 }).passthrough();
 export type DuneFeedView = z.infer<typeof feedSchema>;
 
 /** Profile reads answer ``{data: …}``; coverage, search and the feed answer the bare record. */
 const enveloped = <T extends z.ZodTypeAny>(schema: T) =>
-  z.object({ data: schema }).transform((value) => value.data as z.output<T>) as unknown as z.ZodType<z.output<T>>;
+  z.object({ data: schema }).transform((value) => (value as { data: z.output<T> }).data) as unknown as z.ZodType<z.output<T>>;
 
 function useFlag(name: string): boolean {
   try {
@@ -191,7 +191,7 @@ const reconciledOrder = z.object({
   quantity: z.string().nullable().optional(),
   filled_quantity: z.string().nullable(),
   fills: z.number(),
-  fees: z.record(z.string()),
+  fees: z.record(z.string(), z.string()),
   protection: z.object({ kind: z.string(), stop_order_id: z.string().nullable().optional(), required: z.boolean() }),
   last_reported_at: z.string(),
   issues: z.array(z.string()),
@@ -204,10 +204,10 @@ const reconciliationSchema = z.object({
     from_exclusive: z.string().nullable(), to_exclusive: z.string().nullable(), portfolio_id: z.string().nullable(),
   }).passthrough(),
   orders: z.array(reconciledOrder),
-  issues: z.record(z.number()).optional(),
+  issues: z.record(z.string(), z.number()).optional(),
   orphan_fills: z.number().optional(),
-  fills_without_order_id_by_mode: z.record(z.number()).optional(),
-  fees_by_mode: z.record(z.record(z.string())).optional(),
+  fills_without_order_id_by_mode: z.record(z.string(), z.number()).optional(),
+  fees_by_mode: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   fees_incomplete_modes: z.array(z.string()).optional(),
   suppressed: z.number().optional(),
   truncated: z.boolean().optional(),
@@ -307,7 +307,7 @@ function useAction<A extends unknown[], T>(run: (...args: A) => Promise<T>) {
   return { call, busy, error };
 }
 
-const anyBody = z.record(z.unknown());
+const anyBody = z.record(z.string(), z.unknown());
 
 /** Saves the tenant's private Dune label queries (labels only; no trades or people).
  *  ``authorize`` records the signed-in user's approval to import private labels. */

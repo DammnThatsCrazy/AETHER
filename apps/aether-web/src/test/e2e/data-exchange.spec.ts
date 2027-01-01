@@ -201,13 +201,11 @@ test('Data Exchange settings: capability summary + artifact history render when 
   await expect(section.getByRole('button', { name: 'New report' })).toBeEnabled();
 
   const navigation = page.locator('aside nav');
-  for (const label of ['Graph', 'Profiles', 'Connectors', 'Settings']) {
-    await expect(navigation.getByRole('link', { name: label })).toBeVisible();
+  for (const label of ['Graph', 'Profiles', 'Journeys', 'Signals', 'Value', 'Connectors', 'Settings']) {
+    await expect(navigation.getByRole('link', { name: label, exact: true })).toBeVisible();
   }
-  for (const label of ['Snapshot', 'Journeys', 'Signals', 'Lenses', 'Value']) {
-    await expect(navigation.getByLabel(`${label} (not ready)`)).toHaveAttribute('aria-disabled', 'true');
-    await expect(navigation.getByRole('link', { name: label })).toHaveCount(0);
-  }
+  // No dead entries: whatever the sidebar lists opens.
+  await expect(navigation.locator('[aria-disabled="true"]')).toHaveCount(0);
   const screenshotPath = testInfo.outputPath('aether-navigation-fixture.png');
   await page.locator('aside').screenshot({ path: screenshotPath, animations: 'disabled' });
   await testInfo.attach('aether-navigation-fixture', { path: screenshotPath, contentType: 'image/png' });

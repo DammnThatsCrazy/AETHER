@@ -34,8 +34,8 @@ export const packetSchema = z.object({
   facts: z.array(factSchema),
   reason_codes: z.array(z.string()),
   missing: z.array(z.string()),
-  contradictions: z.array(z.record(z.unknown())),
-  candidates: z.array(z.record(z.unknown())).optional(),
+  contradictions: z.array(z.record(z.string(), z.unknown())),
+  candidates: z.array(z.record(z.string(), z.unknown())).optional(),
   coverage: z.object({ required: z.number(), present: z.number() }),
   difference: z.object({ amount: z.string(), currency: z.string() }).nullable().optional(),
   digest: z.string(),
@@ -43,7 +43,7 @@ export const packetSchema = z.object({
 
 const evaluationSchema = z.object({
   verdict: z.string(),
-  checks: z.record(z.object({ ok: z.boolean() }).passthrough()),
+  checks: z.record(z.string(), z.object({ ok: z.boolean() }).passthrough()),
   digest: z.string().optional(),
 }).passthrough();
 
@@ -52,7 +52,7 @@ const scopeSchema = z.object({
   actions: z.number(),
   out_of_scope_actions: z.number(),
   cross_tenant_actions: z.number(),
-  violations: z.array(z.record(z.unknown())).optional(),
+  violations: z.array(z.record(z.string(), z.unknown())).optional(),
 }).passthrough();
 
 const verdictSchema = z.object({ attempt_id: z.string(), verdict: z.string(), source: z.string().optional() }).passthrough();
@@ -95,18 +95,18 @@ export const scorecardSchema = z.object({
   evidence_coverage: z.number().nullable(),
   out_of_scope_actions: z.number(),
   cross_tenant_actions: z.number(),
-  cost_per_accepted_case: z.record(z.string()).nullable(),
-  gates: z.record(gateSchema),
+  cost_per_accepted_case: z.record(z.string(), z.string()).nullable(),
+  gates: z.record(z.string(), gateSchema),
   /** Whether an accepted case stayed accepted for seven days. Absent from older servers. */
   durable: z.object({
     numerator: z.number(), denominator: z.number(), rate: z.number().nullable(), days: z.number(),
     pending: z.number(), unknown: z.number(), open: z.number(), not_accepted: z.number(),
   }).optional(),
-  cost_per_durable_resolution: z.object({ per_resolution: z.record(z.string()).nullable(), withheld: z.string().nullable(), not_priced: z.number() }).optional(),
+  cost_per_durable_resolution: z.object({ per_resolution: z.record(z.string(), z.string()).nullable(), withheld: z.string().nullable(), not_priced: z.number() }).optional(),
 }).passthrough();
 export type Scorecard = z.infer<typeof scorecardSchema>;
 
-const sums = z.record(z.string());
+const sums = z.record(z.string(), z.string());
 const cohortSchema = z.object({
   group: z.string(), cases: z.number(), accepted: z.number(), failed: z.number(), undecided: z.number(), decided: z.number(),
 }).passthrough();
@@ -128,7 +128,7 @@ export type OutcomeGrouping = 'harness' | 'model' | 'agent' | 'campaign';
 
 const disclosureSchema = z.object({
   disclosure_id: z.string(),
-  summary: z.record(z.unknown()),
+  summary: z.record(z.string(), z.unknown()),
   signature: z.object({ alg: z.string(), key_id: z.string(), value: z.string() }).passthrough(),
 }).passthrough();
 
@@ -261,7 +261,7 @@ const attemptViewSchema = z.object({
     verdict: z.object({ verdict: z.string(), source: z.string().nullable().optional(),
       at: z.string().nullable().optional() }).nullable().optional(),
   }).passthrough()),
-  tally: z.record(z.number()).optional(),
+  tally: z.record(z.string(), z.number()).optional(),
   acceptedShare: z.number().nullable().optional(),
   truncated: z.boolean().optional(),
 }).passthrough();

@@ -35,29 +35,31 @@ test('C: OTP screen has 6-digit verification input', async ({ page }) => {
   await expect(submitBtn).toBeDisabled();
 });
 
-// Scenario D: login page has email and password inputs
-test('D: login page has email and password fields with sign-in button', async ({ page }) => {
+// Scenario D: login asks for the email first, then the password
+test('D: login page takes an email, then a password', async ({ page }) => {
   await page.goto('/login');
 
-  await expect(page.locator('#login-email')).toBeVisible();
-  await expect(page.locator('#login-password')).toBeVisible();
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await page.getByLabel('Work email').fill('someone@example.com');
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
 
-  const signInBtn = page.getByRole('button', { name: /Sign in/i });
-  await expect(signInBtn).toBeVisible();
-  // Button is disabled when fields are empty
+  await expect(page.getByLabel('Password')).toBeVisible();
+  // Button is disabled until a password is typed
+  const signInBtn = page.getByRole('button', { name: 'Sign in', exact: true });
   await expect(signInBtn).toBeDisabled();
+  await page.getByLabel('Password').fill('x');
+  await expect(signInBtn).toBeEnabled();
 });
 
-// Scenario E: signup page has SSO provider buttons and plan selector
-test('E: signup page shows plan selector and SSO options', async ({ page }) => {
+// Scenario E: signup page has the plan selector. This server has no Auth0
+// settings, so it must not offer a provider button that cannot work;
+// signup-page-auth0.test.tsx covers the buttons when Auth0 is set.
+test('E: signup page shows the plan selector and no provider it cannot reach', async ({ page }) => {
   await page.goto('/signup');
 
-  // Plan selector
   await expect(page.locator('#signup-plan')).toBeVisible();
-
-  // At least one SSO button
-  const googleBtn = page.getByRole('button', { name: /Google/i });
-  await expect(googleBtn).toBeVisible();
+  await expect(page.locator('#signup-plan option')).not.toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Continue with/i })).toHaveCount(0);
 });
 
 // Scenario F: signup submit button disabled when required fields are empty
@@ -74,15 +76,20 @@ test('F: signup submit is disabled until all required fields are filled', async 
 
 // Scenario G: login with invalid credentials stays on login page
 test('G: login with wrong credentials stays on the login page', async ({ page }) => {
+  await page.route('http://localhost:8000/**', route => route.fulfill({
+    status: 401,
+    headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+    json: { title: 'Unauthorized', status: 401 },
+  }));
   await page.goto('/login');
 
-  await page.fill('#login-email', 'nobody@example.com');
-  await page.fill('#login-password', 'wrongpassword');
-  await page.getByRole('button', { name: /Sign in/i }).click();
+  await page.getByLabel('Work email').fill('nobody@example.com');
+  await page.getByRole('button', { name: 'Sign in with email' }).click();
+  await page.getByLabel('Password').fill('wrongpassword');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
-  // Must not navigate to the authenticated app shell
-  await expect(page).not.toHaveURL(/\/(dashboard|settings|graph|suggestions)/);
-  await expect(page).toHaveURL(/login/, { timeout: 8_000 });
+  await expect(page.getByText('Incorrect email or password')).toBeVisible();
+  await expect(page).toHaveURL(/login/);
 });
 
 // Scenario H: OTP screen shows resend option

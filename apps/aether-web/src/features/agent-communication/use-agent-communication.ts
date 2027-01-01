@@ -24,8 +24,8 @@ const peerSchema = z.object({
   peerResolved: z.boolean().default(false),
   sent: z.number().default(0),
   received: z.number().default(0),
-  channels: z.record(z.number()).default({}),
-  decodeStates: z.record(z.number()).default({}),
+  channels: z.record(z.string(), z.number()).default({}),
+  decodeStates: z.record(z.string(), z.number()).default({}),
   firstAt: z.string().nullable().optional(),
   lastAt: z.string().nullable().optional(),
   evidenceRefs: z.array(evidenceRefSchema).default([]),
@@ -52,10 +52,10 @@ export const agentContactsSchema = z.object({
   agentEntityId: z.string().optional(),
   counts: z.object({ sent: z.number(), received: z.number(), peers: z.number() }).partial().optional(),
   peers: z.array(peerSchema).default([]),
-  channels: z.record(z.number()).default({}),
-  decodeStates: z.record(z.number()).default({}),
-  languages: z.record(z.number()).default({}),
-  toolCalls: z.record(z.number()).default({}),
+  channels: z.record(z.string(), z.number()).default({}),
+  decodeStates: z.record(z.string(), z.number()).default({}),
+  languages: z.record(z.string(), z.number()).default({}),
+  toolCalls: z.record(z.string(), z.number()).default({}),
   swarms: z.array(swarmSchema).default([]),
   analysisRunId: z.string().nullable().optional(),
   truncated: z.boolean().optional(),
@@ -87,7 +87,7 @@ export const runSequenceSchema = z.object({
 export const messageDetailSchema = z.object({
   state: z.string(),
   observationId: z.string().optional(),
-  sourceEvidence: z.record(z.unknown()).default({}),
+  sourceEvidence: z.record(z.string(), z.unknown()).default({}),
   bodyStored: z.boolean().default(false),
   bodyRetention: z.string().nullable().optional(),
   translationsCached: z.array(z.string()).default([]),
@@ -111,7 +111,7 @@ const translationSchema = z.object({
 }).passthrough();
 
 export const renderSchema = z.object({
-  source_evidence: z.record(z.unknown()).default({}),
+  source_evidence: z.record(z.string(), z.unknown()).default({}),
   decoded_content: z.object({
     state: z.string(),
     stop_reason: z.string().nullable().optional(),

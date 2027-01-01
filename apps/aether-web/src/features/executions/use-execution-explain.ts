@@ -72,7 +72,7 @@ const attemptSchema = z.object({
   model_file: modelFile.optional(),
   retry_of_invocation_id: z.string().nullable().optional(),
   executing_installation: installation.optional(),
-  grades: z.record(grade),
+  grades: z.record(z.string(), grade),
 }).passthrough();
 export type ExplainAttempt = z.infer<typeof attemptSchema>;
 
@@ -97,7 +97,7 @@ export const explanationSchema = z.object({
   attempts: z.array(attemptSchema),
   cost_total: z.object({ amount: z.string(), currency: z.string() }).nullable(),
   total_state: z.string(),
-  known_cost_by_currency: z.record(z.string()),
+  known_cost_by_currency: z.record(z.string(), z.string()),
   grant: z.object({ delegation_id: z.string().nullable().optional(), state: z.string(), grade }).passthrough(),
   outcome: z.object({ outcome_ids: z.array(z.string()), grade }).passthrough(),
   gaps: z.array(z.object({ code: z.string() }).passthrough()),

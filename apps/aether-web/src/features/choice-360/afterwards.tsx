@@ -25,7 +25,7 @@ const work = z.enum(['held', 'taken_back', 'failed', 'not_over', 'unclear', 'no_
 const echoesSchema = z.discriminatedUnion('state', [
   ambiguous, unknown,
   z.object({
-    state: z.literal('observed'), total: z.number(), counts: z.record(work, z.number()),
+    state: z.literal('observed'), total: z.number(), counts: z.partialRecord(work, z.number()),
     found: z.array(z.object({ decision_ref: z.string(), agent: z.string().nullable(), run: z.string().nullable(), at: z.string(), work })),
   }),
 ]);

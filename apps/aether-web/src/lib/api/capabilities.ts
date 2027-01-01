@@ -44,7 +44,7 @@ const capabilitiesEnvelopeSchema = z.object({
     providers: z.array(providerSchema),
     consent_purposes_granted: z.array(z.string()),
     consent_purposes_all: z.array(z.string()),
-    feature_flags: z.record(z.boolean()),
+    feature_flags: z.record(z.string(), z.boolean()),
     evaluated_at: z.string(),
   }),
   status: z.string(),

@@ -51,7 +51,7 @@ source_hashes:
   ".github/workflows/pilot-staging.yml": "sha256:9d142bc506f2915065b583db1c3b3e8cf53ee2ebc45a728c951a31c47199bf94"
   ".github/workflows/reconcile-staging-plan-role.yml": "sha256:9609a7198eaaa6b24624b6905e2463daac9de9f484f6cefd123c3bbdd293dc07"
   ".github/workflows/staging-business-hours.yml": "sha256:a6d84dae336c8595867c3041ef72b29f503403a79e2ffd911cb85ac183b93418"
-  ".github/workflows/staging-lifecycle.yml": "sha256:5899600623036adf563215b4e16a48e429738627722347506edef539c9206398"
+  ".github/workflows/staging-lifecycle.yml": "sha256:59119616c4ea9caffc250bab2a01282cedb15a56d999b61198718501b3251673"
   ".github/workflows/staging-smoke.yml": "sha256:1e006372c5d8a67257731c5eb56ca09728b97554269373614e71420782b6dce4"
   ".github/workflows/staging-ttl-guard.yml": "sha256:0a14b1e1fd8924aaf021b10fa8d072f18f2503473654b997c11e6ec927e780ab"
   ".github/workflows/terraform-promote.yml": "sha256:2168d3759a1f3e1feb731eeca2ebf0ee84c12f22aff03d4d665a30be7323b678"

@@ -103,7 +103,7 @@ export const agentDeploymentActivitySchema = z.object({
   action: z.string(),
   actor: z.string(),
   request_id: z.string().nullish(),
-  detail: z.record(z.unknown()).nullish(),
+  detail: z.record(z.string(), z.unknown()).nullish(),
   occurred_at: z.string(),
 }).passthrough();
 

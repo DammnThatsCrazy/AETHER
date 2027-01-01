@@ -71,7 +71,7 @@ source_hashes:
   ".github/workflows/amplify-status-production.yml": "sha256:1fa79d8e93a745af75fa9630f15ca6d4570a85ed2a7c6fc98b46eda4599d32d5"
   ".github/workflows/deploy.yml": "sha256:bd90b1bfeab25d369be1c1b2ab7ba76d02584f11cbc8032415171a59129b9dc8"
   ".github/workflows/reconcile-staging-plan-role.yml": "sha256:9609a7198eaaa6b24624b6905e2463daac9de9f484f6cefd123c3bbdd293dc07"
-  ".github/workflows/staging-lifecycle.yml": "sha256:5899600623036adf563215b4e16a48e429738627722347506edef539c9206398"
+  ".github/workflows/staging-lifecycle.yml": "sha256:59119616c4ea9caffc250bab2a01282cedb15a56d999b61198718501b3251673"
   ".github/workflows/staging-state-reconcile.yml": "sha256:1b7b711f2408bfc8b3716475e030bc73ae31cd3acc33fe0a493ceacb21a44925"
   ".github/workflows/staging-ttl-guard.yml": "sha256:0a14b1e1fd8924aaf021b10fa8d072f18f2503473654b997c11e6ec927e780ab"
   ".github/workflows/terraform-promote.yml": "sha256:2168d3759a1f3e1feb731eeca2ebf0ee84c12f22aff03d4d665a30be7323b678"

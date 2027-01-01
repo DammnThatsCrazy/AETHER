@@ -115,7 +115,7 @@ setup-minimal: ## Install minimal dependencies (security module only)
 # ---------------------------------------------------------------------------
 
 test: ## Run every Python test subsystem: root tests/, full backend tree, and ML tests/ (suites run separately to avoid conftest collision; TypeScript and Smart Contracts have their own gates -- see ci-check)
-	python -m pytest tests/ -v
+	python scripts/run_pytest_files.py tests
 	python -m pytest "$(BACKEND_DIR)/tests/" -v
 	python scripts/run_ml_tests.py
 

@@ -22,15 +22,15 @@ const noesisActionSchema = z.object({
 });
 
 const noesisGraphSchema = z.object({
-  nodes: z.array(z.record(z.unknown())).default([]),
-  edges: z.array(z.record(z.unknown())).default([]),
+  nodes: z.array(z.record(z.string(), z.unknown())).default([]),
+  edges: z.array(z.record(z.string(), z.unknown())).default([]),
   highlights: z.array(z.string()).default([]),
 });
 
 const noesisErrorSchema = z.object({
   code: z.string(),
   message: z.string(),
-  details: z.record(z.unknown()).optional(),
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 const evidenceSourceSchema = z.object({
@@ -62,15 +62,15 @@ export const noesisResponsePayloadSchema = z.object({
   mode: z.enum(['deterministic', 'llm_text_to_query', 'fallback']),
   intent: z.string(),
   confidence: z.number().min(0).max(1),
-  entities: z.array(z.record(z.unknown())).default([]),
-  results: z.array(z.record(z.unknown())).default([]),
+  entities: z.array(z.record(z.string(), z.unknown())).default([]),
+  results: z.array(z.record(z.string(), z.unknown())).default([]),
   graph: noesisGraphSchema.default({ nodes: [], edges: [], highlights: [] }),
   actions: z.array(noesisActionSchema).default([]),
-  query_debug: z.record(z.unknown()).optional(),
+  query_debug: z.record(z.string(), z.unknown()).optional(),
   warnings: z.array(z.string()).default([]),
   error: noesisErrorSchema.optional(),
   evidence: evidenceEnvelopeSchema.optional(),
-  scope_summary: z.record(z.unknown()).optional(),
+  scope_summary: z.record(z.string(), z.unknown()).optional(),
 });
 
 const noesisApiResponseSchema = z.object({

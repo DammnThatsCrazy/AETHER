@@ -48,7 +48,7 @@ const detailSchema = patternSummarySchema.extend({
     type: z.string(), basis: z.string(), strength: z.number(),
   }).passthrough()),
   competing_explanations: z.array(z.object({ id: z.string(), note: z.string() })),
-  review_history: z.array(z.record(z.unknown())),
+  review_history: z.array(z.record(z.string(), z.unknown())),
 }).passthrough();
 export type PatternDetailRow = z.infer<typeof detailSchema>;
 
@@ -207,9 +207,9 @@ export function usePatternCurate() {
 
 const digestSchema = z.object({
   count: z.number(),
-  by_kind: z.record(z.number()),
-  by_severity: z.record(z.number()),
-  by_segment: z.record(z.number()),
+  by_kind: z.record(z.string(), z.number()),
+  by_severity: z.record(z.string(), z.number()),
+  by_segment: z.record(z.string(), z.number()),
 }).passthrough();
 
 const whatsNewSchema = z.object({
@@ -266,7 +266,7 @@ export function usePatternGraph(patternId: string | null) {
 }
 
 const overlaySchema = z.object({
-  by_node: z.record(z.array(z.string())),
+  by_node: z.record(z.string(), z.array(z.string())),
   patterns: z.array(z.object({
     pattern_id: z.string(),
     kind: z.string(),
@@ -300,7 +300,7 @@ const lensSchema = z.object({
   last_seen_at: z.string().nullable().optional(),
   new_count: z.number().optional(),
   scope: z.string().optional(),
-  counts: z.object({ total: z.number(), by_kind: z.record(z.number()) }),
+  counts: z.object({ total: z.number(), by_kind: z.record(z.string(), z.number()) }),
   groups: z.array(z.object({ kind: z.string(), heading: z.string(), patterns: z.array(patternSummarySchema) })),
 }).passthrough();
 export type PatternLensViewData = z.infer<typeof lensSchema>;

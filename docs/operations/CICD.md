@@ -39,7 +39,7 @@ reviewed_source_commits:
   - {'commit': 'c540fc63', 'reason': 'Business-hours release lookup now filters on run conclusion instead of GitHub''s lagging status=success index; STAGING-WAKE-SLEEP documents it, CICD describes the workflow generally and is unchanged.'}
   - {'commit': '1c3ba0f1', 'reason': 'Merge of development (reviewed upstream) with the Access Kit follow-ups; no further doc change.'}
 source_hashes:
-  ".github/workflows/": "sha256:9d8eb7430603ba9ef54c061902610c00c31cc0a38f5999fb7b1e7facd07fc632"
+  ".github/workflows/": "sha256:aaa31bbead61e0337f697f719b98276cd5c1e0d22588bdfabb34cf7ffd7c1510"
   "config/delivery_workflow_authority.yaml": "sha256:2412ea1ace2008760b340ce12d9922d2256d1ffa6daff9dbd96d04fb7c6acad8"
   "config/staging_apply_iam_policy.yaml": "sha256:14947d3137601d8680d855c035fa90bac3d461c57480d4355c68002f639f21bf"
   "infra/aws/terraform/modules/aurora/main.tf": "sha256:7f64eac565a8b41efd7fa7cdb76cfe09fc5e19e08cba5b6d7aa1a177d9bd81ba"
@@ -479,7 +479,7 @@ enforced by any workflow in `.github/workflows/`.
 ### 3. Unit tests
 
 - Vitest via `npm test` for TypeScript SDKs and frontends.
-- Pytest via `python -m pytest tests/ -n auto --tb=short` for core Python tests; ML coverage uses the registered `services/ml` suite when `services/ml/**` changes.
+- `python scripts/run_pytest_files.py tests` for core Python tests, one process per file as the suite registry declares; ML coverage uses the registered `services/ml` suite when `services/ml/**` changes.
 - Gate: **all tests pass**.
 
 ### 4. Integration tests

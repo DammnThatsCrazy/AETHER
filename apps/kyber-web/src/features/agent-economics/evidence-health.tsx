@@ -4,12 +4,12 @@ import { z } from 'zod';
 import { ForTenant } from '@kyber/components/fraud/for-tenant';
 import { restClient, RestClientError } from '@kyber/lib/api/rest/client';
 
-const counts = z.record(z.number());
+const counts = z.record(z.string(), z.number());
 const healthSchema = z.object({
   records: counts, revisions: z.number(), corrected: z.number(), withdrawn: z.number(), verification: counts,
   synthetic: z.number(), last_recorded_at: z.string().nullable(), snapshots: counts, reading: z.string(),
   digest: z.string().optional(), scopes: counts.optional(), gaps: counts.optional(), set_aside: counts.optional(),
-  gap_text: z.record(z.string()).optional(), sources: counts, replay: counts,
+  gap_text: z.record(z.string(), z.string()).optional(), sources: counts, replay: counts,
   reporting_lag: z.object({ records: z.number(), median_days: z.number().nullable(), longest_days: z.number().nullable() }),
 });
 

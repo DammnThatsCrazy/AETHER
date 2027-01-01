@@ -129,7 +129,7 @@ const campaignListSchema = z.object({
 const financialAccount = z.object({
   id: z.string(), provider: z.string(), label: z.string(), subject: z.object({ kind: z.string(), id: z.string() }),
   access: z.string(), status: z.string(), state: z.string(), history_days: z.number(), checked_at: z.string().nullish(),
-  sources: z.record(z.object({
+  sources: z.record(z.string(), z.object({
     state: z.string().optional(), through: z.string().nullable(), reports: z.number(),
     gaps: z.array(z.object({ from: z.string(), until: z.string() })).optional(),
   })),
@@ -146,7 +146,7 @@ export type FinancialAccount = z.infer<typeof financialAccount>;
 const feedReport = z.object({
   public_sample: z.boolean().optional(),
   source: z.object({ server: z.string(), tool: z.string(), integration: z.string() }).optional(),
-  basis: z.string().optional(), metric_units: z.record(z.string()).optional(),
+  basis: z.string().optional(), metric_units: z.record(z.string(), z.string()).optional(),
   receipt_integrity: z.literal('verified').optional(),
   provider: z.string(), activity: z.string(), channel: z.string(),
   observed_at: z.string(), received_at: z.string(), stage: z.string().nullable(),
