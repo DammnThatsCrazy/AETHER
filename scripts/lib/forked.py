@@ -3,8 +3,9 @@
 The source-scanning gates parse thousands of files in pure Python, so threads do
 not help and a single process leaves the other cores idle. ``forked_map`` forks
 workers, which inherit the caller's data without pickling it; only the results
-travel back, so they must be plain picklable data. Results keep the order of the items, and a failure in any worker is
-raised in the caller, so a gate can never pass on a partial scan.
+travel back, so they must be plain picklable data. Results keep the order of the
+items, and a failure in any worker is raised in the caller, so a gate can never
+pass on a partial scan.
 """
 
 from __future__ import annotations

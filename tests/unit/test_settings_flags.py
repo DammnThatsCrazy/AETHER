@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import textwrap
 from pathlib import Path
 
 import pytest
 import yaml
+
+from scripts.lib.forked import forked_map
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
@@ -421,3 +424,32 @@ def test_a_second_field_behind_a_permitted_variable_is_still_reported(tmp_path):
     errors = _errors(tmp_path, allow=[entry], settings=settings)
     assert any(e.startswith("OtherConfig.twin") for e in errors)
     assert not any(e.startswith("WidgetConfig.dead_flag") for e in errors)
+
+
+def test_a_scan_split_across_workers_finds_what_one_process_finds(tmp_path, monkeypatch):
+    """Files that only make sense together still do when different workers read them."""
+    files = {f"services/api/filler_{i}.py": USER for i in range(6)}
+    # The tuple is in one file and the loop that reads it is in another.
+    files["services/api/inventory.py"] = 'from config.settings import WidgetConfig\nREQUIRED = ("dead_flag",)\n'
+    files["services/api/consumer.py"] = textwrap.dedent(
+        '''
+        from config.settings import settings
+        from inventory import REQUIRED
+
+        def values():
+            return [getattr(settings.widget, name) for name in REQUIRED]
+        '''
+    )
+    root = _repo(tmp_path, files=files)
+    alone = flags.unread_flags(root)
+    readers = set()
+
+    def split(read, candidates):
+        found = forked_map(lambda item: (os.getpid(), read(item)), candidates, workers=len(candidates), min_items=0)
+        readers.update(pid for pid, _ in found)
+        assert len(readers) == len(candidates) > 1  # every file was read by its own process
+        return [result for _, result in found]
+
+    monkeypatch.setattr(flags, "forked_map", split)
+    assert flags.unread_flags(root) == alone
+    assert readers and {f.env for f in alone} == {"WIDGET_TEST_ONLY", "WIDGET_WRAPPED"}
