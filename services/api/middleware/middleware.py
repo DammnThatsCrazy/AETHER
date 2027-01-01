@@ -1820,6 +1820,18 @@ def _evaluate_route_policy(
         return None
 
 
+def prepare_routes(app: FastAPI) -> None:
+    """Build every route now, before the server takes traffic.
+
+    FastAPI builds an included router's routes the first time a request is
+    matched against them. With about 1,500 routes that blocked every caller for
+    over half a second after each start. A path nothing matches visits them all.
+    """
+    _matched_route_template(app, {
+        "type": "http", "method": "GET", "path": "/-/prepare", "root_path": "", "headers": [], "path_params": {},
+    })
+
+
 def _matched_route_template(app: FastAPI, scope: dict) -> Optional[str]:
     """Match a request scope to its mounted template before dispatch.
 

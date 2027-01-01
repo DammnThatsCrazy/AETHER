@@ -712,6 +712,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             os.getenv("AETHER_DEMO_SEED_NAMESPACE", "").strip(),
         )
 
+    from middleware.middleware import prepare_routes
+    prepare_routes(app)
     logger.info(
         f"Aether Backend started | env={settings.env.value} "
         f"| debug={settings.debug} | version={settings.api.version}"
